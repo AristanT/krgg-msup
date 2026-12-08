@@ -80,6 +80,8 @@ textarea{resize:vertical;min-height:76px}
 .nav a:hover,.navbtn:hover{background:var(--panel2);color:var(--text)}
 .nav a.on{background:var(--panel3);color:var(--text)}
 .nav a.on svg{color:var(--accent)}
+.nav a svg.x{width:15px;height:15px;margin-left:auto;color:var(--text3)}
+.shell:not(.open) .nav a svg.x{display:none}
 .warcard{margin-top:auto;border-radius:22px;background:var(--accent);color:var(--ink);padding:16px 16px 14px;flex:none}
 .warcard.off{background:var(--panel2);color:var(--text)}
 .warcard .wk{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
@@ -234,6 +236,7 @@ textarea{resize:vertical;min-height:76px}
 .mk .pic img{width:24px;height:24px}
 .mk.s-red .pin,.mk.s-empty.known .pin{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 6px 18px rgba(0,0,0,.45),0 0 0 6px color-mix(in srgb,var(--sc) 35%,transparent)}}
+.mk.long{--sc:#1c66e0;--so:#f2f7ff}
 .mk.sel .pin{outline:3px solid var(--accent);outline-offset:3px}
 .mk .lab{position:absolute;top:44px;left:19px;transform:translateX(-50%);display:none;padding:3px 9px;border-radius:8px;background:rgba(14,13,12,.88);
   font:600 12px/1.3 var(--f-body);color:var(--text);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;pointer-events:none}

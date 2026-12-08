@@ -21,6 +21,8 @@ const S = {
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
+// gestion des stockpiles (site externe, nouvel onglet)
+const STOCKPILE = 'https://foxhole-logi-manager-eta.vercel.app/';
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -32,6 +34,8 @@ const I = {
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
   arrow: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>',
+  box: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9M7.5 5.2l9 4.6"/></svg>',
+  ext: '<svg class="x" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
   place: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
   hexr: '<svg viewBox="0 0 24 24"><path d="M7.5 3.5h9L21 12l-4.5 8.5h-9L3 12z"/></svg>',
@@ -68,6 +72,8 @@ function hoursLeft(s) {
   return s.msup / s.conso - (now() - s.updatedAt) / 36e5;
 }
 const est = s => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now() - s.updatedAt) / 36e5);
+// plus de 6 jours de MSUP : ovale bleu sur la carte, volontairement absent des légendes et filtres
+const LONG_H = 144, isLong = s => !!s.updatedAt && hoursLeft(s) > LONG_H;
 function statusOf(s) { const h = hoursLeft(s); return h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : 'dark'; }
 function leftText(s) {
   if (!s.updatedAt) return t('left.never');
@@ -247,7 +253,8 @@ function shell() {
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
-      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`).join('')}</nav>
+      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
+        + (p === 'stats' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
@@ -524,7 +531,7 @@ function hover(it) {
 function icon(s, st, sel) {
   const c = s.conso ? nf1(s.conso) + '/h' : '–';
   return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
-    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="img/types/${esc(s.type)}.png" alt=""></span>${esc(c)}</span><span class="lab">${esc(s.name)}</span></div>` });
+    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${isLong(s) ? ' long' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="img/types/${esc(s.type)}.png" alt=""></span>${esc(c)}</span><span class="lab">${esc(s.name)}</span></div>` });
 }
 function updateMarkers() {
   if (!S.map) return;
@@ -533,7 +540,7 @@ function updateMarkers() {
     const st = statusOf(s), sel = s.id === S.sel;
     if (!visible(s, st) && !sel) continue;
     seen.add(s.id);
-    const key = [st, s.type, sel, !!s.updatedAt, s.name, s.conso].join('|');
+    const key = [st, s.type, sel, !!s.updatedAt, s.name, s.conso, isLong(s)].join('|');
     let mk = S.markers.get(s.id);
     if (!mk) {
       mk = L.marker(ll(s.x, s.y), { icon: icon(s, st, sel), riseOnHover: true, alt: s.name });

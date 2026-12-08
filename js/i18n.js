@@ -1,6 +1,6 @@
 const D = {
   fr: {
-    'nav.home': 'Accueil', 'nav.map': 'Carte de consommation', 'nav.stats': 'Statistiques', 'nav.admin': 'Admin',
+    'nav.home': 'Accueil', 'nav.map': 'Carte de consommation', 'nav.stats': 'Statistiques', 'nav.admin': 'Admin', 'nav.stockpile': 'Stockpile', 'nav.stockpileTip': 'Ouvrir Foxhole Logi Manager (nouvel onglet)',
     'menu.open': 'Ouvrir le menu', 'menu.close': 'Fermer le menu', 'logout': 'Se déconnecter',
     'sync.ok': 'Synchronisé {t}', 'sync.busy': 'Synchronisation…', 'sync.err': 'Hors ligne, nouvel essai dans 1 min',
     'login.lead': 'Suivi des MSUP du régiment : tunnels, bunkers et bases, avec le temps restant avant décroissance.',
@@ -117,7 +117,7 @@ const D = {
     'u.d': 'j', 'u.h': 'h', 'u.m': 'min', 'sep': ', ', 'privacy': 'Règles de confidentialité'
   },
   en: {
-    'nav.home': 'Home', 'nav.map': 'Consumption map', 'nav.stats': 'Statistics', 'nav.admin': 'Admin',
+    'nav.home': 'Home', 'nav.map': 'Consumption map', 'nav.stats': 'Statistics', 'nav.admin': 'Admin', 'nav.stockpile': 'Stockpile', 'nav.stockpileTip': 'Open Foxhole Logi Manager (new tab)',
     'menu.open': 'Open menu', 'menu.close': 'Close menu', 'logout': 'Sign out',
     'sync.ok': 'Synced {t}', 'sync.busy': 'Syncing…', 'sync.err': 'Offline, retrying in 1 min',
     'login.lead': 'Regiment MSUP tracking: tunnels, bunkers and bases, with the time left before decay.',
@@ -234,7 +234,7 @@ const D = {
     'u.d': 'd', 'u.h': 'h', 'u.m': 'm', 'sep': ', ', 'privacy': 'Privacy policy'
   },
   zh: {
-    'nav.home': '首页', 'nav.map': '消耗地图', 'nav.stats': '统计', 'nav.admin': '管理',
+    'nav.home': '首页', 'nav.map': '消耗地图', 'nav.stats': '统计', 'nav.admin': '管理', 'nav.stockpile': '仓库', 'nav.stockpileTip': '打开 Foxhole Logi Manager（新标签页）',
     'menu.open': '打开菜单', 'menu.close': '关闭菜单', 'logout': '退出登录',
     'sync.ok': '已同步（{t}）', 'sync.busy': '正在同步…', 'sync.err': '离线，1 分钟后重试',
     'login.lead': '军团维护物资（MSUP）追踪：隧道、碉堡和基地，以及衰减前的剩余时间。',
