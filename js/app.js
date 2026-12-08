@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
+import * as W from './warapi.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
@@ -12,8 +13,11 @@ const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
   offset: 0, lastSync: 0, sync: 'busy', page: 'home', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: null, mode: null, map: null, mlayer: null,
-  markers: new Map(), ghost: null, timers: [], tiles: null
+  markers: new Map(), ghost: null, timers: [], tiles: null,
+  points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
+  api: { items: [], at: 0, err: false, loading: null, icons: false }
 };
+S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
@@ -113,10 +117,10 @@ async function boot() {
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.page === 'map' && !$('.modal')) { if (S.mode) cancelMode(); else closeCard(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.page === 'map' && !$('.modal')) { if (S.mode) cancelMode(); else if (S.card) closeCard(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) sync(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (isMock()) { S.user = await call('me'); return enter(); }
+  if (isMock()) { window.__krgg = S; S.user = await call('me'); return enter(); }
   if (!session.get()) return gate();
   try { S.user = await call('me'); enter(); } catch (x) {
     if (x.code === 'blocked') return blocked();
@@ -132,7 +136,8 @@ function enter() {
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
   sync().then(route);
-  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000), setInterval(tick, 30000));
+  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000), setInterval(tick, 30000),
+    setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
@@ -275,7 +280,7 @@ function sync() {
   if (syncing) return syncing;
   S.sync = 'busy'; syncLabel();
   syncing = call('list').then(d => {
-    S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; S.recent = d.recent;
+    S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; S.recent = d.recent; S.points = d.points || []; markIndex();
     S.lastSync = Date.now(); S.sync = 'ok'; onData();
   }).catch(x => {
     if (x.code === 'auth') { session.clear(); gate(t('err.auth')); return; }
@@ -289,14 +294,19 @@ function onData() {
   warChip();
   if (!$('#view') || !$('#view').firstElementChild || $('#view .loading')) return;
   if (S.page === 'home') pageHome();
-  else if (S.page === 'map') { updateMarkers(); if (S.sel && !byId(S.sel) && S.mode !== 'create') closeCard(); else refreshCard(); }
+  else if (S.page === 'map') {
+    updateMarkers(); updateReserves(); renderReserveList();
+    const sig = S.points.filter(p => p.kind === 'api').map(p => p.apiKey + p.color + p.reserve).sort().join();
+    if (sig !== S.marksSig) { S.marksSig = sig; if (S.apiLayer) S.apiLayer.redraw(); }
+    if (S.card && S.card.k === 'structure' && !byId(S.card.id)) closeCard(); else refreshCard();
+  }
   else if (S.page === 'stats' && S.hist) renderStats();
-  else if (S.page === 'admin' && !(document.activeElement && document.activeElement.closest('#adm'))) renderAdmin();
+  else if (S.page === 'admin' && !S.exporting && !(document.activeElement && document.activeElement.closest('#adm'))) renderAdmin();
 }
 function tick() {
   syncLabel();
   if (S.page === 'home') pageHome();
-  else if (S.page === 'map') { updateMarkers(); refreshCard(); }
+  else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
 }
 
@@ -348,14 +358,32 @@ function pageHome() {
 const ll = (x, y) => S.map.unproject([x, y], S.meta.maxZoom);
 const xy = p => S.map.project(p, S.meta.maxZoom);
 const visible = (s, st) => !S.hide.types.includes(s.type) && !S.hide.statuses.includes(st);
+const apiVisible = it => !S.hide.api.includes(W.catOf(it.t));
+const SC = { dark: '#1f7a43', green: '#45e07f', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
+const PRESETS = ['#fd8c26', '#ffd447', '#45e07f', '#3fa7ff', '#c05cff', '#ff4fa3'];
+const CAT_ICON = { bases: 'TownBaseTier1', indus: 'Factory', logi: 'StorageFacility', res: 'Salvage', def: 'Fort' };
+const rangeOf = s => s.type === 'tunnel' ? (s.range === null || s.range === undefined || s.range === '' ? 100 : Number(s.range)) : 80;
+const teamName = tm => t('team.' + (tm || 'NONE'));
+function markIndex() { S.marks = new Map(S.points.filter(p => p.kind === 'api').map(p => [p.apiKey, p])); }
+const markOf = it => S.marks.get(it.key);
+const apiByKey = k => S.api.items.find(it => it.key === k);
+function pointName(p) {
+  if (p.name) return p.name;
+  const it = p.apiKey && apiByKey(p.apiKey);
+  return it ? W.nameOf(it.t, lang()) : t('res.unnamed');
+}
+function upsertPoint(p) { const i = S.points.findIndex(x => x.id === p.id); if (i >= 0) S.points[i] = p; else S.points.push(p); markIndex(); }
+const closeBtn = () => `<button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button>`;
+
 function pageMap() {
-  if (S.query.status && STATUSES.includes(S.query.status)) S.hide = { types: [], statuses: STATUSES.filter(k => k !== S.query.status) };
+  if (S.query.status && STATUSES.includes(S.query.status)) S.hide.statuses = STATUSES.filter(k => k !== S.query.status);
   $('#view').innerHTML = `<div class="mapview"><div id="map"></div>
     <div class="tools plate${localStorage.getItem('krgg.tools') === 'min' ? ' min' : ''}" id="tools"><div class="in" id="toolsin"></div></div>
     <div class="hint" id="hint" hidden></div>
     <aside class="card plate" id="card" hidden><div class="in" id="cardin"></div></aside></div>`;
-  initMap(); renderTools(); updateMarkers();
+  initMap(); renderTools(); updateMarkers(); updateReserves(); loadApi();
   if (S.query.focus) focus(S.query.focus);
+  if (S.query.point) { const p = S.points.find(x => x.id === S.query.point); if (p) focusPoint(p); }
 }
 function initMap() {
   const m = S.meta;
@@ -371,15 +399,60 @@ function initMap() {
   else if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(.3), { ...pad, maxZoom: 5 });
   else map.fitBounds(b, pad);
   L.layerGroup(m.regions.map(r => L.marker(ll(r.cx, r.cy), { icon: L.divIcon({ className: 'rl', html: `<span>${esc(r.name)}</span>`, iconSize: null }), interactive: false, keyboard: false }))).addTo(map);
+  S.apiLayer = W.makeLayer(m.maxZoom, { items: () => S.api.items, visible: apiVisible, mark: markOf }).addTo(map);
   S.mlayer = L.layerGroup().addTo(map);
+  S.rlayer = L.layerGroup().addTo(map);
   const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); } };
   map.on('zoomend', far); far();
   map.on('click', onMapClick);
+  map.on('mousemove', onHover);
+  map.on('mouseout', () => hover(null));
 }
 function leaveMap() {
   if (!S.map) return;
   S.view = { c: S.map.getCenter(), z: S.map.getZoom() };
-  S.map.remove(); S.map = null; S.mlayer = null; S.markers.clear(); S.ghost = null; S.sel = null; S.mode = null;
+  S.map.remove(); S.map = null; S.mlayer = null; S.rlayer = null; S.apiLayer = null; S.circle = null; S.tip = null;
+  S.markers.clear(); S.rmarkers.clear(); S.ghost = null; S.sel = null; S.card = null; S.mode = null;
+}
+async function loadApi(force) {
+  if (S.api.loading) return S.api.loading;
+  if (!force && S.api.at && Date.now() - S.api.at < 5 * 60e3) { apiState(); return; }
+  S.api.loading = (async () => {
+    apiState(true);
+    try {
+      if (!S.api.icons) { await W.loadIcons(); S.api.icons = true; }
+      S.api.items = await W.loadItems(S.meta);
+      S.api.at = Date.now(); S.api.err = false;
+    } catch (e) { S.api.err = true; }
+    S.api.loading = null;
+    if (S.apiLayer) S.apiLayer.redraw();
+    apiState(); counts(); renderReserveList();
+  })();
+  return S.api.loading;
+}
+function apiState(busy) {
+  const el = $('#apistate'); if (!el) return;
+  el.classList.toggle('err', !!S.api.err && !busy);
+  el.textContent = busy ? t('api.loading') : S.api.err ? t('err.war_api') : S.api.at ? t('api.state', { t: ago(S.api.at + S.offset) }) : '';
+}
+function pickApi(latlng) {
+  if (!S.api.items.length || !S.map) return null;
+  const p = xy(latlng), z = S.map.getZoom(), k = Math.pow(2, S.meta.maxZoom - z);
+  return W.hitTest(S.api.items, apiVisible, p.x, p.y, (W.iconSize(z) / 2 + 3) * k);
+}
+let hoverRaf = 0;
+function onHover(e) {
+  if (hoverRaf) return;
+  hoverRaf = requestAnimationFrame(() => { hoverRaf = 0; hover(S.mode ? null : pickApi(e.latlng)); });
+}
+function hover(it) {
+  const el = $('#map'); if (!el || !S.map) return;
+  el.classList.toggle('pick', !!it);
+  if (!it) { if (S.tip) { S.tip.remove(); S.tip = null; } return; }
+  if (!S.tip) S.tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'tip' });
+  const m = markOf(it);
+  S.tip.setLatLng(ll(it.x, it.y)).setContent(`<b>${esc(W.nameOf(it.t, lang()))}</b><span>${esc(teamName(it.team))}${m && m.color ? ', ' + esc(t('api.used')) : ''}</span>`);
+  if (!S.map.hasLayer(S.tip)) S.tip.addTo(S.map);
 }
 function icon(s, st, sel) {
   const c = s.conso ? nf1(s.conso) + '/h' : '';
@@ -413,6 +486,30 @@ function updateMarkers() {
   for (const [id, mk] of S.markers) if (!seen.has(id)) { mk.remove(); S.markers.delete(id); }
   if ($('#toolsin')) counts();
 }
+function rIcon(p, sel) {
+  return L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
+    html: `<div class="rk${sel ? ' sel' : ''}"><img src="img/msup.png" alt=""><span class="lab"><b>${esc(p.name)}</b></span></div>` });
+}
+function updateReserves() {
+  if (!S.map) return;
+  const seen = new Set();
+  for (const p of S.points) {
+    if (p.kind !== 'reserve') continue;
+    seen.add(p.id);
+    const sel = !!(S.card && S.card.k === 'reserve' && S.card.id === p.id), key = [p.name, sel, p.x, p.y].join('|');
+    let mk = S.rmarkers.get(p.id);
+    if (!mk) {
+      mk = L.marker(ll(p.x, p.y), { icon: rIcon(p, sel), riseOnHover: true, alt: p.name, zIndexOffset: 200 });
+      mk.on('click', () => { if (!S.mode) openReserveCard(p.id); });
+      mk.on('dragend', () => movedReserve(p.id));
+      mk._k = key; mk.addTo(S.rlayer); S.rmarkers.set(p.id, mk);
+    } else if (mk._k !== key) {
+      mk.setIcon(rIcon(p, sel)); mk._k = key;
+      if (S.mode !== 'moveReserve') mk.setLatLng(ll(p.x, p.y));
+    }
+  }
+  for (const [id, mk] of S.rmarkers) if (!seen.has(id)) { mk.remove(); S.rmarkers.delete(id); }
+}
 function renderTools() {
   const box = $('#toolsin'); if (!box) return;
   box.innerHTML = `<div class="tools-h"><h3 id="tfold" role="button" tabindex="0" aria-expanded="${!$('#tools').classList.contains('min')}">${I.chev}${te('map.filters')}</h3><button class="link" id="freset">${te('map.reset')}</button></div>
@@ -420,34 +517,62 @@ function renderTools() {
     <div class="chips">${STATUSES.map(k => `<button class="chip s-${k}" data-st="${k}"><span class="mini"></span><span>${te('status.' + k)}</span><b></b></button>`).join('')}</div>
     <p class="sub">${te('map.types')}</p>
     <div class="chips">${TYPES.map(k => `<button class="chip" data-ty="${k}"><img src="img/types/${k}.png" alt=""><span>${te('type.' + k)}</span><b></b></button>`).join('')}</div>
-    ${isAdmin() ? `<button class="btn brass full" id="addbtn">${I.plus}${te('map.add')}</button>` : ''}</div>`;
+    ${isAdmin() ? `<button class="btn brass full" id="addbtn">${I.plus}${te('map.add')}</button>` : ''}
+    <p class="sub">${te('map.api')}</p>
+    <div class="chips">${W.CATS.map(k => `<button class="chip" data-api="${k}"><img src="img/api/${CAT_ICON[k]}.png" alt=""><span>${te('cat.' + k)}</span><b></b></button>`).join('')}</div>
+    <p class="apistate" id="apistate" role="status"></p>
+    <p class="sub">${te('res.list')}</p>
+    <div class="rlist" id="rlist"></div>
+    ${isAdmin() ? `<button class="btn ghost full" id="addres">${I.plus}${te('res.add')}</button>` : ''}</div>`;
   const fold = () => { const tl = $('#tools'); tl.classList.toggle('min'); localStorage.setItem('krgg.tools', tl.classList.contains('min') ? 'min' : ''); $('#tfold').setAttribute('aria-expanded', !tl.classList.contains('min')); };
   $('#tfold').addEventListener('click', fold);
   $('#tfold').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fold(); } });
-  $('#freset').addEventListener('click', () => { S.hide = { types: [], statuses: [] }; saveHide(); });
+  $('#freset').addEventListener('click', () => { S.hide = { types: [], statuses: [], api: [] }; saveHide(); });
   $$('[data-st]', box).forEach(b => b.addEventListener('click', () => toggleHide('statuses', b.dataset.st)));
   $$('[data-ty]', box).forEach(b => b.addEventListener('click', () => toggleHide('types', b.dataset.ty)));
-  if ($('#addbtn')) $('#addbtn').addEventListener('click', startAdd);
-  counts();
+  $$('[data-api]', box).forEach(b => b.addEventListener('click', () => toggleHide('api', b.dataset.api)));
+  if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
+  if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
+  counts(); apiState(); renderReserveList();
+}
+function renderReserveList() {
+  const box = $('#rlist'); if (!box) return;
+  const list = S.points.filter(p => p.reserve).sort((a, b) => pointName(a).localeCompare(pointName(b)));
+  box.innerHTML = list.length ? list.map(p => `<button class="ritem" data-pid="${esc(p.id)}"><img src="img/msup.png" alt=""><span><b>${esc(pointName(p))}</b><small>${esc(p.region)}</small></span></button>`).join('')
+    : `<p class="empty">${te('res.none')}</p>`;
+  $$('[data-pid]', box).forEach(b => b.addEventListener('click', () => { const p = S.points.find(x => x.id === b.dataset.pid); if (p) focusPoint(p); }));
 }
 function toggleHide(kind, k) { const a = S.hide[kind]; S.hide[kind] = a.includes(k) ? a.filter(x => x !== k) : [...a, k]; saveHide(); }
-function saveHide() { localStorage.setItem('krgg.hide', JSON.stringify(S.hide)); updateMarkers(); }
+function saveHide() { localStorage.setItem('krgg.hide', JSON.stringify(S.hide)); updateMarkers(); if (S.apiLayer) S.apiLayer.redraw(); counts(); }
 function counts() {
-  const c = {}; S.structures.forEach(s => { const st = statusOf(s); c[st] = (c[st] || 0) + 1; c[s.type] = (c[s.type] || 0) + 1; });
-  $$('[data-st]').forEach(b => { const off = S.hide.statuses.includes(b.dataset.st); b.classList.toggle('off', off); b.setAttribute('aria-pressed', !off); $('b', b).textContent = c[b.dataset.st] || 0; });
-  $$('[data-ty]').forEach(b => { const off = S.hide.types.includes(b.dataset.ty); b.classList.toggle('off', off); b.setAttribute('aria-pressed', !off); $('b', b).textContent = c[b.dataset.ty] || 0; });
+  const c = {};
+  S.structures.forEach(s => { const st = statusOf(s); c[st] = (c[st] || 0) + 1; c[s.type] = (c[s.type] || 0) + 1; });
+  S.api.items.forEach(it => { const k = 'api_' + W.catOf(it.t); c[k] = (c[k] || 0) + 1; });
+  const set = (sel, kind, pre) => $$(sel).forEach(b => { const k = b.dataset[kind], off = S.hide[pre].includes(k); b.classList.toggle('off', off); b.setAttribute('aria-pressed', !off); $('b', b).textContent = c[(pre === 'api' ? 'api_' : '') + k] || 0; });
+  set('[data-st]', 'st', 'statuses'); set('[data-ty]', 'ty', 'types'); set('[data-api]', 'api', 'api');
 }
 function focus(id) {
   const s = byId(id); if (!s || !S.map) return;
   S.map.setView(ll(s.x, s.y), Math.max(S.map.getZoom(), 5));
   openCard(id);
 }
+function focusPoint(p) {
+  if (!S.map) return;
+  S.map.setView(ll(p.x, p.y), Math.max(S.map.getZoom(), 5));
+  if (p.kind === 'reserve') openReserveCard(p.id); else openApiCard(p.apiKey);
+}
 function onMapClick(e) {
-  if (S.mode === 'add') {
+  if (S.mode === 'add' || S.mode === 'addReserve') {
     const p = xy(e.latlng), region = regionAt(p.x, p.y);
     if (!region) { toast(t('map.outside'), 'err'); return; }
-    openCreate(Math.round(p.x), Math.round(p.y), region);
-  } else if (!S.mode && S.sel) closeCard();
+    if (S.mode === 'add') openCreate(Math.round(p.x), Math.round(p.y), region);
+    else openCreateReserve(Math.round(p.x), Math.round(p.y), region);
+    return;
+  }
+  if (S.mode) return;
+  const it = pickApi(e.latlng);
+  if (it) { openApiCard(it.key); return; }
+  if (S.card) closeCard();
 }
 function hint(text) {
   const h = $('#hint'); if (!h) return;
@@ -456,22 +581,45 @@ function hint(text) {
   h.hidden = false;
   $('#hcancel').addEventListener('click', cancelMode);
 }
-function startAdd() { closeCard(); S.mode = 'add'; $('#map').classList.add('adding'); hint(t('map.addHint')); }
+function startMode(mode, text) { closeCard(); S.mode = mode; $('#map').classList.add('adding'); hint(text); }
 function cancelMode() {
   if (S.mode === 'move' && S.sel) { const mk = S.markers.get(S.sel), s = byId(S.sel); if (mk) { mk.dragging.disable(); if (s) mk.setLatLng(ll(s.x, s.y)); } }
+  if (S.mode === 'moveReserve' && S.card) { const mk = S.rmarkers.get(S.card.id), p = S.points.find(x => x.id === S.card.id); if (mk) { mk.dragging.disable(); if (p) mk.setLatLng(ll(p.x, p.y)); } }
   if (S.ghost) { S.ghost.remove(); S.ghost = null; }
-  const wasCreate = S.mode === 'create';
+  const wasCreate = S.mode === 'create' || S.mode === 'createReserve';
   S.mode = null; hint(); if ($('#map')) $('#map').classList.remove('adding');
   if (wasCreate) closeCard();
 }
+function ghost(x, y) {
+  if (S.ghost) S.ghost.remove();
+  S.ghost = L.marker(ll(x, y), { icon: L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18], html: '<div class="mk ghost"></div>' }), interactive: false }).addTo(S.map);
+}
 
-/* ---------- fiche ---------- */
+/* ---------- fiches ---------- */
+function setCard(c) {
+  S.card = c; S.sel = c && c.k === 'structure' ? c.id : null;
+  clearRange();
+  const card = $('#card');
+  if (card) card.hidden = !c;
+  updateMarkers(); updateReserves();
+}
+function closeCard() {
+  if (S.mode === 'move' || S.mode === 'moveReserve') cancelMode();
+  setCard(null);
+}
+function showRange(s, m = rangeOf(s)) {
+  clearRange();
+  if (!S.map || !(m > 0)) return;
+  const col = SC[statusOf(s)];
+  S.circle = L.circle(ll(s.x, s.y), { radius: m * W.PX_PER_M / Math.pow(2, S.meta.maxZoom), color: col, weight: 2, dashArray: '7 5', fillColor: col, fillOpacity: .1, interactive: false }).addTo(S.map);
+}
+function clearRange() { if (S.circle) { S.circle.remove(); S.circle = null; } }
 function openCard(id) {
   const s = byId(id); if (!s) return;
-  if (S.mode === 'create') cancelMode();
-  S.sel = id; updateMarkers();
+  if (S.mode === 'create' || S.mode === 'createReserve') cancelMode();
+  setCard({ k: 'structure', id });
+  showRange(s);
   if (S.map && window.innerWidth >= 900) S.map.panInside(ll(s.x, s.y), { paddingTopLeft: [340, 60], paddingBottomRight: [490, 60] });
-  const card = $('#card'); card.hidden = false;
   $('#cardin').innerHTML = cardHTML(s);
   $('#cclose').addEventListener('click', closeCard);
   $('#cform').addEventListener('submit', e => saveCard(e, id));
@@ -481,17 +629,11 @@ function openCard(id) {
     $('#cdel').addEventListener('click', () => removeStructure(id));
   }
 }
-function closeCard() {
-  if (S.mode === 'move') cancelMode();
-  S.sel = null;
-  if ($('#card')) $('#card').hidden = true;
-  updateMarkers();
-}
 function cardHTML(s) {
   const st = statusOf(s);
-  return `<div class="card-h"><button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button>
+  return `<div class="card-h">${closeBtn()}
     <div class="ctype"><span class="tic big s-${st}" data-sc="${esc(s.id)}"><img src="img/types/${esc(s.type)}.png" alt=""></span><span>${te('type.' + s.type)}</span></div>
-    <h2 class="cname">${esc(s.name)}</h2><p class="creg">${esc(s.region)}</p>${s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''}</div>
+    <h2 class="cname">${esc(s.name)}</h2><p class="creg">${esc(s.region)}</p><p class="crange">${te('card.range', { m: rangeOf(s) })}</p>${s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''}</div>
     <div class="cblock s-${st}" data-sc="${esc(s.id)}"><p class="lbl">${te('card.left')}</p>
       <p class="cleft" data-left="${esc(s.id)}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
       <p class="cwhen" data-when="${esc(s.id)}">${esc(whenText(s))}</p></div>
@@ -508,14 +650,15 @@ function cardHTML(s) {
     ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button><button class="btn ghost" id="cmove">${te('card.move')}</button><button class="btn danger" id="cdel">${te('card.delete')}</button></div>` : ''}`;
 }
 function refreshCard() {
-  if (!S.sel || S.mode === 'create' || !$('#card') || $('#card').hidden) return;
-  const s = byId(S.sel); if (!s) return;
+  if (!S.card || S.card.k !== 'structure' || !$('#card') || $('#card').hidden || !$('#cform')) return;
+  const s = byId(S.card.id); if (!s) return;
   const st = statusOf(s);
   $$('#cardin [data-sc]').forEach(el => { STATUSES.forEach(k => el.classList.remove('s-' + k)); el.classList.add('s-' + st); });
   const l = $('#cardin [data-left]'); if (l) l.textContent = leftText(s);
   const w = $('#cardin [data-when]'); if (w) w.textContent = whenText(s);
   const e = $('#cardin [data-est]'); if (e) e.textContent = t('card.est', { v: nf(est(s)) });
   const g = $('#cardin [data-g]'); if (g) g.outerHTML = gauge(s, 24, 3);
+  if (S.circle) S.circle.setStyle({ color: SC[st], fillColor: SC[st] });
 }
 const clean = v => v.replace(/[\s  ']/g, '').replace(',', '.');
 async function saveCard(e, id) {
@@ -533,35 +676,44 @@ async function saveCard(e, id) {
 function typePicker(cur) {
   return `<div class="types" role="radiogroup">${TYPES.map(k => `<button type="button" class="tpick${k === cur ? ' on' : ''}" data-t="${k}" role="radio" aria-checked="${k === cur}"><img src="img/types/${k}.png" alt="">${te('type.' + k)}</button>`).join('')}</div>`;
 }
-function bindPicker(form) {
+const rangeField = (v, show) => `<label class="field rangef"${show ? '' : ' hidden'}><span>${te('f.range')} : <b class="rv">${v} m</b></span><input type="range" name="range" min="0" max="100" step="1" value="${v}"></label>`;
+function bindPicker(form, onRange) {
+  const rf = $('.rangef', form);
   $$('.tpick', form).forEach(b => b.addEventListener('click', () => {
     $$('.tpick', form).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
     form.dataset.type = b.dataset.t;
+    if (rf) rf.hidden = b.dataset.t !== 'tunnel';
+    if (onRange) onRange(b.dataset.t === 'tunnel' ? +form.range.value : 80);
   }));
+  if (rf) form.range.addEventListener('input', () => { $('.rv', form).textContent = form.range.value + ' m'; if (onRange) onRange(+form.range.value); });
 }
 function editCard(id) {
   const s = byId(id); if (!s) return;
-  $('#cardin').innerHTML = `<div class="card-h"><button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button><h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(s.region)}</p></div>
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(s.region)}</p></div>
     <form class="cform" id="eform" data-type="${esc(s.type)}" novalidate autocomplete="off">
       <div class="field"><span>${te('f.type')}</span>${typePicker(s.type)}</div>
+      ${rangeField(rangeOf(s), s.type === 'tunnel')}
       <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(s.name)}" maxlength="60" required></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(s.note)}</textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
       <button class="btn brass full" type="submit">${te('card.editSave')}</button>
     </form>`;
-  const f = $('#eform'); bindPicker(f);
+  const f = $('#eform');
+  bindPicker(f, m => showRange(s, m));
   $('#cclose').addEventListener('click', () => openCard(id));
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const b = $('button[type=submit]', f); b.disabled = true;
-    try { upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: f.dataset.type })); toast(t('admin.saved')); openCard(id); }
-    catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+    try {
+      upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: f.dataset.type, range: f.dataset.type === 'tunnel' ? f.range.value : undefined }));
+      toast(t('admin.saved')); openCard(id);
+    } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
   f.name.focus();
 }
 function startMove(id) {
   const mk = S.markers.get(id); if (!mk) return;
-  S.mode = 'move'; mk.dragging.enable(); hint(t('map.moveHint'));
+  S.mode = 'move'; mk.dragging.enable(); hint(t('map.moveHint')); clearRange();
 }
 async function moved(id) {
   if (S.mode !== 'move') return;
@@ -578,31 +730,149 @@ async function removeStructure(id) {
   catch (x) { toast(errText(x), 'err'); }
 }
 function openCreate(x, y, region) {
-  S.mode = 'create'; hint(); $('#map').classList.remove('adding');
-  if (S.ghost) S.ghost.remove();
-  S.ghost = L.marker(ll(x, y), { icon: L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18], html: '<div class="mk ghost"></div>' }), interactive: false }).addTo(S.map);
-  S.sel = null; updateMarkers();
-  $('#card').hidden = false;
-  $('#cardin').innerHTML = `<div class="card-h"><button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button><h2 class="cname">${te('create.title')}</h2><p class="creg">${esc(region)}</p></div>
+  setCard({ k: 'create' }); S.mode = 'create'; hint(); $('#map').classList.remove('adding'); ghost(x, y);
+  const probe = { x, y, type: 'tunnel', updatedAt: 0, msup: 0, conso: 0 };
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('create.title')}</h2><p class="creg">${esc(region)}</p></div>
     <form class="cform" id="nform" data-type="tunnel" novalidate autocomplete="off">
       <div class="field"><span>${te('f.type')}</span>${typePicker('tunnel')}</div>
+      ${rangeField(100, true)}
       <label class="field"><span>${te('f.name')}</span><input name="name" maxlength="60" required placeholder="${te('f.namePh')}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500"></textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
       <button class="btn brass full" type="submit">${te('create.save')}</button>
     </form>`;
-  const f = $('#nform'); bindPicker(f);
+  const f = $('#nform');
+  showRange(probe, 100);
+  bindPicker(f, m => showRange(probe, m));
   $('#cclose').addEventListener('click', cancelMode);
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      const s = await call('create', { type: f.dataset.type, name: f.name.value, note: f.note.value, region, x, y });
+      const s = await call('create', { type: f.dataset.type, name: f.name.value, note: f.note.value, region, x, y, range: f.dataset.type === 'tunnel' ? f.range.value : undefined });
       upsert(s); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null; toast(t('create.done')); openCard(s.id);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
   f.name.focus();
+}
+
+/* ---------- réserves MSUP et marquages de la carte de guerre ---------- */
+function openReserveCard(id) {
+  const p = S.points.find(x => x.id === id); if (!p) return;
+  setCard({ k: 'reserve', id });
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}
+    <div class="ctype"><span class="tic big msup"><img src="img/msup.png" alt=""></span><span>${te('res.title')}</span></div>
+    <h2 class="cname">${esc(p.name)}</h2><p class="creg">${esc(p.region)}</p>${p.note ? `<p class="cnote">${esc(p.note)}</p>` : ''}
+    <p class="cmeta">${te('res.by', { who: p.createdBy || '?', d: p.createdAt ? fday(p.createdAt) : '?' })}</p></div>
+    ${isAdmin() ? `<div class="cadmin top"><button class="btn ghost" id="redit">${te('card.edit')}</button><button class="btn ghost" id="rmove">${te('card.move')}</button><button class="btn danger" id="rdel">${te('card.delete')}</button></div>` : ''}`;
+  $('#cclose').addEventListener('click', closeCard);
+  if (!isAdmin()) return;
+  $('#redit').addEventListener('click', () => editReserve(id));
+  $('#rmove').addEventListener('click', () => { const mk = S.rmarkers.get(id); if (!mk) return; S.mode = 'moveReserve'; mk.dragging.enable(); hint(t('map.moveHint')); });
+  $('#rdel').addEventListener('click', async () => {
+    if (!await ask({ title: t('res.deleteQ', { s: p.name }), ok: t('card.delete'), danger: true })) return;
+    try { await call('pointDelete', { id }); S.points = S.points.filter(x => x.id !== id); markIndex(); closeCard(); renderReserveList(); toast(t('res.deleted')); }
+    catch (x) { toast(errText(x), 'err'); }
+  });
+}
+function editReserve(id) {
+  const p = S.points.find(x => x.id === id); if (!p) return;
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(p.region)}</p></div>
+    <form class="cform" id="rform" novalidate autocomplete="off">
+      <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(p.name)}" maxlength="60" required></label>
+      <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(p.note)}</textarea></label>
+      <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('card.editSave')}</button></form>`;
+  const f = $('#rform');
+  $('#cclose').addEventListener('click', () => openReserveCard(id));
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
+    try { upsertPoint(await call('pointEdit', { id, name: f.name.value, note: f.note.value })); toast(t('admin.saved')); updateReserves(); renderReserveList(); openReserveCard(id); }
+    catch (x) { $('#ferr').textContent = errText(x); }
+  });
+  f.name.focus();
+}
+async function movedReserve(id) {
+  if (S.mode !== 'moveReserve') return;
+  const mk = S.rmarkers.get(id), p = xy(mk.getLatLng()), region = regionAt(p.x, p.y);
+  if (!region) { toast(t('map.outside'), 'err'); cancelMode(); return; }
+  mk.dragging.disable(); S.mode = null; hint();
+  try { upsertPoint(await call('pointEdit', { id, x: Math.round(p.x), y: Math.round(p.y), region })); toast(t('card.moved')); updateReserves(); renderReserveList(); openReserveCard(id); }
+  catch (x) { toast(errText(x), 'err'); const q = S.points.find(z => z.id === id); if (q) mk.setLatLng(ll(q.x, q.y)); }
+}
+function openCreateReserve(x, y, region) {
+  setCard({ k: 'create' }); S.mode = 'createReserve'; hint(); $('#map').classList.remove('adding'); ghost(x, y);
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('res.new')}</h2><p class="creg">${esc(region)}</p></div>
+    <form class="cform" id="nrform" novalidate autocomplete="off">
+      <label class="field"><span>${te('f.name')}</span><input name="name" maxlength="60" required placeholder="${te('res.namePh')}"></label>
+      <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500"></textarea></label>
+      <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('res.add')}</button></form>`;
+  const f = $('#nrform');
+  $('#cclose').addEventListener('click', cancelMode);
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
+    const b = $('button[type=submit]', f); b.disabled = true;
+    try {
+      const p = await call('pointCreate', { kind: 'reserve', name: f.name.value, note: f.note.value, region, x, y });
+      upsertPoint(p); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null;
+      toast(t('res.created')); updateReserves(); renderReserveList(); openReserveCard(p.id);
+    } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+  });
+  f.name.focus();
+}
+function openApiCard(key) {
+  const it = apiByKey(key), m = S.marks.get(key);
+  if (!it && !m) return;
+  setCard({ k: 'api', id: key });
+  const name = it ? W.nameOf(it.t, lang()) : pointName(m), region = it ? it.region : m.region;
+  const flags = it ? [it.f & 1 ? t('api.victory') : '', it.f & 0x10 ? t('api.scorched') : ''].filter(Boolean) : [];
+  const col = m && m.color ? m.color : PRESETS[0];
+  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}
+    <div class="ctype">${it ? `<span class="tic big team-${esc(it.team)}"><img src="${W.iconFile(it.t)}" alt=""></span>` : ''}<span>${esc(it ? teamName(it.team) : t('api.mark'))}</span></div>
+    <h2 class="cname">${esc(name)}</h2><p class="creg">${esc(region)}</p>
+    ${flags.length ? `<div class="flags">${flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div>` : ''}</div>
+    ${m ? `<div class="cblock"><p class="lbl">${te('api.mark')}</p>
+      ${m.color ? `<p class="cval"><span class="swatch" style="background:${esc(m.color)}"></span>${te('api.useLbl')}</p>` : ''}
+      ${m.reserve ? `<p class="cval"><img class="inl" src="img/msup.png" alt="">${te('res.title')}${m.name ? ' : ' + esc(m.name) : ''}</p>` : ''}
+      ${m.note ? `<p class="cnote">${esc(m.note)}</p>` : ''}
+      <p class="cmeta">${te('api.by', { who: m.createdBy || '?', d: m.createdAt ? fday(m.createdAt) : '?' })}</p></div>` : ''}
+    ${isAdmin() ? `<form class="cform" id="aform" novalidate autocomplete="off">
+      <label class="chk"><input type="checkbox" name="used"${m && m.color ? ' checked' : ''}><span>${te('api.useLbl')}</span></label>
+      <div class="colors"${m && m.color ? '' : ' hidden'}>${PRESETS.map(c => `<button type="button" class="sw${c === col ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
+        <input type="color" name="color" value="${esc(col)}" aria-label="${te('api.color')}"></div>
+      <label class="chk"><input type="checkbox" name="reserve"${m && m.reserve ? ' checked' : ''}><span>${te('api.resLbl')}</span></label>
+      <label class="field resname"${m && m.reserve ? '' : ' hidden'}><span>${te('api.listName')}</span><input name="name" maxlength="60" value="${esc(m ? m.name : '')}" placeholder="${esc(name + ', ' + region)}"></label>
+      <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(m ? m.note : '')}</textarea></label>
+      <p class="ferr" id="ferr" role="alert"></p>
+      <button class="btn brass full" type="submit">${te('card.save')}</button>
+      ${m ? `<button class="btn danger full" type="button" id="aunmark">${te('api.remove')}</button>` : ''}
+    </form>` : ''}`;
+  $('#cclose').addEventListener('click', closeCard);
+  if (!isAdmin()) return;
+  const f = $('#aform');
+  f.used.addEventListener('change', () => { $('.colors', f).hidden = !f.used.checked; });
+  f.reserve.addEventListener('change', () => { $('.resname', f).hidden = !f.reserve.checked; });
+  $$('.sw', f).forEach(b => b.addEventListener('click', () => { f.color.value = b.dataset.c; $$('.sw', f).forEach(x => x.classList.toggle('on', x === b)); }));
+  f.color.addEventListener('input', () => $$('.sw', f).forEach(x => x.classList.toggle('on', x.dataset.c === f.color.value)));
+  const done = msg => { markIndex(); if (S.apiLayer) S.apiLayer.redraw(); renderReserveList(); toast(msg); openApiCard(key); };
+  if ($('#aunmark')) $('#aunmark').addEventListener('click', async () => {
+    try { await call('pointDelete', { id: m.id }); S.points = S.points.filter(x => x.id !== m.id); done(t('api.removed')); }
+    catch (x) { $('#ferr').textContent = errText(x); }
+  });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const used = f.used.checked, reserve = f.reserve.checked;
+    if (!used && !reserve) { $('#ferr').textContent = t('api.none'); return; }
+    const data = { color: used ? f.color.value : '', reserve, name: reserve ? f.name.value.trim() : '', note: f.note.value };
+    const b = $('button[type=submit]', f); b.disabled = true;
+    try {
+      const p = m ? await call('pointEdit', { id: m.id, ...data })
+        : await call('pointCreate', { kind: 'api', apiKey: key, region, x: Math.round(it.x), y: Math.round(it.y), ...data });
+      upsertPoint(p); done(t('api.saved'));
+    } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+  });
 }
 
 /* ---------- statistiques ---------- */
@@ -646,6 +916,7 @@ function renderStats() {
 async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
   renderAdmin();
+  if (!S.war.active) W.warNumber().then(n => { S.apiWar = n; const i = $('#warform input[name=n]'); if (i && !i.dataset.touched) i.value = n; }).catch(() => {});
   try { S.users = await call('users'); if (S.page === 'admin') renderAdmin(); }
   catch (x) { toast(errText(x), 'err'); }
 }
@@ -658,7 +929,7 @@ function renderAdmin() {
   box.innerHTML = `${demoBar()}
     <section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
       ${S.war.active ? `<p>${te('admin.warOn', { n: S.war.n, d: S.war.start ? fday(S.war.start) : '?' })}</p><button class="btn danger" id="warend">${te('admin.warEnd')}</button>`
-      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.war.n ? S.war.n + 1 : ''}"></label><button class="btn brass">${te('admin.warStart')}</button></form>`}
+      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label><button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
     <section class="plate"><div class="in"><h3>${te('admin.requests')}${pend.length ? `<span class="count">${pend.length}</span>` : ''}</h3>
       ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b><small>${esc(u.email)}</small><small>${te('admin.asked', { d: fdate(u.createdAt) })}</small></div>
@@ -675,12 +946,18 @@ function renderAdmin() {
       ${list.map(s => `<tr class="s-${statusOf(s)}"><td><div class="srow"><span class="tic"><img src="img/types/${esc(s.type)}.png" alt=""></span><span><span class="sname">${esc(s.name)}</span><span class="sreg">${esc(s.region)}</span></span></div></td>
         <td class="mute">${esc(s.note)}</td><td class="r left" data-left="${esc(s.id)}">${esc(leftText(s))}</td>
         <td class="r"><div class="acts" style="justify-content:flex-end"><a class="btn ghost" href="#/carte?focus=${encodeURIComponent(s.id)}">${te('admin.show')}</a><button class="btn danger" data-del="${esc(s.id)}">${te('card.delete')}</button></div></td></tr>`).join('')}
-      </tbody></table>` : `<p class="empty">${te('home.none')}</p>`}</div></section>`;
+      </tbody></table>` : `<p class="empty">${te('home.none')}</p>`}</div></section>
+    <section class="plate wide"><div class="in"><h3>${te('exp.title')}</h3><p>${te('exp.text')}</p>
+      <div class="inline"><label class="field"><span>${te('exp.size')}</span><select id="expz"><option value="6"${S.expZ === 5 ? '' : ' selected'}>${te('exp.xl')}</option><option value="5"${S.expZ === 5 ? ' selected' : ''}>${te('exp.l')}</option></select></label>
+      <button class="btn brass" id="expgo"${S.exporting ? ' disabled' : ''}>${te('exp.go')}</button><span class="mute" id="expmsg" role="status">${esc(S.expMsg || '')}</span></div></div></section>`;
   bindAdmin();
 }
 function bindAdmin() {
   const box = $('#adm');
+  $('#expgo', box).addEventListener('click', exportMap);
+  $('#expz', box).addEventListener('change', e => { S.expZ = +e.target.value; });
   const wf = $('#warform', box);
+  if (wf) wf.n.addEventListener('input', () => { wf.n.dataset.touched = '1'; });
   if (wf) wf.addEventListener('submit', async e => {
     e.preventDefault();
     try { S.war = await call('warStart', { n: wf.n.value }); toast(t('admin.warStarted', { n: S.war.n })); warChip(); renderAdmin(); }
@@ -690,7 +967,7 @@ function bindAdmin() {
   if (we) we.addEventListener('click', async () => {
     const n = S.war.n;
     if (!await ask({ title: t('admin.warEndQ', { n }), text: t('admin.warEndT', { n }), ok: t('admin.warEnd'), danger: true })) return;
-    try { S.war = await call('warEnd'); S.hist = null; toast(t('admin.warEnded', { n })); await sync(); renderAdmin(); }
+    try { S.war = await call('warEnd'); S.hist = null; S.points = []; markIndex(); toast(t('admin.warEnded', { n })); await sync(); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   });
   $$('[data-r]', box).forEach(b => b.addEventListener('click', () => setRole(b.dataset.e, b.dataset.r)));
@@ -708,6 +985,24 @@ function bindAdmin() {
     try { await call('delete', { id: s.id }); S.structures = S.structures.filter(x => x.id !== s.id); toast(t('card.deleted')); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   }));
+}
+async function exportMap() {
+  const z = S.expZ === 5 ? 5 : 6;
+  const say = m => { S.expMsg = m; const el = $('#expmsg'); if (el) el.textContent = m; };
+  S.exporting = true; $('#expgo').disabled = true;
+  try {
+    say(t('exp.api'));
+    await loadApi();
+    if (S.api.err || !S.api.items.length) throw new Error('war_api');
+    const blob = await W.exportImage(S.meta, S.tiles, S.api.items, z, f => say(t('exp.progress', { p: Math.round(f * 100) })));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `krgg-carte-guerre-${S.war.n || 'x'}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say(t('exp.done', { mb: nf1(blob.size / 1048576) }));
+  } catch (e) { say(e.message === 'war_api' ? t('err.war_api') : t('err.other', { e: e.message })); }
+  S.exporting = false;
+  if ($('#expgo')) $('#expgo').disabled = false;
 }
 function replaceUser(u) { const i = S.users.findIndex(x => x.email === u.email); if (i >= 0) S.users[i] = u; }
 async function setRole(email, role) {

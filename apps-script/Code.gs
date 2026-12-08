@@ -6,10 +6,11 @@ const SESSION_DAYS = 30;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const ROLES = ['admin', 'member', 'pending', 'blocked'];
 const HEAD = {
-  Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par'],
+  Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'portee'],
   Utilisateurs: ['email', 'pseudo', 'role', 'cree_le', 'vu_le'],
   Historique: ['date', 'email', 'pseudo', 'structure_id', 'structure', 'action', 'msup_estime_avant', 'msup', 'conso', 'ajout_estime', 'guerre'],
-  Config: ['cle', 'valeur']
+  Config: ['cle', 'valeur'],
+  Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par']
 };
 
 /* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
@@ -21,8 +22,10 @@ function setup() {
     if (sh.getLastRow() === 0) {
       sh.appendRow(HEAD[n]);
       sh.setFrozenRows(1);
-      sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold');
+    } else {
+      sh.getRange(1, 1, 1, HEAD[n].length).setValues([HEAD[n]]);
     }
+    sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold');
   });
   ss.getSheets().forEach(function (sh) {
     if (!HEAD[sh.getName()] && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
@@ -78,6 +81,9 @@ function route_(req) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return pub_(userObj_(r, i + 2)); }).filter(function (x) { return x.email; });
     case 'setRole': return setRole_(u, req);
     case 'setPseudo': return setPseudo_(u, req.email, req.pseudo);
+    case 'pointCreate': return pointCreate_(u, req);
+    case 'pointEdit': return pointEdit_(u, req);
+    case 'pointDelete': return pointDelete_(u, req);
     case 'warStart': return warStart_(req);
     case 'warEnd': return warEnd_();
   }
@@ -186,7 +192,7 @@ function setRole_(u, req) {
 
 /* ---------- Structures ---------- */
 function list_() {
-  return { now: Date.now(), war: war_(), structures: structures_().map(strPub_), recent: recent_(15) };
+  return { now: Date.now(), war: war_(), structures: structures_().map(strPub_), recent: recent_(15), points: points_().map(strPub_) };
 }
 
 function structures_() {
@@ -197,7 +203,8 @@ function strObj_(r, row) {
   return {
     row: row, id: String(r[0]), type: String(r[1]), name: String(r[2]), note: String(r[3]), region: String(r[4]),
     x: Number(r[5]) || 0, y: Number(r[6]) || 0, msup: Number(r[7]) || 0, conso: Number(r[8]) || 0,
-    updatedAt: ms_(r[9]), updatedBy: String(r[10] || ''), createdAt: ms_(r[11]), createdBy: String(r[12] || '')
+    updatedAt: ms_(r[9]), updatedBy: String(r[10] || ''), createdAt: ms_(r[11]), createdBy: String(r[12] || ''),
+    range: r[13] === '' || r[13] === undefined ? null : Number(r[13])
   };
 }
 
@@ -214,12 +221,13 @@ function findStr_(id) {
 }
 
 function writeStr_(s) {
-  sheet_('Structures').getRange(s.row, 1, 1, 13).setValues([strRow_(s)]);
+  sheet_('Structures').getRange(s.row, 1, 1, 14).setValues([strRow_(s)]);
 }
 
 function strRow_(s) {
   return [s.id, s.type, safe_(s.name), safe_(s.note), safe_(s.region), s.x, s.y, s.msup, s.conso,
-    s.updatedAt ? new Date(s.updatedAt) : '', safe_(s.updatedBy), s.createdAt ? new Date(s.createdAt) : '', safe_(s.createdBy)];
+    s.updatedAt ? new Date(s.updatedAt) : '', safe_(s.updatedBy), s.createdAt ? new Date(s.createdAt) : '', safe_(s.createdBy),
+    s.range === null || s.range === undefined ? '' : s.range];
 }
 
 function est_(s, now) {
@@ -266,7 +274,8 @@ function create_(u, req) {
     const now = Date.now();
     const s = {
       id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: note,
-      region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email
+      region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email,
+      range: req.type === 'tunnel' ? range_(req.range) : null
     };
     sheet_('Structures').appendRow(strRow_(s));
     log_(u, s, 'create', '', '');
@@ -283,6 +292,8 @@ function edit_(u, req) {
     s.name = name;
     s.note = note;
     if (type) s.type = type;
+    if (s.type === 'tunnel' && req.range !== undefined) s.range = range_(req.range);
+    if (s.type !== 'tunnel') s.range = null;
     writeStr_(s);
     log_(u, s, 'edit', '', '');
     return strPub_(s);
@@ -309,6 +320,85 @@ function delete_(u, req) {
     const s = findStr_(req.id);
     sheet_('Structures').deleteRow(s.row);
     log_(u, s, 'delete', '', '');
+    return true;
+  });
+}
+
+function range_(v) {
+  if (v === undefined || v === null || v === '') return 100;
+  return Math.round(num_(v, 0, 100));
+}
+
+/* ---------- Points : réserves MSUP et marquages de la carte ---------- */
+function points_() {
+  return rows_('Points').map(function (r, i) {
+    return {
+      row: i + 2, id: String(r[0]), kind: String(r[1]), name: String(r[2]), note: String(r[3]), region: String(r[4]),
+      x: Number(r[5]) || 0, y: Number(r[6]) || 0, color: String(r[7] || ''), apiKey: String(r[8] || ''),
+      reserve: r[9] === true || String(r[9]).toUpperCase() === 'TRUE', createdAt: ms_(r[10]), createdBy: String(r[11] || '')
+    };
+  }).filter(function (p) { return p.id; });
+}
+
+function pointRow_(p) {
+  return [p.id, p.kind, safe_(p.name), safe_(p.note), safe_(p.region), p.x, p.y, p.color, safe_(p.apiKey), p.reserve,
+    p.createdAt ? new Date(p.createdAt) : '', safe_(p.createdBy)];
+}
+
+function color_(v) {
+  const c = String(v || '').trim();
+  if (c && !/^#[0-9a-fA-F]{6}$/.test(c)) throw new Error('invalid_text');
+  return c.toLowerCase();
+}
+
+function findPoint_(id) {
+  const all = points_();
+  for (let i = 0; i < all.length; i++) if (all[i].id === String(id)) return all[i];
+  throw new Error('not_found');
+}
+
+function pointCreate_(u, req) {
+  if (req.kind !== 'reserve' && req.kind !== 'api') throw new Error('invalid_type');
+  const p = {
+    kind: req.kind, name: str_(req.name, req.kind === 'reserve' ? 1 : 0, 60), note: str_(req.note, 0, 500), region: str_(req.region, 0, 60),
+    x: Math.round(num_(req.x, 0, 1e6)), y: Math.round(num_(req.y, 0, 1e6)), color: color_(req.color),
+    apiKey: req.kind === 'api' ? str_(req.apiKey, 3, 120) : '', reserve: req.kind === 'reserve' ? true : req.reserve === true
+  };
+  return locked_(function () {
+    if (p.kind === 'api') {
+      const dup = points_().filter(function (x) { return x.apiKey === p.apiKey; })[0];
+      if (dup) throw new Error('duplicate');
+    }
+    const now = Date.now();
+    p.id = 'P' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36);
+    p.createdAt = now;
+    p.createdBy = u.pseudo || u.email;
+    sheet_('Points').appendRow(pointRow_(p));
+    return strPub_(p);
+  });
+}
+
+function pointEdit_(u, req) {
+  return locked_(function () {
+    const p = findPoint_(req.id);
+    if (req.name !== undefined) p.name = str_(req.name, p.kind === 'reserve' ? 1 : 0, 60);
+    if (req.note !== undefined) p.note = str_(req.note, 0, 500);
+    if (req.color !== undefined) p.color = color_(req.color);
+    if (req.reserve !== undefined && p.kind === 'api') p.reserve = req.reserve === true;
+    if (req.x !== undefined && req.y !== undefined) {
+      p.x = Math.round(num_(req.x, 0, 1e6));
+      p.y = Math.round(num_(req.y, 0, 1e6));
+      p.region = str_(req.region, 0, 60);
+    }
+    sheet_('Points').getRange(p.row, 1, 1, 12).setValues([pointRow_(p)]);
+    return strPub_(p);
+  });
+}
+
+function pointDelete_(u, req) {
+  return locked_(function () {
+    const p = findPoint_(req.id);
+    sheet_('Points').deleteRow(p.row);
     return true;
   });
 }
@@ -358,7 +448,7 @@ function warEnd_() {
     const w = war_();
     if (!w.active) throw new Error('war_inactive');
     const ss = ss_();
-    ['Structures', 'Historique'].forEach(function (n) {
+    ['Structures', 'Historique', 'Points'].forEach(function (n) {
       let name = 'Guerre ' + w.n + ' - ' + n;
       let k = 2;
       while (ss.getSheetByName(name)) name = 'Guerre ' + w.n + ' - ' + n + ' (' + (k++) + ')';
@@ -379,7 +469,14 @@ function ss_() {
 }
 
 function sheet_(n) {
-  return ss_().getSheetByName(n);
+  const ss = ss_();
+  let sh = ss.getSheetByName(n);
+  if (!sh && HEAD[n]) {
+    sh = ss.insertSheet(n);
+    sh.appendRow(HEAD[n]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
 }
 
 function rows_(n) {

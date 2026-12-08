@@ -22,13 +22,13 @@ export async function call(action, p = {}) {
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */
-const KEY = 'krgg.demo.v1';
+const KEY = 'krgg.demo.v2';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 
 export function initMock(meta) {
   try { M = JSON.parse(localStorage.getItem(KEY)); } catch (e) { M = null; }
-  if (M && M.v === 1) return;
+  if (M && M.v === 2) return;
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
   const seed = [
@@ -48,7 +48,7 @@ export function initMock(meta) {
     ['tunnel', 'Tunnel de la côte', 'Clanshead Valley', -100, 150, 1100, 30, 10, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 1, war: { n: 120, active: true, start: now - 6 * 24 * H }, structures: [], hist: [],
+  M = { v: 2, war: { n: 120, active: true, start: now - 6 * 24 * H }, structures: [], hist: [], points: [],
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
       { email: 'kaelen@example.com', pseudo: 'Kaelen', role: 'admin', createdAt: now - 30 * 24 * H, lastSeen: now - 2 * H },
@@ -61,7 +61,8 @@ export function initMock(meta) {
   seed.forEach((s, i) => {
     const r = reg(s[2]);
     const st = { id: 'D' + i, type: s[0], name: s[1], note: s[8], region: s[2], x: Math.round(r.cx + s[3]), y: Math.round(r.cy + s[4]),
-      msup: s[5], conso: s[6], updatedAt: now - s[7] * H, updatedBy: people[i % people.length], createdAt: now - 6 * 24 * H, createdBy: 'Ari' };
+      msup: s[5], conso: s[6], updatedAt: now - s[7] * H, updatedBy: people[i % people.length], createdAt: now - 6 * 24 * H, createdBy: 'Ari',
+      range: s[0] === 'tunnel' ? [100, 60, 85, 40, 100][i % 5] : null };
     M.structures.push(st);
   });
   let t = now - 13 * 24 * H, k = 0;
@@ -72,6 +73,10 @@ export function initMock(meta) {
     t += (2 + (k * 13) % 9) * H; k++;
   }
   M.hist.sort((a, b) => a[0] - b[0]);
+  [['Usine MSUP du régiment', 'Deadlands', 520, -330, 'Ouverte à tous, prendre par caisses de 100'], ['Stock MSUP du pont', "Callahan's Passage", -420, 120, '']].forEach((r, i) => {
+    const g = reg(r[1]);
+    M.points.push({ id: 'DP' + i, kind: 'reserve', name: r[0], note: r[4], region: r[1], x: Math.round(g.cx + r[2]), y: Math.round(g.cy + r[3]), color: '', apiKey: '', reserve: true, createdAt: now - 3 * 24 * H, createdBy: 'Ari' });
+  });
   save();
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(M)); }
@@ -89,7 +94,7 @@ async function mock(a, p) {
   switch (a) {
     case 'me': out = me(); break;
     case 'logout': out = true; break;
-    case 'list': out = { now, war: M.war, structures: M.structures, recent: M.hist.slice(-15).reverse() }; break;
+    case 'list': out = { now, war: M.war, structures: M.structures, recent: M.hist.slice(-15).reverse(), points: M.points }; break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
     case 'update': {
       const hasM = p.msup !== undefined && p.msup !== '', hasC = p.conso !== undefined && p.conso !== '';
@@ -106,10 +111,29 @@ async function mock(a, p) {
     case 'create': {
       if (!TYPES.includes(p.type)) throw new ApiError('invalid_type');
       const s = { id: 'D' + now.toString(36), type: p.type, name: str(p.name, 1, 60), note: str(p.note, 0, 500), region: p.region || '',
-        x: Math.round(p.x), y: Math.round(p.y), msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: me().pseudo };
+        x: Math.round(p.x), y: Math.round(p.y), msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: me().pseudo,
+        range: p.type === 'tunnel' ? (p.range === undefined || p.range === '' ? 100 : Math.round(num(p.range, 0, 100))) : null };
       M.structures.push(s); log(s, 'create', null, null); out = s; break;
     }
-    case 'edit': { const s = find(p.id); s.name = str(p.name, 1, 60); s.note = str(p.note, 0, 500); if (TYPES.includes(p.type)) s.type = p.type; log(s, 'edit', null, null); out = s; break; }
+    case 'edit': {
+      const s = find(p.id); s.name = str(p.name, 1, 60); s.note = str(p.note, 0, 500); if (TYPES.includes(p.type)) s.type = p.type;
+      s.range = s.type === 'tunnel' ? (p.range === undefined ? (s.range ?? 100) : Math.round(num(p.range, 0, 100))) : null;
+      log(s, 'edit', null, null); out = s; break;
+    }
+    case 'pointCreate': {
+      if (p.kind === 'api' && M.points.some(x => x.apiKey === p.apiKey)) throw new ApiError('duplicate');
+      const q = { id: 'DP' + now.toString(36), kind: p.kind, name: str(p.name, p.kind === 'reserve' ? 1 : 0, 60), note: str(p.note, 0, 500), region: p.region || '',
+        x: Math.round(p.x), y: Math.round(p.y), color: p.color || '', apiKey: p.apiKey || '', reserve: p.kind === 'reserve' ? true : !!p.reserve, createdAt: now, createdBy: me().pseudo };
+      M.points.push(q); out = q; break;
+    }
+    case 'pointEdit': {
+      const q = M.points.find(x => x.id === p.id); if (!q) throw new ApiError('not_found');
+      ['name', 'note', 'color'].forEach(k => { if (p[k] !== undefined) q[k] = p[k]; });
+      if (p.reserve !== undefined && q.kind === 'api') q.reserve = !!p.reserve;
+      if (p.x !== undefined) { q.x = Math.round(p.x); q.y = Math.round(p.y); q.region = p.region || ''; }
+      out = q; break;
+    }
+    case 'pointDelete': M.points = M.points.filter(x => x.id !== p.id); out = true; break;
     case 'move': { const s = find(p.id); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = s; break; }
     case 'delete': { const s = find(p.id); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users; break;
@@ -119,7 +143,7 @@ async function mock(a, p) {
     }
     case 'setPseudo': { const u = M.users.find(x => x.email === (p.email || me().email)); u.pseudo = str(p.pseudo, 2, 32); out = u; break; }
     case 'warStart': { if (M.war.active) throw new ApiError('war_active'); M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now }; out = M.war; break; }
-    case 'warEnd': { if (!M.war.active) throw new ApiError('war_inactive'); M.structures = []; M.hist = []; M.war.active = false; out = M.war; break; }
+    case 'warEnd': { if (!M.war.active) throw new ApiError('war_inactive'); M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war; break; }
     default: throw new ApiError('unknown_action');
   }
   save();

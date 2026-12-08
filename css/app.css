@@ -191,6 +191,40 @@ textarea{resize:vertical;min-height:70px}
 #map.labels .mk .lab{display:flex}
 #map.labels .leaflet-tooltip.tip{display:none}
 .mk.ghost{border:2px dashed var(--brass);border-radius:50%;width:30px;height:30px;margin:3px}
+#map.pick{cursor:pointer}
+.rk{position:relative;width:34px;height:34px;display:grid;place-items:center}
+.rk img{width:26px;height:26px;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 3px var(--brass)) drop-shadow(0 0 3px var(--brass))}
+.rk.sel img{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px var(--brass))}
+.rk .lab{position:absolute;top:33px;left:50%;transform:translateX(-50%);display:none;padding:2px 7px 3px;background:rgba(16,17,20,.9);border-bottom:2px solid var(--brass);white-space:nowrap;pointer-events:none}
+.rk .lab b{font:600 11px var(--f-body);color:#f6f1e8}
+#map.labels .rk .lab{display:block}
+.tic.msup{background:var(--brass)}
+.tic.team-WARDENS{background:#2f5e94}.tic.team-COLONIALS{background:#55784b}.tic.team-NONE{background:var(--panel2)}
+.crange{margin:6px 0 0;color:var(--text2);font-size:14px}
+.flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.flag{font-size:12px;padding:2px 8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text2)}
+.swatch{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.inl{display:inline-block;width:18px;height:18px;margin-right:8px;vertical-align:-4px;padding:2px;background:var(--brass);clip-path:var(--hex)}
+.cblock .cval+.cval{margin-top:6px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin-top:16px;color:var(--text);font-size:14px;cursor:pointer}
+.chk input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--brass)}
+.colors{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 0 28px}
+.sw{width:26px;height:26px;border:0;cursor:pointer;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.sw.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #fff}
+.colors input[type=color]{width:44px;height:30px;padding:0 2px;cursor:pointer}
+.rangef input[type=range]{padding:0;border:0;accent-color:var(--brass);background:none;box-shadow:none}
+.rangef b{color:var(--brass-hi);font-family:var(--f-head)}
+.cadmin.top{padding-top:16px}
+.btn.full+.btn.full{margin-top:8px}
+.apistate{margin:8px 0 0;font-size:12px;color:var(--text3)}
+.apistate.err{color:#ff8e84}
+.rlist{display:flex;flex-direction:column;gap:2px}
+.ritem{display:flex;align-items:center;gap:10px;padding:6px 8px;background:none;border:0;color:var(--text);cursor:pointer;text-align:left;font-size:14px}
+.ritem:hover{background:rgba(255,255,255,.04)}
+.ritem img{width:20px;height:20px;padding:4px;box-sizing:content-box;background:var(--brass);clip-path:var(--hex);flex:none}
+.ritem b{font-weight:500}
+.ritem small{display:block;color:var(--text3);font-size:12px}
+.tools .btn.ghost.full{margin-top:10px}
 .leaflet-tooltip.tip{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:0;box-shadow:0 4px 14px rgba(0,0,0,.5);padding:6px 10px;font-size:13px}
 .leaflet-tooltip.tip b{display:block;font-family:var(--f-head);font-size:14px}
 .leaflet-tooltip.tip span{color:var(--text2)}
@@ -198,8 +232,8 @@ textarea{resize:vertical;min-height:70px}
 .leaflet-bar{border:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important}
 .leaflet-bar a{background:var(--panel)!important;color:var(--text)!important;border-color:var(--line)!important;border-radius:0!important;width:36px!important;height:36px!important;line-height:36px!important}
 .leaflet-bar a:hover{color:var(--brass-hi)!important}
-.tools{position:absolute;top:16px;left:16px;width:300px;z-index:700;max-height:calc(100% - 32px)}
-.tools>.in{overflow:auto;max-height:calc(100vh - 110px)}
+.tools{position:absolute;top:16px;left:16px;width:300px;z-index:700;max-height:calc(100% - 120px);display:flex}
+.tools>.in{overflow:auto;max-height:100%;width:100%}
 .tools.min{width:auto}
 .tools.min .tbody{display:none}
 .tools-h{display:flex;align-items:center;justify-content:space-between;gap:10px}

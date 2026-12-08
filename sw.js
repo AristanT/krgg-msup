@@ -1,5 +1,5 @@
-const V = 'krgg-shell-v2', TILES = 'krgg-tiles-v1';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/i18n.js', 'js/config.js', 'data/map.json', 'data/tiles.json',
+const V = 'krgg-shell-v3', TILES = 'krgg-tiles-v1';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/i18n.js', 'js/config.js', 'js/warapi.js', 'img/msup.png', 'data/map.json', 'data/tiles.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.webmanifest', 'img/icon-192.png',
   'img/types/tunnel.png', 'img/types/bunker.png', 'img/types/relic.png', 'img/types/townhall.png', 'img/types/encampment.png', 'img/types/safehouse.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
