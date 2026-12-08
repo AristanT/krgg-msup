@@ -372,7 +372,7 @@ function initMap() {
   else map.fitBounds(b, pad);
   L.layerGroup(m.regions.map(r => L.marker(ll(r.cx, r.cy), { icon: L.divIcon({ className: 'rl', html: `<span>${esc(r.name)}</span>`, iconSize: null }), interactive: false, keyboard: false }))).addTo(map);
   S.mlayer = L.layerGroup().addTo(map);
-  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) el.classList.toggle('far', z <= 4 && z >= 3); };
+  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); } };
   map.on('zoomend', far); far();
   map.on('click', onMapClick);
 }
@@ -382,9 +382,9 @@ function leaveMap() {
   S.map.remove(); S.map = null; S.mlayer = null; S.markers.clear(); S.ghost = null; S.sel = null; S.mode = null;
 }
 function icon(s, st, sel) {
-  const known = s.updatedAt ? ' known' : '';
-  return L.divIcon({ className: '', iconSize: [40, 35], iconAnchor: [20, 17.5],
-    html: `<div class="mk s-${st}${known}${sel ? ' sel' : ''}"><svg viewBox="0 0 40 35"><polygon points="10,1 30,1 39,17.5 30,34 10,34 1,17.5"/></svg><img src="img/types/${esc(s.type)}.png" alt=""></div>` });
+  const c = s.conso ? nf1(s.conso) + '/h' : '';
+  return L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18],
+    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${sel ? ' sel' : ''}"><img src="img/types/${esc(s.type)}.png" alt=""><span class="lab"><b>${esc(s.name)}</b><span><i data-ml>${esc(leftText(s))}</i>${c ? `<em>${esc(c)}</em>` : ''}</span></span></div>` });
 }
 function updateMarkers() {
   if (!S.map) return;
@@ -393,11 +393,11 @@ function updateMarkers() {
     const st = statusOf(s), sel = s.id === S.sel;
     if (!visible(s, st) && !sel) continue;
     seen.add(s.id);
-    const key = [st, s.type, sel, !!s.updatedAt].join('|');
+    const key = [st, s.type, sel, !!s.updatedAt, s.name, s.conso].join('|');
     let mk = S.markers.get(s.id);
     if (!mk) {
       mk = L.marker(ll(s.x, s.y), { icon: icon(s, st, sel), riseOnHover: true, alt: s.name });
-      mk.bindTooltip('', { direction: 'top', offset: [0, -14], className: 'tip' });
+      mk.bindTooltip('', { direction: 'top', offset: [0, -16], className: 'tip' });
       mk.on('click', () => { if (!S.mode) openCard(s.id); });
       mk.on('dragend', () => moved(s.id));
       mk._k = key; mk.addTo(S.mlayer); S.markers.set(s.id, mk);
@@ -407,6 +407,8 @@ function updateMarkers() {
     }
     mk.setZIndexOffset(sel ? 1000 : st === 'red' ? 400 : st === 'empty' ? 300 : 0);
     mk.setTooltipContent(`<b>${esc(s.name)}</b><span>${esc(leftText(s))}</span>`);
+    const el = mk.getElement() && mk.getElement().querySelector('[data-ml]');
+    if (el) el.textContent = leftText(s);
   }
   for (const [id, mk] of S.markers) if (!seen.has(id)) { mk.remove(); S.markers.delete(id); }
   if ($('#toolsin')) counts();
@@ -578,7 +580,7 @@ async function removeStructure(id) {
 function openCreate(x, y, region) {
   S.mode = 'create'; hint(); $('#map').classList.remove('adding');
   if (S.ghost) S.ghost.remove();
-  S.ghost = L.marker(ll(x, y), { icon: L.divIcon({ className: '', iconSize: [40, 35], iconAnchor: [20, 17.5], html: '<div class="mk ghost s-empty"><svg viewBox="0 0 40 35"><polygon points="10,1 30,1 39,17.5 30,34 10,34 1,17.5"/></svg></div>' }), interactive: false }).addTo(S.map);
+  S.ghost = L.marker(ll(x, y), { icon: L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18], html: '<div class="mk ghost"></div>' }), interactive: false }).addTo(S.map);
   S.sel = null; updateMarkers();
   $('#card').hidden = false;
   $('#cardin').innerHTML = `<div class="card-h"><button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button><h2 class="cname">${te('create.title')}</h2><p class="creg">${esc(region)}</p></div>

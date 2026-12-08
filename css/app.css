@@ -14,14 +14,14 @@
 :root{
   --bg:#1b1d21;--bg2:#16181b;--panel:#212428;--panel2:#2a2e34;--line:#383d45;--line2:#2c3036;
   --text:#ece7dc;--text2:#aba79e;--text3:#77756f;
-  --brass:#c9a24d;--brass-hi:#e7c981;--brass-lo:#806735;--ink:#1d1607;
+  --brass:#fd8c26;--brass-hi:#ffa452;--brass-lo:#9c5618;--ink:#241303;
   --f-head:'Chakra Petch','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
   --f-body:'IBM Plex Sans','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif;
   --cut:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));
   --hex:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);
   --c:12px;color-scheme:dark
 }
-.s-dark{--sc:#1f7a43;--st:#56bb7d}.s-green{--sc:#45e07f;--st:#5ff093}.s-orange{--sc:#f2a025;--st:#f6b04a}
+.s-dark{--sc:#1f7a43;--st:#56bb7d}.s-green{--sc:#45e07f;--st:#5ff093}.s-orange{--sc:#f5c518;--st:#ffd447}
 .s-red{--sc:#f0463a;--st:#ff6b5f}.s-empty{--sc:#5d636b;--st:#9aa1aa}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:400 15px/1.5 var(--f-body);-webkit-font-smoothing:antialiased}
@@ -89,7 +89,7 @@ textarea{resize:vertical;min-height:70px}
 .nav a,.navbtn{display:flex;align-items:center;gap:15px;height:46px;padding:0 23px;color:var(--text2);text-decoration:none;position:relative;white-space:nowrap;background:none;border:0;cursor:pointer;width:100%;font-size:15px}
 .nav a svg,.navbtn svg{width:22px;height:22px;flex:none}
 .nav a:hover,.navbtn:hover{color:var(--text)}
-.nav a.on{color:var(--brass-hi);background:linear-gradient(90deg,rgba(201,162,77,.13),rgba(201,162,77,0) 80%)}
+.nav a.on{color:var(--brass-hi);background:linear-gradient(90deg,rgba(253,140,38,.13),rgba(253,140,38,0) 80%)}
 .nav a.on::before{content:'';position:absolute;left:0;top:9px;bottom:9px;width:3px;background:var(--brass)}
 .rail-foot{margin-top:auto;border-top:1px solid var(--line2);padding:8px 0}
 .who{display:flex;align-items:center;gap:12px;padding:10px 17px;white-space:nowrap}
@@ -176,14 +176,21 @@ textarea{resize:vertical;min-height:70px}
 #map.far .rl{display:block}
 .rl span{display:block;transform:translate(-50%,-50%);white-space:nowrap;font:600 13px/1 var(--f-head);letter-spacing:.03em;color:#f3ecdc;
   text-shadow:0 0 3px #000,0 0 8px #000,0 0 2px #000;pointer-events:none}
-.mk{position:relative;width:40px;height:35px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
-.mk svg{position:absolute;inset:0;width:40px;height:35px}
-.mk polygon{fill:var(--sc);stroke:#101113;stroke-width:2}
-.mk img{position:absolute;width:26px;height:26px;left:7px;top:4.5px}
-.mk.sel polygon{stroke:var(--brass-hi);stroke-width:3}
-.mk.s-red polygon,.mk.s-empty.known polygon{animation:alarm 1.4s ease-in-out infinite}
-@keyframes alarm{50%{fill:#7d1f19}}
-.mk.ghost{opacity:.65}
+.mk{position:relative;width:36px;height:36px;display:grid;place-items:center}
+.mk img{width:34px;height:34px;filter:drop-shadow(0 0 1.5px var(--sc)) drop-shadow(0 0 1.5px var(--sc)) drop-shadow(0 0 1px var(--sc)) drop-shadow(0 0 5px var(--sc))}
+.mk.s-red img,.mk.s-empty.known img{animation:halo 1.4s ease-in-out infinite}
+@keyframes halo{50%{filter:drop-shadow(0 0 2.5px var(--sc)) drop-shadow(0 0 2.5px var(--sc)) drop-shadow(0 0 6px var(--sc)) drop-shadow(0 0 12px var(--sc))}}
+.mk.sel img{filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 4px var(--sc)) drop-shadow(0 1px 2px rgba(0,0,0,.8))}
+.mk .lab{position:absolute;top:36px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:1px;padding:2px 7px 3px;
+  background:rgba(16,17,20,.9);border-bottom:2px solid var(--sc);white-space:nowrap;pointer-events:none;line-height:1.2}
+.mk .lab b{font:600 11px var(--f-body);color:#f6f1e8;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.mk .lab>span{display:flex;gap:7px;font:600 11px var(--f-head);font-variant-numeric:tabular-nums}
+.mk .lab i{font-style:normal;color:var(--st)}
+.mk .lab em{font-style:normal;color:#bdb8af}
+.mk.sel .lab{outline:1px solid var(--brass)}
+#map.labels .mk .lab{display:flex}
+#map.labels .leaflet-tooltip.tip{display:none}
+.mk.ghost{border:2px dashed var(--brass);border-radius:50%;width:30px;height:30px;margin:3px}
 .leaflet-tooltip.tip{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:0;box-shadow:0 4px 14px rgba(0,0,0,.5);padding:6px 10px;font-size:13px}
 .leaflet-tooltip.tip b{display:block;font-family:var(--f-head);font-size:14px}
 .leaflet-tooltip.tip span{color:var(--text2)}
@@ -287,7 +294,7 @@ textarea{resize:vertical;min-height:70px}
 
 /* ---------- portes d'entrée ---------- */
 .gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:40px 20px;
-  background:radial-gradient(ellipse at 50% 40%,rgba(201,162,77,.08),transparent 60%),var(--bg)}
+  background:radial-gradient(ellipse at 50% 40%,rgba(253,140,38,.07),transparent 60%),var(--bg)}
 .gate-in{width:min(520px,100%);display:flex;flex-direction:column;align-items:center;text-align:center}
 .emblem{width:120px;height:104px;margin-bottom:26px}
 .emblem .o{stroke:var(--brass);stroke-width:2}
