@@ -68,7 +68,7 @@ function route_(req) {
   touch_(u);
   if (a === 'me') return pub_(u);
   if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('s_' + req.session); return true; }
-  if (a === 'setPseudo' && !req.email) return setPseudo_(u, u.email, req.pseudo);
+  if (a === 'setPseudo' && !req.email && !req.id) return setPseudo_(u, u, req.pseudo);
   if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
   if (a === 'list') return list_();
   if (a === 'update') return update_(u, req);
@@ -80,9 +80,9 @@ function route_(req) {
     case 'edit': return edit_(u, req);
     case 'move': return move_(u, req);
     case 'delete': return delete_(u, req);
-    case 'users': return rows_('Utilisateurs').map(function (r, i) { return pub_(userObj_(r, i + 2)); }).filter(function (x) { return x.email; });
+    case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
     case 'setRole': return setRole_(u, req);
-    case 'setPseudo': return setPseudo_(u, req.email, req.pseudo);
+    case 'setPseudo': return adminUser_(setPseudo_(u, target_(req), req.pseudo, true), u);
     case 'pointCreate': return pointCreate_(u, req);
     case 'pointEdit': return pointEdit_(u, req);
     case 'pointDelete': return pointDelete_(u, req);
@@ -160,36 +160,86 @@ function getUser_(email) {
 }
 
 function userObj_(r, row) {
-  return { row: row, email: String(r[0]).toLowerCase(), pseudo: String(r[1] || ''), role: ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending', createdAt: ms_(r[3]), lastSeen: ms_(r[4]) };
+  const email = String(r[0]).toLowerCase();
+  // le proprietaire du script reste toujours admin
+  const role = email && email === owner_() ? 'admin' : ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending';
+  return { row: row, email: email, pseudo: String(r[1] || ''), role: role, createdAt: ms_(r[3]), lastSeen: ms_(r[4]) };
 }
 
 function pub_(u) {
   return { email: u.email, pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen };
 }
 
-function setPseudo_(u, email, pseudo) {
+/* Vue admin d'un utilisateur : jamais d'adresse e-mail, un identifiant opaque a la place. */
+function adminUser_(t, me) {
+  return { id: uid_(t.email), pseudo: t.pseudo, role: t.role, createdAt: t.createdAt, lastSeen: t.lastSeen, self: t.email === me.email, owner: t.email === owner_() };
+}
+
+let OWNER_ = null;
+function owner_() {
+  if (OWNER_ === null) OWNER_ = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  return OWNER_;
+}
+
+let SALT_ = null;
+function uid_(email) {
+  if (SALT_ === null) {
+    const p = PropertiesService.getScriptProperties();
+    SALT_ = p.getProperty('UID_SALT');
+    if (!SALT_) { SALT_ = Utilities.getUuid(); p.setProperty('UID_SALT', SALT_); }
+  }
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, SALT_ + '|' + email, Utilities.Charset.UTF_8)
+    .slice(0, 10).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+// utilisateur vise par une action admin : identifiant opaque (ou e-mail pour les anciennes versions de l'appli)
+function target_(req) {
+  const id = String(req.id || '');
+  if (/^[0-9a-f]{20}$/.test(id)) {
+    const r = rows_('Utilisateurs');
+    for (let i = 0; i < r.length; i++) if (r[i][0] && uid_(String(r[i][0]).toLowerCase()) === id) return userObj_(r[i], i + 2);
+  }
+  if (req.email) return getUser_(req.email);
+  return null;
+}
+
+function setPseudo_(u, t, pseudo, asAdmin) {
   const p = str_(pseudo, 2, 32);
   return locked_(function () {
-    const t = getUser_(email);
     if (!t) throw new Error('not_found');
     sheet_('Utilisateurs').getRange(t.row, 2).setValue(safe_(p));
     t.pseudo = p;
-    return pub_(t);
+    return asAdmin ? t : pub_(t);
   });
 }
 
 function setRole_(u, req) {
   if (ROLES.indexOf(req.role) < 0) throw new Error('invalid_text');
-  const email = String(req.email || '').toLowerCase();
-  if (email === u.email) throw new Error('self');
   return locked_(function () {
-    const t = getUser_(email);
+    const t = target_(req);
     if (!t) throw new Error('not_found');
+    if (t.email === u.email) throw new Error('self');
+    if (t.email === owner_()) throw new Error('owner');
     sheet_('Utilisateurs').getRange(t.row, 3).setValue(req.role);
-    if (req.role === 'blocked') killSessions_(email);
+    if (req.role === 'blocked') killSessions_(t.email);
     t.role = req.role;
-    return pub_(t);
+    return adminUser_(t, u);
   });
+}
+
+/* Les fiches et l'historique affichent le pseudo actuel de la personne, jamais son e-mail. */
+let NAMES_ = null;
+function names_() {
+  if (NAMES_ === null) {
+    NAMES_ = {};
+    rows_('Utilisateurs').forEach(function (r) { if (r[0]) NAMES_[String(r[0]).toLowerCase()] = String(r[1] || ''); });
+  }
+  return NAMES_;
+}
+function who_(v) {
+  v = String(v || '');
+  if (v.indexOf('@') < 0) return v;
+  return names_()[v.toLowerCase()] || '?';
 }
 
 /* ---------- Structures ---------- */
@@ -212,7 +262,7 @@ function strObj_(r, row) {
 
 function strPub_(s) {
   const o = {};
-  Object.keys(s).forEach(function (k) { if (k !== 'row') o[k] = s[k]; });
+  Object.keys(s).forEach(function (k) { if (k !== 'row') o[k] = k === 'updatedBy' || k === 'createdBy' ? who_(s[k]) : s[k]; });
   return o;
 }
 
@@ -446,7 +496,8 @@ function log_(u, s, action, before, added) {
 }
 
 function histPub_(r) {
-  return [ms_(r[0]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), r[6] === '' ? null : Number(r[6]),
+  const who = names_()[String(r[1]).toLowerCase()] || who_(r[2]) || '?';
+  return [ms_(r[0]), who, String(r[3]), String(r[4]), String(r[5]), r[6] === '' ? null : Number(r[6]),
     Number(r[7]) || 0, Number(r[8]) || 0, r[9] === '' ? null : Number(r[9]), Number(r[10]) || 0];
 }
 

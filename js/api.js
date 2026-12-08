@@ -84,6 +84,9 @@ const wait = v => new Promise(r => setTimeout(() => r(JSON.parse(JSON.stringify(
 const est = (s, now) => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
 const find = id => { const s = M.structures.find(x => x.id === id); if (!s) throw new ApiError('not_found'); return s; };
 const me = () => M.users[0];
+// vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
+const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
+const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0] });
 function log(s, action, before, added) { M.hist.push([Date.now(), me().pseudo, s.id, s.name, action, before, s.msup, s.conso, added, M.war.n]); }
 function num(v, min, max) { const n = Number(String(v).replace(',', '.')); if (!isFinite(n) || n < min || n > max) throw new ApiError('invalid_number'); return n; }
 function str(v, min, max) { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new ApiError('invalid_text'); return s; }
@@ -153,12 +156,14 @@ async function mock(a, p) {
     case 'pointDelete': M.points = M.points.filter(x => x.id !== p.id); out = true; break;
     case 'move': { const s = find(p.id); if (s.apiKey) throw new ApiError('forbidden'); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = s; break; }
     case 'delete': { const s = find(p.id); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
-    case 'users': out = M.users; break;
+    case 'users': out = M.users.map(aview); break;
     case 'setRole': {
-      if (p.email === me().email) throw new ApiError('self');
-      const u = M.users.find(x => x.email === p.email); if (!u) throw new ApiError('not_found'); u.role = p.role; out = u; break;
+      const u = M.users.find(x => uid(x) === p.id); if (!u) throw new ApiError('not_found');
+      if (u === me()) throw new ApiError('self');
+      if (u === M.users[0]) throw new ApiError('owner');
+      u.role = p.role; out = aview(u); break;
     }
-    case 'setPseudo': { const u = M.users.find(x => x.email === (p.email || me().email)); u.pseudo = str(p.pseudo, 2, 32); out = u; break; }
+    case 'setPseudo': { const u = p.id ? M.users.find(x => uid(x) === p.id) : me(); if (!u) throw new ApiError('not_found'); u.pseudo = str(p.pseudo, 2, 32); out = p.id ? aview(u) : u; break; }
     case 'warStart': { if (M.war.active) throw new ApiError('war_active'); M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now }; out = M.war; break; }
     case 'warEnd': { if (!M.war.active) throw new ApiError('war_inactive'); M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war; break; }
     default: throw new ApiError('unknown_action');

@@ -226,14 +226,16 @@ function shell() {
   const name = S.user.pseudo || S.user.email;
   document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail">
-      <button class="burger" id="burger" aria-expanded="${S.rail}" aria-label="${te(S.rail ? 'menu.close' : 'menu.open')}">${I.burger}</button>
+      <button class="burger" id="burger" aria-expanded="${S.rail}" aria-label="${te(S.rail ? 'menu.close' : 'menu.open')}" title="${te(S.rail ? 'menu.close' : 'menu.open')}">${I.burger}</button>
       <div class="brand">${LOGO}<span>KRGG HOME</span></div>
       <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`).join('')}</nav>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
         <button class="navbtn" id="out" title="${te('logout')}">${I.logout}<span>${te('logout')}</span></button>
+        <div class="rail-langs">${langsHTML()}</div>
       </div>
     </aside>
+    <div class="scrim" id="scrim"></div>
     <main class="main">
       <header class="topbar">
         <button class="icon-btn tb-burger" id="burger2" aria-label="${te('menu.open')}">${I.burger}</button>
@@ -244,6 +246,7 @@ function shell() {
     </main></div>`;
   $('#burger').addEventListener('click', () => toggleRail());
   $('#burger2').addEventListener('click', () => toggleRail(true));
+  $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
   bindLangs(document, () => { shell(); route(); });
   warChip(); syncLabel();
@@ -255,6 +258,7 @@ function toggleRail(v) {
   sh.classList.toggle('open', S.rail);
   $('#burger').setAttribute('aria-expanded', S.rail);
   $('#burger').setAttribute('aria-label', t(S.rail ? 'menu.close' : 'menu.open'));
+  $('#burger').title = t(S.rail ? 'menu.close' : 'menu.open');
   if (S.map) setTimeout(() => S.map && S.map.invalidateSize(), 220);
 }
 function warChip() { const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); } }
@@ -393,10 +397,13 @@ function pointName(p) {
 function upsertPoint(p) { const i = S.points.findIndex(x => x.id === p.id); if (i >= 0) S.points[i] = p; else S.points.push(p); markIndex(); }
 const closeBtn = () => `<button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button>`;
 
+const phone = () => window.innerWidth < 900;
+// panneau Filtres : replié par défaut sur téléphone tant que la personne ne l'a pas ouvert elle-même
+const toolsMin = () => { const v = localStorage.getItem('krgg.tools'); return v === null ? phone() : v === 'min'; };
 function pageMap() {
   if (S.query.status && STATUSES.includes(S.query.status)) S.hide.statuses = STATUSES.filter(k => k !== S.query.status);
   $('#view').innerHTML = `<div class="mapview"><div id="map"></div>
-    <div class="tools plate${localStorage.getItem('krgg.tools') === 'min' ? ' min' : ''}" id="tools"><div class="in" id="toolsin"></div></div>
+    <div class="tools plate${toolsMin() ? ' min' : ''}" id="tools"><div class="in" id="toolsin"></div></div>
     <div class="hint" id="hint" hidden></div>
     <aside class="card plate" id="card" hidden><div class="in" id="cardin"></div></aside></div>`;
   initMap(); renderTools(); updateMarkers(); updateReserves(); loadApi();
@@ -420,7 +427,7 @@ function initMap() {
   S.apiLayer = W.makeLayer(m.maxZoom, { items: () => S.api.items, visible: apiVisible, mark: markOf }).addTo(map);
   S.mlayer = L.layerGroup().addTo(map);
   S.rlayer = L.layerGroup().addTo(map);
-  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); } };
+  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); el.dataset.z = z; } };
   map.on('zoomend', far); far();
   map.on('click', onMapClick);
   map.on('mousemove', onHover);
@@ -622,7 +629,16 @@ function setCard(c) {
   clearRange();
   const card = $('#card');
   if (card) card.hidden = !c;
+  // téléphone : la fiche prend le bas de l'écran, on replie les filtres (sans mémoriser ce choix)
+  if (c && phone()) { const tl = $('#tools'); if (tl && !tl.classList.contains('min')) { tl.classList.add('min'); const f = $('#tfold'); if (f) f.setAttribute('aria-expanded', 'false'); } }
   updateMarkers(); updateReserves();
+}
+// téléphone : garde le point choisi visible au-dessus de la fiche
+function keepVisible(p) {
+  const card = $('#card');
+  if (!phone() || !S.map || !card || card.hidden) return;
+  const top = S.map.getSize().y - card.offsetHeight - 8, y = S.map.latLngToContainerPoint(p).y;
+  if (y > top - 40 || y < 40) S.map.panBy([0, y - top / 2], { animate: true });
 }
 function closeCard() {
   if (S.mode === 'move' || S.mode === 'moveReserve') cancelMode();
@@ -642,6 +658,7 @@ function openCard(id) {
   showRange(s);
   if (S.map && window.innerWidth >= 900) S.map.panInside(ll(s.x, s.y), { paddingTopLeft: [340, 60], paddingBottomRight: [490, 60] });
   $('#cardin').innerHTML = cardHTML(s);
+  keepVisible(ll(s.x, s.y));
   $('#cclose').addEventListener('click', closeCard);
   $('#cform').addEventListener('submit', e => saveCard(e, id));
   if (isAdmin()) {
@@ -791,6 +808,7 @@ function openReserveCard(id) {
     ${p.color ? `<p class="cmeta"><span class="swatch" style="background:${esc(p.color)}"></span>${te('res.ringOn')}</p>` : ''}
     <p class="cmeta">${te('res.by', { who: p.createdBy || '?', d: p.createdAt ? fday(p.createdAt) : '?' })}</p></div>
     ${isAdmin() ? `<div class="cadmin top"><button class="btn ghost" id="redit">${te('card.edit')}</button><button class="btn ghost" id="rmove">${te('card.move')}</button><button class="btn danger" id="rdel">${te('card.delete')}</button></div>` : ''}`;
+  keepVisible(ll(p.x, p.y));
   $('#cclose').addEventListener('click', closeCard);
   if (!isAdmin()) return;
   $('#redit').addEventListener('click', () => editReserve(id));
@@ -888,6 +906,7 @@ function openApiCard(key) {
       <button class="btn brass full" type="submit">${te('card.save')}</button>
       ${m ? `<button class="btn danger full" type="button" id="aunmark">${te('api.remove')}</button>` : ''}
     </form>` : ''}`;
+  if (it) keepVisible(ll(it.x, it.y));
   $('#cclose').addEventListener('click', closeCard);
   if (lt) bindLink(it, lt);
   if (!isAdmin()) return;
@@ -946,12 +965,12 @@ function renderStats() {
   const live = S.structures.filter(s => { const h = hoursLeft(s); return h > 0 && h !== Infinity; });
   const stock = S.structures.reduce((a, s) => a + est(s), 0);
   const burn = live.reduce((a, s) => a + s.conso, 0);
-  const top = Object.entries(entries.reduce((a, r) => { if (r[8] > 0) a[r[1]] = (a[r[1]] || 0) + r[8]; return a; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const top = supplied(rows).slice(0, 8);
   const reg = Object.entries(live.reduce((a, s) => { a[s.region || '?'] = (a[s.region || '?'] || 0) + s.conso; return a; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const day0 = new Date(now()); day0.setHours(0, 0, 0, 0);
   const days = Array.from({ length: 14 }, (_, i) => { const a = day0.getTime() - (13 - i) * 864e5; return { a, n: entries.filter(r => r[0] >= a && r[0] < a + 864e5).length }; });
   const dmax = Math.max(1, ...days.map(d => d.n));
-  const bars = (list, unit) => { const mx = Math.max(1, ...list.map(x => x[1])); return `<div class="bars">${list.map(([k, v]) => `<div class="bar"><span class="bl" title="${esc(k)}">${esc(k)}</span><span class="bt"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><b>${unit(v)}</b></div>`).join('')}</div>`; };
+  const bars = (list, unit, sub) => { const mx = Math.max(1, ...list.map(x => x[1])); return `<div class="bars">${list.map(([k, v, n]) => `<div class="bar"><span class="bl" title="${esc(k)}">${esc(k)}${sub ? `<small>${esc(sub(n))}</small>` : ''}</span><span class="bt"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><b>${unit(v)}</b></div>`).join('')}</div>`; };
   const dfmt = new Intl.DateTimeFormat(locale(), { day: 'numeric' });
   box.innerHTML = `${demoBar()}<p class="scope">${te('stats.scope', { w: warLabel() })}</p>
     <section class="plate kpi"><div class="in"><b>${nf(stock)}</b><span>${te('stats.stock')}</span></div></section>
@@ -959,13 +978,33 @@ function renderStats() {
     <section class="plate kpi"><div class="in"><b>${nf(entries.length)}</b><span>${te('stats.entries')}</span></div></section>
     <section class="plate kpi"><div class="in"><b>${nf(people.size)}</b><span>${te('stats.people')}</span></div></section>
     <section class="plate half"><div class="in"><h3>${te('stats.top')}</h3><p class="note">${te('stats.topNote')}</p>
-      ${top.length ? bars(top, v => nf(v)) : `<p class="empty">${te('stats.empty')}</p>`}</div></section>
+      ${top.length ? bars(top, v => nf(v), n => t(n > 1 ? 'stats.runN' : 'stats.run1', { n })) : `<p class="empty">${te('stats.empty')}</p>`}</div></section>
     <section class="plate half"><div class="in"><h3>${te('stats.region')}</h3>
       ${reg.length ? bars(reg, v => nf1(v) + '/h') : `<p class="empty">${te('stats.empty')}</p>`}</div></section>
     <section class="plate half"><div class="in"><h3>${te('stats.activity')}</h3>
       <div class="cols">${days.map(d => `<div><b>${d.n || ''}</b><i class="${d.n ? '' : 'zero'}" style="height:${Math.max(2, d.n / dmax * 120)}px"></i><small>${dfmt.format(d.a)}</small></div>`).join('')}</div></div></section>
     <section class="plate half"><div class="in"><h3>${te('stats.types')}</h3>
       <div class="typegrid">${TYPES.map(k => `<div><img src="img/types/${k}.png" alt=""><span><b>${S.structures.filter(s => s.type === k).length}</b><span>${te('type.' + k)}</span></span></div>`).join('')}</div></div></section>`;
+}
+
+/* MSUP ajoutés par personne = stock indiqué − stock estimé juste avant la saisie.
+   Le premier relevé d'une structure ne compte pas (on ne sait pas ce qu'il y avait avant).
+   Plusieurs relevés de suite d'une même personne sur une même structure, à moins de 30 min d'écart,
+   forment un seul ravitaillement : une faute de frappe corrigée ne gonfle pas le total. */
+function supplied(rows) {
+  const by = {}, out = {};
+  rows.filter(r => r[4] === 'stock').sort((a, b) => a[0] - b[0]).forEach(r => (by[r[2]] = by[r[2]] || []).push(r));
+  Object.values(by).forEach(list => {
+    for (let i = 0; i < list.length; i++) {
+      const first = list[i];
+      let last = first;
+      while (i + 1 < list.length && list[i + 1][1] === first[1] && list[i + 1][0] - last[0] < 30 * 6e4) last = list[++i];
+      if (first[5] === null || first[5] === undefined) continue;
+      const d = last[6] - first[5];
+      if (d > Math.max(5, first[5] * 0.02)) { const o = out[first[1]] = out[first[1]] || [first[1], 0, 0]; o[1] += d; o[2]++; }
+    }
+  });
+  return Object.values(out).map(o => [o[0], Math.round(o[1]), o[2]]).sort((a, b) => b[1] - a[1]);
 }
 
 /* ---------- admin ---------- */
@@ -980,7 +1019,7 @@ function renderAdmin() {
   const box = $('#adm'); if (!box) return;
   const users = S.users || [], order = { admin: 0, member: 1, blocked: 2 };
   const pend = users.filter(u => u.role === 'pending');
-  const others = users.filter(u => u.role !== 'pending').sort((a, b) => order[a.role] - order[b.role] || (a.pseudo || a.email).localeCompare(b.pseudo || b.email));
+  const others = users.filter(u => u.role !== 'pending').sort((a, b) => b.owner - a.owner || order[a.role] - order[b.role] || (a.pseudo || '').localeCompare(b.pseudo || ''));
   const list = [...S.structures].sort((a, b) => hoursLeft(a) - hoursLeft(b));
   box.innerHTML = `${demoBar()}
     <section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
@@ -988,14 +1027,14 @@ function renderAdmin() {
       : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label><button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
     <section class="plate"><div class="in"><h3>${te('admin.requests')}${pend.length ? `<span class="count">${pend.length}</span>` : ''}</h3>
-      ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b><small>${esc(u.email)}</small><small>${te('admin.asked', { d: fdate(u.createdAt) })}</small></div>
-        <div class="acts"><button class="btn brass" data-e="${esc(u.email)}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(u.email)}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(u.email)}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
+      ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b><small>${te('admin.asked', { d: fdate(u.createdAt) })}</small></div>
+        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(ukey(u))}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
     </div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.members')}</h3>
-      <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.email')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th><th></th></tr></thead><tbody>
-      ${others.map(u => { const self = u.email === S.user.email; return `<tr><td><b>${esc(u.pseudo || '-')}</b>${self ? ` <small>(${te('admin.you')})</small>` : ''}</td><td class="mute">${esc(u.email)}</td>
-        <td><select data-role="${esc(u.email)}" ${self ? 'disabled' : ''} aria-label="${te('admin.role')}">${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select></td>
-        <td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td><td class="r"><button class="link" data-rn="${esc(u.email)}">${te('admin.rename')}</button></td></tr>`; }).join('')}
+      <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th><th></th></tr></thead><tbody>
+      ${others.map(u => { const self = u.self ?? u.email === S.user.email, lock = self || u.owner; return `<tr><td><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}</td>
+        <td><select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}"${u.owner ? ` title="${te('err.owner')}"` : ''}>${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select></td>
+        <td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td><td class="r"><button class="link" data-rn="${esc(ukey(u))}">${te('admin.rename')}</button></td></tr>`; }).join('')}
       </tbody></table></div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.structures')}${list.length ? `<span class="count">${list.length}</span>` : ''}</h3>
       ${list.length ? `<table class="ledger"><thead><tr><th>${te('col.structure')}</th><th>${te('f.note')}</th><th class="r">${te('col.left')}</th><th></th></tr></thead><tbody>
@@ -1029,10 +1068,10 @@ function bindAdmin() {
   $$('[data-r]', box).forEach(b => b.addEventListener('click', () => setRole(b.dataset.e, b.dataset.r)));
   $$('select[data-role]', box).forEach(s => s.addEventListener('change', () => setRole(s.dataset.role, s.value)));
   $$('[data-rn]', box).forEach(b => b.addEventListener('click', async () => {
-    const u = S.users.find(x => x.email === b.dataset.rn);
-    const p = await ask({ title: t('admin.renameQ', { e: u.pseudo || u.email }), input: u.pseudo || '', ok: t('admin.rename') });
+    const u = S.users.find(x => ukey(x) === b.dataset.rn);
+    const p = await ask({ title: t('admin.renameQ', { e: u.pseudo || t('admin.noPseudo') }), input: u.pseudo || '', ok: t('admin.rename') });
     if (!p) return;
-    try { replaceUser(await call('setPseudo', { email: u.email, pseudo: p })); toast(t('admin.saved')); renderAdmin(); }
+    try { replaceUser(u, await call('setPseudo', { ...uref(u), pseudo: p })); toast(t('admin.saved')); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   }));
   $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
@@ -1060,9 +1099,13 @@ async function exportMap() {
   S.exporting = false;
   if ($('#expgo')) $('#expgo').disabled = false;
 }
-function replaceUser(u) { const i = S.users.findIndex(x => x.email === u.email); if (i >= 0) S.users[i] = u; }
-async function setRole(email, role) {
-  try { replaceUser(await call('setRole', { email, role })); toast(t('admin.saved')); renderAdmin(); }
+// l'API ne donne plus les adresses e-mail : chaque utilisateur est désigné par un identifiant opaque
+const ukey = u => u.id || u.email;
+const uref = u => (u.id ? { id: u.id } : { email: u.email });
+function replaceUser(old, u) { const i = S.users.indexOf(old); if (i >= 0) S.users[i] = u; }
+async function setRole(key, role) {
+  const u = S.users.find(x => ukey(x) === key); if (!u) return;
+  try { replaceUser(u, await call('setRole', { ...uref(u), role })); toast(t('admin.saved')); renderAdmin(); }
   catch (x) { toast(errText(x), 'err'); renderAdmin(); }
 }
 
