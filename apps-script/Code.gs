@@ -1,0 +1,435 @@
+/* KRGG HOME - API (Google Apps Script)
+   A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu). */
+
+const CLIENT_ID = 'COLLE_ICI_TON_ID_CLIENT.apps.googleusercontent.com';
+const SESSION_DAYS = 30;
+const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
+const ROLES = ['admin', 'member', 'pending', 'blocked'];
+const HEAD = {
+  Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par'],
+  Utilisateurs: ['email', 'pseudo', 'role', 'cree_le', 'vu_le'],
+  Historique: ['date', 'email', 'pseudo', 'structure_id', 'structure', 'action', 'msup_estime_avant', 'msup', 'conso', 'ajout_estime', 'guerre'],
+  Config: ['cle', 'valeur']
+};
+
+/* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  PropertiesService.getScriptProperties().setProperty('SHEET_ID', ss.getId());
+  Object.keys(HEAD).forEach(function (n) {
+    const sh = ss.getSheetByName(n) || ss.insertSheet(n);
+    if (sh.getLastRow() === 0) {
+      sh.appendRow(HEAD[n]);
+      sh.setFrozenRows(1);
+      sh.getRange(1, 1, 1, HEAD[n].length).setFontWeight('bold');
+    }
+  });
+  ss.getSheets().forEach(function (sh) {
+    if (!HEAD[sh.getName()] && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
+  });
+  const owner = String(Session.getEffectiveUser().getEmail()).toLowerCase();
+  if (!getUser_(owner)) sheet_('Utilisateurs').appendRow([owner, 'Admin', 'admin', new Date(), '']);
+  if (getConfig_('guerre') === null) {
+    setConfig_('guerre', 0);
+    setConfig_('guerre_active', false);
+    setConfig_('guerre_debut', '');
+  }
+  Logger.log('OK - onglets prets, admin : ' + owner);
+}
+
+/* ---------- Points d'entree ---------- */
+function doGet() {
+  return json_({ ok: true, data: 'KRGG HOME API' });
+}
+
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    out = { ok: true, data: route_(req) };
+  } catch (err) {
+    out = { ok: false, error: String((err && err.message) || err) };
+  }
+  return json_(out);
+}
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function route_(req) {
+  const a = req.action;
+  if (a === 'login') return login_(req.idToken);
+  const u = auth_(req.session);
+  touch_(u);
+  if (a === 'me') return pub_(u);
+  if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('s_' + req.session); return true; }
+  if (a === 'setPseudo' && !req.email) return setPseudo_(u, u.email, req.pseudo);
+  if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
+  if (a === 'list') return list_();
+  if (a === 'update') return update_(u, req);
+  if (a === 'history') return { now: Date.now(), war: war_(), rows: history_() };
+  if (u.role !== 'admin') throw new Error('forbidden');
+  switch (a) {
+    case 'create': return create_(u, req);
+    case 'edit': return edit_(u, req);
+    case 'move': return move_(u, req);
+    case 'delete': return delete_(u, req);
+    case 'users': return rows_('Utilisateurs').map(function (r, i) { return pub_(userObj_(r, i + 2)); }).filter(function (x) { return x.email; });
+    case 'setRole': return setRole_(u, req);
+    case 'setPseudo': return setPseudo_(u, req.email, req.pseudo);
+    case 'warStart': return warStart_(req);
+    case 'warEnd': return warEnd_();
+  }
+  throw new Error('unknown_action');
+}
+
+/* ---------- Connexion / sessions ---------- */
+function login_(idToken) {
+  if (!idToken) throw new Error('auth');
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('auth');
+  const t = JSON.parse(r.getContentText());
+  const issOk = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com';
+  if (t.aud !== CLIENT_ID || !issOk || String(t.email_verified) !== 'true' || Number(t.exp) * 1000 < Date.now()) throw new Error('auth');
+  const email = String(t.email).toLowerCase();
+  return locked_(function () {
+    let u = getUser_(email);
+    if (!u) {
+      sheet_('Utilisateurs').appendRow([email, '', 'pending', new Date(), new Date()]);
+      u = getUser_(email);
+    }
+    if (u.role === 'blocked') throw new Error('blocked');
+    purgeSessions_();
+    const sid = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    PropertiesService.getScriptProperties().setProperty('s_' + sid, JSON.stringify({ e: email, x: Date.now() + SESSION_DAYS * 864e5 }));
+    return { session: sid, user: pub_(u) };
+  });
+}
+
+function auth_(sid) {
+  if (!sid) throw new Error('auth');
+  const p = PropertiesService.getScriptProperties();
+  const raw = p.getProperty('s_' + sid);
+  if (!raw) throw new Error('auth');
+  const s = JSON.parse(raw);
+  if (s.x < Date.now()) { p.deleteProperty('s_' + sid); throw new Error('auth'); }
+  const u = getUser_(s.e);
+  if (!u) throw new Error('auth');
+  if (u.role === 'blocked') throw new Error('blocked');
+  return u;
+}
+
+function purgeSessions_() {
+  const p = PropertiesService.getScriptProperties();
+  const all = p.getProperties();
+  const now = Date.now();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('s_') !== 0) return;
+    try { if (JSON.parse(all[k]).x < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+  });
+}
+
+function killSessions_(email) {
+  const p = PropertiesService.getScriptProperties();
+  const all = p.getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('s_') !== 0) return;
+    try { if (JSON.parse(all[k]).e === email) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+  });
+}
+
+function touch_(u) {
+  if (Date.now() - u.lastSeen > 6e5) sheet_('Utilisateurs').getRange(u.row, 5).setValue(new Date());
+}
+
+/* ---------- Utilisateurs ---------- */
+function getUser_(email) {
+  email = String(email || '').toLowerCase();
+  const r = rows_('Utilisateurs');
+  for (let i = 0; i < r.length; i++) if (String(r[i][0]).toLowerCase() === email) return userObj_(r[i], i + 2);
+  return null;
+}
+
+function userObj_(r, row) {
+  return { row: row, email: String(r[0]).toLowerCase(), pseudo: String(r[1] || ''), role: ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending', createdAt: ms_(r[3]), lastSeen: ms_(r[4]) };
+}
+
+function pub_(u) {
+  return { email: u.email, pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen };
+}
+
+function setPseudo_(u, email, pseudo) {
+  const p = str_(pseudo, 2, 32);
+  return locked_(function () {
+    const t = getUser_(email);
+    if (!t) throw new Error('not_found');
+    sheet_('Utilisateurs').getRange(t.row, 2).setValue(safe_(p));
+    t.pseudo = p;
+    return pub_(t);
+  });
+}
+
+function setRole_(u, req) {
+  if (ROLES.indexOf(req.role) < 0) throw new Error('invalid_text');
+  const email = String(req.email || '').toLowerCase();
+  if (email === u.email) throw new Error('self');
+  return locked_(function () {
+    const t = getUser_(email);
+    if (!t) throw new Error('not_found');
+    sheet_('Utilisateurs').getRange(t.row, 3).setValue(req.role);
+    if (req.role === 'blocked') killSessions_(email);
+    t.role = req.role;
+    return pub_(t);
+  });
+}
+
+/* ---------- Structures ---------- */
+function list_() {
+  return { now: Date.now(), war: war_(), structures: structures_().map(strPub_), recent: recent_(15) };
+}
+
+function structures_() {
+  return rows_('Structures').map(function (r, i) { return strObj_(r, i + 2); }).filter(function (s) { return s.id; });
+}
+
+function strObj_(r, row) {
+  return {
+    row: row, id: String(r[0]), type: String(r[1]), name: String(r[2]), note: String(r[3]), region: String(r[4]),
+    x: Number(r[5]) || 0, y: Number(r[6]) || 0, msup: Number(r[7]) || 0, conso: Number(r[8]) || 0,
+    updatedAt: ms_(r[9]), updatedBy: String(r[10] || ''), createdAt: ms_(r[11]), createdBy: String(r[12] || '')
+  };
+}
+
+function strPub_(s) {
+  const o = {};
+  Object.keys(s).forEach(function (k) { if (k !== 'row') o[k] = s[k]; });
+  return o;
+}
+
+function findStr_(id) {
+  const all = structures_();
+  for (let i = 0; i < all.length; i++) if (all[i].id === String(id)) return all[i];
+  throw new Error('not_found');
+}
+
+function writeStr_(s) {
+  sheet_('Structures').getRange(s.row, 1, 1, 13).setValues([strRow_(s)]);
+}
+
+function strRow_(s) {
+  return [s.id, s.type, safe_(s.name), safe_(s.note), safe_(s.region), s.x, s.y, s.msup, s.conso,
+    s.updatedAt ? new Date(s.updatedAt) : '', safe_(s.updatedBy), s.createdAt ? new Date(s.createdAt) : '', safe_(s.createdBy)];
+}
+
+function est_(s, now) {
+  if (!s.updatedAt || !s.conso) return s.msup;
+  return Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
+}
+
+function update_(u, req) {
+  const hasM = req.msup !== undefined && req.msup !== null && req.msup !== '';
+  const hasC = req.conso !== undefined && req.conso !== null && req.conso !== '';
+  if (!hasM && !hasC) throw new Error('no_change');
+  const m = hasM ? num_(req.msup, 0, 1e6) : 0;
+  const c = hasC ? num_(req.conso, 0, 1e5) : 0;
+  return locked_(function () {
+    const s = findStr_(req.id);
+    const now = Date.now();
+    const known = s.updatedAt > 0;
+    const before = est_(s, now);
+    let added = '';
+    if (hasM) {
+      const diff = m - before;
+      if (known) added = diff > Math.max(5, before * 0.02) ? diff : 0;
+      s.msup = Math.round(m);
+    } else {
+      s.msup = Math.round(before);
+    }
+    if (hasC) s.conso = Math.round(c * 10) / 10;
+    s.updatedAt = now;
+    s.updatedBy = u.pseudo || u.email;
+    writeStr_(s);
+    log_(u, s, hasM ? 'stock' : 'conso', known ? before : '', added);
+    return strPub_(s);
+  });
+}
+
+function create_(u, req) {
+  if (TYPES.indexOf(req.type) < 0) throw new Error('invalid_type');
+  const name = str_(req.name, 1, 60);
+  const note = str_(req.note, 0, 500);
+  const region = str_(req.region, 0, 60);
+  const x = Math.round(num_(req.x, 0, 1e6));
+  const y = Math.round(num_(req.y, 0, 1e6));
+  return locked_(function () {
+    const now = Date.now();
+    const s = {
+      id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: note,
+      region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email
+    };
+    sheet_('Structures').appendRow(strRow_(s));
+    log_(u, s, 'create', '', '');
+    return strPub_(s);
+  });
+}
+
+function edit_(u, req) {
+  const name = str_(req.name, 1, 60);
+  const note = str_(req.note, 0, 500);
+  const type = req.type && TYPES.indexOf(req.type) >= 0 ? req.type : null;
+  return locked_(function () {
+    const s = findStr_(req.id);
+    s.name = name;
+    s.note = note;
+    if (type) s.type = type;
+    writeStr_(s);
+    log_(u, s, 'edit', '', '');
+    return strPub_(s);
+  });
+}
+
+function move_(u, req) {
+  const x = Math.round(num_(req.x, 0, 1e6));
+  const y = Math.round(num_(req.y, 0, 1e6));
+  const region = str_(req.region, 0, 60);
+  return locked_(function () {
+    const s = findStr_(req.id);
+    s.x = x;
+    s.y = y;
+    s.region = region;
+    writeStr_(s);
+    log_(u, s, 'move', '', '');
+    return strPub_(s);
+  });
+}
+
+function delete_(u, req) {
+  return locked_(function () {
+    const s = findStr_(req.id);
+    sheet_('Structures').deleteRow(s.row);
+    log_(u, s, 'delete', '', '');
+    return true;
+  });
+}
+
+/* ---------- Historique ---------- */
+function log_(u, s, action, before, added) {
+  sheet_('Historique').appendRow([new Date(), u.email, safe_(u.pseudo), s.id, safe_(s.name), action,
+    before === '' ? '' : Math.round(before), s.msup, s.conso, added === '' ? '' : Math.round(added), war_().n]);
+}
+
+function histPub_(r) {
+  return [ms_(r[0]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), r[6] === '' ? null : Number(r[6]),
+    Number(r[7]) || 0, Number(r[8]) || 0, r[9] === '' ? null : Number(r[9]), Number(r[10]) || 0];
+}
+
+function recent_(n) {
+  const sh = sheet_('Historique');
+  const lr = sh.getLastRow();
+  if (lr < 2) return [];
+  const k = Math.min(n, lr - 1);
+  return sh.getRange(lr - k + 1, 1, k, 11).getValues().reverse().map(histPub_);
+}
+
+function history_() {
+  const w = war_().n;
+  return rows_('Historique').filter(function (r) { return Number(r[10]) === w; }).map(histPub_);
+}
+
+/* ---------- Guerre ---------- */
+function war_() {
+  return { n: Number(getConfig_('guerre') || 0), active: String(getConfig_('guerre_active')) === 'true', start: ms_(getConfig_('guerre_debut')) };
+}
+
+function warStart_(req) {
+  const n = Math.round(num_(req.n, 1, 1e6));
+  return locked_(function () {
+    if (war_().active) throw new Error('war_active');
+    setConfig_('guerre', n);
+    setConfig_('guerre_active', true);
+    setConfig_('guerre_debut', new Date());
+    return war_();
+  });
+}
+
+function warEnd_() {
+  return locked_(function () {
+    const w = war_();
+    if (!w.active) throw new Error('war_inactive');
+    const ss = ss_();
+    ['Structures', 'Historique'].forEach(function (n) {
+      let name = 'Guerre ' + w.n + ' - ' + n;
+      let k = 2;
+      while (ss.getSheetByName(name)) name = 'Guerre ' + w.n + ' - ' + n + ' (' + (k++) + ')';
+      sheet_(n).copyTo(ss).setName(name);
+      const sh = sheet_(n);
+      if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
+    });
+    setConfig_('guerre_active', false);
+    return war_();
+  });
+}
+
+/* ---------- Outils ---------- */
+let SS_ = null;
+function ss_() {
+  if (!SS_) SS_ = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  return SS_;
+}
+
+function sheet_(n) {
+  return ss_().getSheetByName(n);
+}
+
+function rows_(n) {
+  const sh = sheet_(n);
+  const lr = sh.getLastRow();
+  if (lr < 2) return [];
+  return sh.getRange(2, 1, lr - 1, HEAD[n].length).getValues();
+}
+
+function getConfig_(k) {
+  const r = rows_('Config');
+  for (let i = 0; i < r.length; i++) if (r[i][0] === k) return r[i][1];
+  return null;
+}
+
+function setConfig_(k, v) {
+  const sh = sheet_('Config');
+  const r = rows_('Config');
+  for (let i = 0; i < r.length; i++) {
+    if (r[i][0] === k) { sh.getRange(i + 2, 2).setValue(v); return; }
+  }
+  sh.appendRow([k, v]);
+}
+
+function locked_(fn) {
+  const l = LockService.getScriptLock();
+  l.waitLock(20000);
+  try { return fn(); } finally { l.releaseLock(); }
+}
+
+function ms_(v) {
+  if (v instanceof Date) return v.getTime();
+  if (!v) return 0;
+  const n = Number(new Date(v));
+  return isFinite(n) ? n : 0;
+}
+
+function num_(v, min, max) {
+  const n = Number(String(v).replace(',', '.'));
+  if (!isFinite(n) || n < min || n > max) throw new Error('invalid_number');
+  return n;
+}
+
+function str_(v, min, max) {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  if (s.length < min || s.length > max) throw new Error('invalid_text');
+  return s;
+}
+
+function safe_(s) {
+  s = String(s === undefined || s === null ? '' : s);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
