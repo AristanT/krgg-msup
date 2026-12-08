@@ -1,7 +1,7 @@
 /* KRGG HOME - API (Google Apps Script)
    A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu). */
 
-const CLIENT_ID = 'COLLE_ICI_TON_ID_CLIENT.apps.googleusercontent.com';
+const CLIENT_ID = '561176652663-381m3emr36a8so4usunrovid3suel5jm.apps.googleusercontent.com';
 const SESSION_DAYS = 30;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const ROLES = ['admin', 'member', 'pending', 'blocked'];
