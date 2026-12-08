@@ -4,6 +4,8 @@ import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
+// posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
+const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
 const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', admin: 'admin' };
 const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', admin: 'admin' };
@@ -15,7 +17,7 @@ const S = {
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
-  api: { items: [], at: 0, err: false, loading: null, icons: false }
+  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: ''
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -109,7 +111,10 @@ const langsHTML = () => `<div class="langs" role="group" aria-label="Langue">${L
 function bindLangs(root, after) {
   $$('[data-l]', root).forEach(b => b.addEventListener('click', () => { if (b.dataset.l === lang()) return; leaveMap(); setLang(b.dataset.l); after(); }));
 }
-function upsert(s) { const i = S.structures.findIndex(x => x.id === s.id); if (i >= 0) S.structures[i] = s; else S.structures.push(s); }
+function upsert(s) { const i = S.structures.findIndex(x => x.id === s.id); if (i >= 0) S.structures[i] = s; else S.structures.push(s); relink(); }
+// structures liées à une icône de l'API (clé API -> structure)
+function relink() { S.links = new Map(S.structures.filter(s => s.apiKey).map(s => [s.apiKey, s])); }
+function dropStructure(id) { S.structures = S.structures.filter(x => x.id !== id); relink(); }
 
 /* ---------- démarrage et accès ---------- */
 async function boot() {
@@ -280,7 +285,7 @@ function sync() {
   if (syncing) return syncing;
   S.sync = 'busy'; syncLabel();
   syncing = call('list').then(d => {
-    S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; S.recent = d.recent; S.points = d.points || []; markIndex();
+    S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
     S.lastSync = Date.now(); S.sync = 'ok'; onData();
   }).catch(x => {
     if (x.code === 'auth') { session.clear(); gate(t('err.auth')); return; }
@@ -358,10 +363,23 @@ function pageHome() {
 const ll = (x, y) => S.map.unproject([x, y], S.meta.maxZoom);
 const xy = p => S.map.project(p, S.meta.maxZoom);
 const visible = (s, st) => !S.hide.types.includes(s.type) && !S.hide.statuses.includes(st);
-const apiVisible = it => !S.hide.api.includes(W.catOf(it.t));
+// une icône API suivie en MSUP est remplacée par le marqueur de la structure (tant que celui-ci est affiché)
+const shownLink = it => { const s = S.links.get(it.key); return !!s && visible(s, statusOf(s)); };
+const apiVisible = it => !S.hide.api.includes(W.catOf(it.t)) && !shownLink(it);
 const SC = { dark: '#1f7a43', green: '#45e07f', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
 const PRESETS = ['#fd8c26', '#ffd447', '#45e07f', '#3fa7ff', '#c05cff', '#ff4fa3'];
 const CAT_ICON = { bases: 'TownBaseTier1', indus: 'Factory', logi: 'StorageFacility', res: 'Salvage', def: 'Fort' };
+const rgbaHex = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
+function colorField(on, col, label) {
+  return `<label class="chk"><input type="checkbox" name="used"${on ? ' checked' : ''}><span>${label}</span></label>
+    <div class="colors"${on ? '' : ' hidden'}>${PRESETS.map(c => `<button type="button" class="sw${c === col ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
+      <input type="color" name="color" value="${esc(col)}" aria-label="${te('api.color')}"></div>`;
+}
+function bindColor(f) {
+  f.used.addEventListener('change', () => { $('.colors', f).hidden = !f.used.checked; });
+  $$('.sw', f).forEach(b => b.addEventListener('click', () => { f.color.value = b.dataset.c; $$('.sw', f).forEach(x => x.classList.toggle('on', x === b)); }));
+  f.color.addEventListener('input', () => $$('.sw', f).forEach(x => x.classList.toggle('on', x.dataset.c === f.color.value)));
+}
 const rangeOf = s => s.type === 'tunnel' ? (s.range === null || s.range === undefined || s.range === '' ? 100 : Number(s.range)) : 80;
 const teamName = tm => t('team.' + (tm || 'NONE'));
 function markIndex() { S.marks = new Map(S.points.filter(p => p.kind === 'api').map(p => [p.apiKey, p])); }
@@ -449,9 +467,9 @@ function hover(it) {
   const el = $('#map'); if (!el || !S.map) return;
   el.classList.toggle('pick', !!it);
   if (!it) { if (S.tip) { S.tip.remove(); S.tip = null; } return; }
-  if (!S.tip) S.tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'tip' });
+  if (!S.tip) S.tip = L.tooltip({ direction: 'top', offset: [0, -10], className: 'tip api' });
   const m = markOf(it);
-  S.tip.setLatLng(ll(it.x, it.y)).setContent(`<b>${esc(W.nameOf(it.t, lang()))}</b><span>${esc(teamName(it.team))}${m && m.color ? ', ' + esc(t('api.used')) : ''}</span>`);
+  S.tip.setLatLng(ll(it.x, it.y)).setContent(`<b>${esc(W.nameOf(it.t, lang()))}</b><span>${esc(teamName(it.team))}${m && m.color ? ', ' + esc(t('api.used')) : ''}</span>${W.linkType(it.t) ? `<span class="tl">${te('link.hover')}</span>` : ''}`);
   if (!S.map.hasLayer(S.tip)) S.tip.addTo(S.map);
 }
 function icon(s, st, sel) {
@@ -484,11 +502,14 @@ function updateMarkers() {
     if (el) el.textContent = leftText(s);
   }
   for (const [id, mk] of S.markers) if (!seen.has(id)) { mk.remove(); S.markers.delete(id); }
+  const sig = [...S.links.values()].filter(s => visible(s, statusOf(s))).map(s => s.apiKey).sort().join();
+  if (sig !== S.linkSig) { S.linkSig = sig; if (S.apiLayer) S.apiLayer.redraw(); }
   if ($('#toolsin')) counts();
 }
 function rIcon(p, sel) {
+  const ring = p.color ? ` style="--rc:${esc(p.color)};--rcf:${rgbaHex(p.color, .3)}"` : '';
   return L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
-    html: `<div class="rk${sel ? ' sel' : ''}"><img src="img/msup.png" alt=""><span class="lab"><b>${esc(p.name)}</b></span></div>` });
+    html: `<div class="rk${sel ? ' sel' : ''}${p.color ? ' ring' : ''}"${ring}><img src="img/msup.png" alt=""><span class="lab"><b>${esc(p.name)}</b></span></div>` });
 }
 function updateReserves() {
   if (!S.map) return;
@@ -496,7 +517,7 @@ function updateReserves() {
   for (const p of S.points) {
     if (p.kind !== 'reserve') continue;
     seen.add(p.id);
-    const sel = !!(S.card && S.card.k === 'reserve' && S.card.id === p.id), key = [p.name, sel, p.x, p.y].join('|');
+    const sel = !!(S.card && S.card.k === 'reserve' && S.card.id === p.id), key = [p.name, sel, p.x, p.y, p.color].join('|');
     let mk = S.rmarkers.get(p.id);
     if (!mk) {
       mk = L.marker(ll(p.x, p.y), { icon: rIcon(p, sel), riseOnHover: true, alt: p.name, zIndexOffset: 200 });
@@ -512,18 +533,17 @@ function updateReserves() {
 }
 function renderTools() {
   const box = $('#toolsin'); if (!box) return;
+  const shut = load('krgg.tsec', []);
+  const sec = (k, title, body) => `<details class="tsec" data-sec="${k}"${shut.includes(k) ? '' : ' open'}><summary>${I.chev}<span>${title}</span></summary>${body}</details>`;
   box.innerHTML = `<div class="tools-h"><h3 id="tfold" role="button" tabindex="0" aria-expanded="${!$('#tools').classList.contains('min')}">${I.chev}${te('map.filters')}</h3><button class="link" id="freset">${te('map.reset')}</button></div>
-    <div class="tbody"><p class="sub">${te('map.statuses')}</p>
-    <div class="chips">${STATUSES.map(k => `<button class="chip s-${k}" data-st="${k}"><span class="mini"></span><span>${te('status.' + k)}</span><b></b></button>`).join('')}</div>
-    <p class="sub">${te('map.types')}</p>
-    <div class="chips">${TYPES.map(k => `<button class="chip" data-ty="${k}"><img src="img/types/${k}.png" alt=""><span>${te('type.' + k)}</span><b></b></button>`).join('')}</div>
-    ${isAdmin() ? `<button class="btn brass full" id="addbtn">${I.plus}${te('map.add')}</button>` : ''}
-    <p class="sub">${te('map.api')}</p>
-    <div class="chips">${W.CATS.map(k => `<button class="chip" data-api="${k}"><img src="img/api/${CAT_ICON[k]}.png" alt=""><span>${te('cat.' + k)}</span><b></b></button>`).join('')}</div>
-    <p class="apistate" id="apistate" role="status"></p>
-    <p class="sub">${te('res.list')}</p>
-    <div class="rlist" id="rlist"></div>
-    ${isAdmin() ? `<button class="btn ghost full" id="addres">${I.plus}${te('res.add')}</button>` : ''}</div>`;
+    <div class="tbody">
+    ${isAdmin() ? `<div class="tadd"><button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}${te('map.addShort')}</button><button class="btn ghost" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt="">${te('res.addShort')}</button></div>` : ''}
+    ${sec('st', te('map.statuses'), `<div class="chips">${STATUSES.map(k => `<button class="chip s-${k}" data-st="${k}"><span class="mini"></span><span>${te('status.' + k)}</span><b></b></button>`).join('')}</div>`)}
+    ${sec('ty', te('map.types'), `<div class="chips">${TYPES.map(k => `<button class="chip" data-ty="${k}"><img src="img/types/${k}.png" alt=""><span>${te('type.' + k)}</span><b></b></button>`).join('')}</div>`)}
+    ${sec('api', te('map.api'), `<div class="chips">${W.CATS.map(k => `<button class="chip" data-api="${k}"><img src="img/api/${CAT_ICON[k]}.png" alt=""><span>${te('cat.' + k)}</span><b></b></button>`).join('')}</div>
+      <p class="apistate" id="apistate" role="status"></p>`)}
+    ${sec('res', te('res.list'), `<div class="rlist" id="rlist"></div>`)}</div>`;
+  $$('.tsec', box).forEach(d => d.addEventListener('toggle', () => localStorage.setItem('krgg.tsec', JSON.stringify($$('.tsec', box).filter(x => !x.open).map(x => x.dataset.sec)))));
   const fold = () => { const tl = $('#tools'); tl.classList.toggle('min'); localStorage.setItem('krgg.tools', tl.classList.contains('min') ? 'min' : ''); $('#tfold').setAttribute('aria-expanded', !tl.classList.contains('min')); };
   $('#tfold').addEventListener('click', fold);
   $('#tfold').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fold(); } });
@@ -538,7 +558,8 @@ function renderTools() {
 function renderReserveList() {
   const box = $('#rlist'); if (!box) return;
   const list = S.points.filter(p => p.reserve).sort((a, b) => pointName(a).localeCompare(pointName(b)));
-  box.innerHTML = list.length ? list.map(p => `<button class="ritem" data-pid="${esc(p.id)}"><img src="img/msup.png" alt=""><span><b>${esc(pointName(p))}</b><small>${esc(p.region)}</small></span></button>`).join('')
+  const ico = p => { if (p.kind !== 'api') return 'img/msup.png'; const it = apiByKey(p.apiKey); return it ? W.iconFile(it.t) : 'img/supplies.png'; };
+  box.innerHTML = list.length ? list.map(p => `<button class="ritem" data-pid="${esc(p.id)}"><img src="${ico(p)}" alt=""><span><b>${esc(pointName(p))}</b><small>${esc(p.region)}</small></span></button>`).join('')
     : `<p class="empty">${te('res.none')}</p>`;
   $$('[data-pid]', box).forEach(b => b.addEventListener('click', () => { const p = S.points.find(x => x.id === b.dataset.pid); if (p) focusPoint(p); }));
 }
@@ -625,15 +646,16 @@ function openCard(id) {
   $('#cform').addEventListener('submit', e => saveCard(e, id));
   if (isAdmin()) {
     $('#cedit').addEventListener('click', () => editCard(id));
-    $('#cmove').addEventListener('click', () => startMove(id));
+    if ($('#cmove')) $('#cmove').addEventListener('click', () => startMove(id));
     $('#cdel').addEventListener('click', () => removeStructure(id));
   }
 }
 function cardHTML(s) {
-  const st = statusOf(s);
+  const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null;
   return `<div class="card-h">${closeBtn()}
     <div class="ctype"><span class="tic big s-${st}" data-sc="${esc(s.id)}"><img src="img/types/${esc(s.type)}.png" alt=""></span><span>${te('type.' + s.type)}</span></div>
-    <h2 class="cname">${esc(s.name)}</h2><p class="creg">${esc(s.region)}</p><p class="crange">${te('card.range', { m: rangeOf(s) })}</p>${s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''}</div>
+    <h2 class="cname">${esc(s.name)}</h2><p class="creg">${esc(s.region)}</p>${it ? `<p class="cmeta">${esc((W.nameOf(it.t, lang()) === t('type.' + s.type) ? '' : W.nameOf(it.t, lang()) + t('sep')) + teamName(it.team))}</p>` : ''}
+    <p class="crange">${te('card.range', { m: rangeOf(s) })}</p>${s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''}</div>
     <div class="cblock s-${st}" data-sc="${esc(s.id)}"><p class="lbl">${te('card.left')}</p>
       <p class="cleft" data-left="${esc(s.id)}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
       <p class="cwhen" data-when="${esc(s.id)}">${esc(whenText(s))}</p></div>
@@ -647,7 +669,7 @@ function cardHTML(s) {
       <p class="ferr" id="ferr" role="alert"></p>
       <button class="btn brass full" type="submit">${te('card.save')}</button>
     </form>
-    ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button><button class="btn ghost" id="cmove">${te('card.move')}</button><button class="btn danger" id="cdel">${te('card.delete')}</button></div>` : ''}`;
+    ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" id="cmove">${te('card.move')}</button>`}<button class="btn danger" id="cdel">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}`;
 }
 function refreshCard() {
   if (!S.card || S.card.k !== 'structure' || !$('#card') || $('#card').hidden || !$('#cform')) return;
@@ -674,7 +696,8 @@ async function saveCard(e, id) {
   } catch (x) { err.textContent = errText(x); b.disabled = false; }
 }
 function typePicker(cur) {
-  return `<div class="types" role="radiogroup">${TYPES.map(k => `<button type="button" class="tpick${k === cur ? ' on' : ''}" data-t="${k}" role="radio" aria-checked="${k === cur}"><img src="img/types/${k}.png" alt="">${te('type.' + k)}</button>`).join('')}</div>`;
+  const list = MAKE.includes(cur) ? MAKE : [...MAKE, cur];
+  return `<div class="types" role="radiogroup">${list.map(k => `<button type="button" class="tpick${k === cur ? ' on' : ''}" data-t="${k}" role="radio" aria-checked="${k === cur}"><img src="img/types/${k}.png" alt="">${te('type.' + k)}</button>`).join('')}</div>`;
 }
 const rangeField = (v, show) => `<label class="field rangef"${show ? '' : ' hidden'}><span>${te('f.range')} : <b class="rv">${v} m</b></span><input type="range" name="range" min="0" max="100" step="1" value="${v}"></label>`;
 function bindPicker(form, onRange) {
@@ -691,8 +714,8 @@ function editCard(id) {
   const s = byId(id); if (!s) return;
   $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(s.region)}</p></div>
     <form class="cform" id="eform" data-type="${esc(s.type)}" novalidate autocomplete="off">
-      <div class="field"><span>${te('f.type')}</span>${typePicker(s.type)}</div>
-      ${rangeField(rangeOf(s), s.type === 'tunnel')}
+      ${s.apiKey ? '' : `<div class="field"><span>${te('f.type')}</span>${typePicker(s.type)}</div>
+      ${rangeField(rangeOf(s), s.type === 'tunnel')}`}
       <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(s.name)}" maxlength="60" required></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(s.note)}</textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
@@ -705,7 +728,7 @@ function editCard(id) {
     e.preventDefault();
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: f.dataset.type, range: f.dataset.type === 'tunnel' ? f.range.value : undefined }));
+      upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined }));
       toast(t('admin.saved')); openCard(id);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
@@ -725,8 +748,9 @@ async function moved(id) {
 }
 async function removeStructure(id) {
   const s = byId(id); if (!s) return;
-  if (!await ask({ title: t('card.deleteQ', { s: s.name }), text: t('card.deleteT'), ok: t('card.delete'), danger: true })) return;
-  try { await call('delete', { id }); S.structures = S.structures.filter(x => x.id !== id); closeCard(); toast(t('card.deleted')); }
+  const lk = !!s.apiKey;
+  if (!await ask({ title: t(lk ? 'link.stopQ' : 'card.deleteQ', { s: s.name }), text: t(lk ? 'link.stopT' : 'card.deleteT'), ok: t(lk ? 'link.stop' : 'card.delete'), danger: true })) return;
+  try { await call('delete', { id }); dropStructure(id); closeCard(); toast(t(s.apiKey ? 'link.stopped' : 'card.deleted')); }
   catch (x) { toast(errText(x), 'err'); }
 }
 function openCreate(x, y, region) {
@@ -764,6 +788,7 @@ function openReserveCard(id) {
   $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}
     <div class="ctype"><span class="tic big msup"><img src="img/msup.png" alt=""></span><span>${te('res.title')}</span></div>
     <h2 class="cname">${esc(p.name)}</h2><p class="creg">${esc(p.region)}</p>${p.note ? `<p class="cnote">${esc(p.note)}</p>` : ''}
+    ${p.color ? `<p class="cmeta"><span class="swatch" style="background:${esc(p.color)}"></span>${te('res.ringOn')}</p>` : ''}
     <p class="cmeta">${te('res.by', { who: p.createdBy || '?', d: p.createdAt ? fday(p.createdAt) : '?' })}</p></div>
     ${isAdmin() ? `<div class="cadmin top"><button class="btn ghost" id="redit">${te('card.edit')}</button><button class="btn ghost" id="rmove">${te('card.move')}</button><button class="btn danger" id="rdel">${te('card.delete')}</button></div>` : ''}`;
   $('#cclose').addEventListener('click', closeCard);
@@ -782,13 +807,15 @@ function editReserve(id) {
     <form class="cform" id="rform" novalidate autocomplete="off">
       <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(p.name)}" maxlength="60" required></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(p.note)}</textarea></label>
+      ${colorField(!!p.color, p.color || PRESETS[0], te('res.ring'))}
       <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('card.editSave')}</button></form>`;
   const f = $('#rform');
+  bindColor(f);
   $('#cclose').addEventListener('click', () => openReserveCard(id));
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
-    try { upsertPoint(await call('pointEdit', { id, name: f.name.value, note: f.note.value })); toast(t('admin.saved')); updateReserves(); renderReserveList(); openReserveCard(id); }
+    try { upsertPoint(await call('pointEdit', { id, name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '' })); toast(t('admin.saved')); updateReserves(); renderReserveList(); openReserveCard(id); }
     catch (x) { $('#ferr').textContent = errText(x); }
   });
   f.name.focus();
@@ -807,15 +834,17 @@ function openCreateReserve(x, y, region) {
     <form class="cform" id="nrform" novalidate autocomplete="off">
       <label class="field"><span>${te('f.name')}</span><input name="name" maxlength="60" required placeholder="${te('res.namePh')}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500"></textarea></label>
+      ${colorField(false, PRESETS[0], te('res.ring'))}
       <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('res.add')}</button></form>`;
   const f = $('#nrform');
+  bindColor(f);
   $('#cclose').addEventListener('click', cancelMode);
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      const p = await call('pointCreate', { kind: 'reserve', name: f.name.value, note: f.note.value, region, x, y });
+      const p = await call('pointCreate', { kind: 'reserve', name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '', region, x, y });
       upsertPoint(p); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null;
       toast(t('res.created')); updateReserves(); renderReserveList(); openReserveCard(p.id);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
@@ -823,9 +852,13 @@ function openCreateReserve(x, y, region) {
   f.name.focus();
 }
 function openApiCard(key) {
+  const ln = S.links.get(key);
+  if (ln) { openCard(ln.id); return; }
   const it = apiByKey(key), m = S.marks.get(key);
   if (!it && !m) return;
   setCard({ k: 'api', id: key });
+  const lt = it && W.linkType(it.t);
+  if (lt) W.placeName(it);
   const name = it ? W.nameOf(it.t, lang()) : pointName(m), region = it ? it.region : m.region;
   const flags = it ? [it.f & 1 ? t('api.victory') : '', it.f & 0x10 ? t('api.scorched') : ''].filter(Boolean) : [];
   const col = m && m.color ? m.color : PRESETS[0];
@@ -835,13 +868,19 @@ function openApiCard(key) {
     ${flags.length ? `<div class="flags">${flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div>` : ''}</div>
     ${m ? `<div class="cblock"><p class="lbl">${te('api.mark')}</p>
       ${m.color ? `<p class="cval"><span class="swatch" style="background:${esc(m.color)}"></span>${te('api.useLbl')}</p>` : ''}
-      ${m.reserve ? `<p class="cval"><img class="inl" src="img/msup.png" alt="">${te('res.title')}${m.name ? ' : ' + esc(m.name) : ''}</p>` : ''}
+      ${m.reserve ? `<p class="cval"><img class="inl" src="img/supplies.png" alt="">${te('res.title')}${m.name ? ' : ' + esc(m.name) : ''}</p>` : ''}
       ${m.note ? `<p class="cnote">${esc(m.note)}</p>` : ''}
       <p class="cmeta">${te('api.by', { who: m.createdBy || '?', d: m.createdAt ? fday(m.createdAt) : '?' })}</p></div>` : ''}
-    ${isAdmin() ? `<form class="cform" id="aform" novalidate autocomplete="off">
-      <label class="chk"><input type="checkbox" name="used"${m && m.color ? ' checked' : ''}><span>${te('api.useLbl')}</span></label>
-      <div class="colors"${m && m.color ? '' : ' hidden'}>${PRESETS.map(c => `<button type="button" class="sw${c === col ? ' on' : ''}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}
-        <input type="color" name="color" value="${esc(col)}" aria-label="${te('api.color')}"></div>
+    ${lt ? `<form class="cform" id="lform" novalidate autocomplete="off">
+      <div class="csec"><p class="lbl">${te('link.title')}</p><p class="cmeta">${te('link.none')}</p>
+        <label class="field"><span>${te('card.newStock')}</span><input name="msup" inputmode="numeric" placeholder="0"></label>
+        <label class="field"><span>${te('card.newConso')}</span><input name="conso" inputmode="decimal" placeholder="0"></label>
+        <p class="cmeta">${te('link.help')}</p></div>
+      <p class="ferr" id="lerr" role="alert"></p>
+      <button class="btn brass full" type="submit">${te('link.save')}</button>
+    </form>` : ''}
+    ${isAdmin() ? `<form class="cform${lt ? ' sep' : ''}" id="aform" novalidate autocomplete="off">${lt ? `<p class="lbl">${te('api.mark')}</p>` : ''}
+      ${colorField(!!(m && m.color), col, te('api.useLbl'))}
       <label class="chk"><input type="checkbox" name="reserve"${m && m.reserve ? ' checked' : ''}><span>${te('api.resLbl')}</span></label>
       <label class="field resname"${m && m.reserve ? '' : ' hidden'}><span>${te('api.listName')}</span><input name="name" maxlength="60" value="${esc(m ? m.name : '')}" placeholder="${esc(name + ', ' + region)}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(m ? m.note : '')}</textarea></label>
@@ -850,12 +889,11 @@ function openApiCard(key) {
       ${m ? `<button class="btn danger full" type="button" id="aunmark">${te('api.remove')}</button>` : ''}
     </form>` : ''}`;
   $('#cclose').addEventListener('click', closeCard);
+  if (lt) bindLink(it, lt);
   if (!isAdmin()) return;
   const f = $('#aform');
-  f.used.addEventListener('change', () => { $('.colors', f).hidden = !f.used.checked; });
+  bindColor(f);
   f.reserve.addEventListener('change', () => { $('.resname', f).hidden = !f.reserve.checked; });
-  $$('.sw', f).forEach(b => b.addEventListener('click', () => { f.color.value = b.dataset.c; $$('.sw', f).forEach(x => x.classList.toggle('on', x === b)); }));
-  f.color.addEventListener('input', () => $$('.sw', f).forEach(x => x.classList.toggle('on', x.dataset.c === f.color.value)));
   const done = msg => { markIndex(); if (S.apiLayer) S.apiLayer.redraw(); renderReserveList(); toast(msg); openApiCard(key); };
   if ($('#aunmark')) $('#aunmark').addEventListener('click', async () => {
     try { await call('pointDelete', { id: m.id }); S.points = S.points.filter(x => x.id !== m.id); done(t('api.removed')); }
@@ -872,6 +910,24 @@ function openApiCard(key) {
         : await call('pointCreate', { kind: 'api', apiKey: key, region, x: Math.round(it.x), y: Math.round(it.y), ...data });
       upsertPoint(p); done(t('api.saved'));
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+  });
+}
+
+// première saisie sur un bâtiment de l'API : crée la structure liée, qui compte alors dans les stats
+function bindLink(it, type) {
+  const f = $('#lform'), err = $('#lerr');
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const m = clean(f.msup.value), c = clean(f.conso.value);
+    err.textContent = '';
+    if (!m || !c) { err.textContent = t('link.need'); return; }
+    if (!(Number(m) >= 0) || !(Number(c) >= 0)) { err.textContent = t('err.invalid_number'); return; }
+    const b = $('button[type=submit]', f); b.disabled = true;
+    try {
+      const name = (await W.placeName(it)) || it.region;
+      const s = await call('link', { apiKey: it.key, type, name, region: it.region, x: Math.round(it.x), y: Math.round(it.y), msup: m, conso: c });
+      upsert(s); toast(t('link.done')); openCard(s.id); sync();
+    } catch (x) { err.textContent = errText(x); b.disabled = false; }
   });
 }
 
@@ -982,7 +1038,7 @@ function bindAdmin() {
   $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
     const s = byId(b.dataset.del); if (!s) return;
     if (!await ask({ title: t('card.deleteQ', { s: s.name }), text: t('card.deleteT'), ok: t('card.delete'), danger: true })) return;
-    try { await call('delete', { id: s.id }); S.structures = S.structures.filter(x => x.id !== s.id); toast(t('card.deleted')); renderAdmin(); }
+    try { await call('delete', { id: s.id }); dropStructure(s.id); toast(t('card.deleted')); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   }));
 }

@@ -22,33 +22,33 @@ export async function call(action, p = {}) {
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */
-const KEY = 'krgg.demo.v2';
+const KEY = 'krgg.demo.v3';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 
 export function initMock(meta) {
   try { M = JSON.parse(localStorage.getItem(KEY)); } catch (e) { M = null; }
-  if (M && M.v === 2) return;
+  if (M && M.v === 3) return;
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
   const seed = [
     ['tunnel', 'Tunnel du pont nord', 'Deadlands', -380, -260, 620, 21, 3, 'Entrée côté ouest'],
     ['bunker', 'Bunker de la colline', 'Deadlands', 420, 180, 2400, 18, 1, ''],
     ['tunnel', 'Tunnel de la voie ferrée', "Callahan's Passage", -150, 340, 410, 24, 6, ''],
-    ['townhall', 'Hôtel de ville principal', "Callahan's Passage", 260, -120, 3600, 32, 2, ''],
-    ['relic', 'Relique du lac', 'Marban Hollow', 120, 90, 180, 26, 4, 'Prioritaire'],
+    ['bunker', 'Bunker de la gare', "Callahan's Passage", 260, -120, 3600, 32, 2, ''],
+    ['tunnel', 'Tunnel du lac', 'Marban Hollow', 120, 90, 180, 26, 4, 'Prioritaire'],
     ['encampment', 'Campement de la forêt', 'Viper Pit', -300, 200, 950, 19, 5, ''],
-    ['safehouse', 'Safe house du col', 'Howl County', 200, -260, 1300, 25, 9, ''],
+    ['encampment', 'Campement du col', 'Howl County', 200, -260, 1300, 25, 9, ''],
     ['tunnel', 'Tunnel du barrage', 'Reaching Trail', 60, -340, 0, 20, 40, ''],
     ['bunker', 'Ligne de défense est', 'Weathered Expanse', -220, 120, 780, 31, 2, ''],
     ['tunnel', 'Tunnel du port', 'Stonecradle', 140, 260, 1900, 22, 7, ''],
     ['bunker', 'Bunker du carrefour', 'Mooring County', -60, -90, 520, 27, 1, ''],
-    ['relic', 'Relique des falaises', 'Basin Sionnach', -240, 300, 2800, 20, 12, ''],
+    ['bunker', 'Bunker des falaises', 'Basin Sionnach', -240, 300, 2800, 20, 12, ''],
     ['encampment', 'Avant-poste du fleuve', 'Linn of Mercy', 300, -200, 330, 23, 3, ''],
     ['tunnel', 'Tunnel de la côte', 'Clanshead Valley', -100, 150, 1100, 30, 10, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 2, war: { n: 120, active: true, start: now - 6 * 24 * H }, structures: [], hist: [], points: [],
+  M = { v: 3, war: { n: 120, active: true, start: now - 6 * 24 * H }, structures: [], hist: [], points: [],
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
       { email: 'kaelen@example.com', pseudo: 'Kaelen', role: 'admin', createdAt: now - 30 * 24 * H, lastSeen: now - 2 * H },
@@ -62,7 +62,7 @@ export function initMock(meta) {
     const r = reg(s[2]);
     const st = { id: 'D' + i, type: s[0], name: s[1], note: s[8], region: s[2], x: Math.round(r.cx + s[3]), y: Math.round(r.cy + s[4]),
       msup: s[5], conso: s[6], updatedAt: now - s[7] * H, updatedBy: people[i % people.length], createdAt: now - 6 * 24 * H, createdBy: 'Ari',
-      range: s[0] === 'tunnel' ? [100, 60, 85, 40, 100][i % 5] : null };
+      range: s[0] === 'tunnel' ? [100, 60, 85, 40, 100][i % 5] : null, apiKey: '' };
     M.structures.push(st);
   });
   let t = now - 13 * 24 * H, k = 0;
@@ -87,6 +87,21 @@ const me = () => M.users[0];
 function log(s, action, before, added) { M.hist.push([Date.now(), me().pseudo, s.id, s.name, action, before, s.msup, s.conso, added, M.war.n]); }
 function num(v, min, max) { const n = Number(String(v).replace(',', '.')); if (!isFinite(n) || n < min || n > max) throw new ApiError('invalid_number'); return n; }
 function str(v, min, max) { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new ApiError('invalid_text'); return s; }
+const LINKS = ['townhall', 'relic', 'safehouse'];
+function vals(p) {
+  const hasM = p.msup !== undefined && p.msup !== '', hasC = p.conso !== undefined && p.conso !== '';
+  if (!hasM && !hasC) throw new ApiError('no_change');
+  return { hasM, hasC, m: hasM ? num(p.msup, 0, 1e6) : 0, c: hasC ? num(p.conso, 0, 1e5) : 0 };
+}
+function apply(s, v, now) {
+  const known = s.updatedAt > 0, before = est(s, now);
+  let added = null;
+  if (v.hasM) { const d = v.m - before; if (known) added = d > Math.max(5, before * 0.02) ? Math.round(d) : 0; s.msup = Math.round(v.m); } else s.msup = Math.round(before);
+  if (v.hasC) s.conso = Math.round(v.c * 10) / 10;
+  s.updatedAt = now; s.updatedBy = me().pseudo;
+  log(s, v.hasM ? 'stock' : 'conso', known ? Math.round(before) : null, added);
+  return s;
+}
 
 async function mock(a, p) {
   const now = Date.now();
@@ -96,17 +111,19 @@ async function mock(a, p) {
     case 'logout': out = true; break;
     case 'list': out = { now, war: M.war, structures: M.structures, recent: M.hist.slice(-15).reverse(), points: M.points }; break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
-    case 'update': {
-      const hasM = p.msup !== undefined && p.msup !== '', hasC = p.conso !== undefined && p.conso !== '';
-      if (!hasM && !hasC) throw new ApiError('no_change');
-      const m = hasM ? num(p.msup, 0, 1e6) : 0, c = hasC ? num(p.conso, 0, 1e5) : 0;
-      const s = find(p.id), known = s.updatedAt > 0, before = est(s, now);
-      let added = null;
-      if (hasM) { const d = m - before; if (known) added = d > Math.max(5, before * 0.02) ? Math.round(d) : 0; s.msup = Math.round(m); } else s.msup = Math.round(before);
-      if (hasC) s.conso = Math.round(c * 10) / 10;
-      s.updatedAt = now; s.updatedBy = me().pseudo;
-      log(s, hasM ? 'stock' : 'conso', known ? Math.round(before) : null, added);
-      out = s; break;
+    case 'update': out = apply(find(p.id), vals(p), now); break;
+    case 'link': {
+      if (!LINKS.includes(p.type)) throw new ApiError('invalid_type');
+      const v = vals(p);
+      if (!v.hasM || !v.hasC) throw new ApiError('no_change');
+      const key = str(p.apiKey, 3, 120);
+      let s = M.structures.find(x => x.apiKey === key);
+      if (!s) {
+        s = { id: 'D' + now.toString(36), type: p.type, name: str(p.name, 1, 60), note: '', region: p.region || '', x: Math.round(p.x), y: Math.round(p.y),
+          msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: me().pseudo, range: null, apiKey: key };
+        M.structures.push(s); log(s, 'create', null, null);
+      }
+      out = apply(s, v, now); break;
     }
     case 'create': {
       if (!TYPES.includes(p.type)) throw new ApiError('invalid_type');
@@ -134,7 +151,7 @@ async function mock(a, p) {
       out = q; break;
     }
     case 'pointDelete': M.points = M.points.filter(x => x.id !== p.id); out = true; break;
-    case 'move': { const s = find(p.id); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = s; break; }
+    case 'move': { const s = find(p.id); if (s.apiKey) throw new ApiError('forbidden'); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = s; break; }
     case 'delete': { const s = find(p.id); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users; break;
     case 'setRole': {

@@ -77,6 +77,13 @@ const D = {
     'exp.size': 'Taille', 'exp.xl': 'Très grande (10 752 × 6 784 px)', 'exp.l': 'Grande (5 376 × 3 392 px)', 'exp.go': 'Télécharger l’image',
     'exp.api': 'Chargement des icônes Foxhole…', 'exp.progress': 'Assemblage de la carte : {p} %', 'exp.done': 'Image téléchargée ({mb} Mo).',
     'err.war_api': 'L’API Foxhole ne répond pas. Nouvel essai dans 10 min.', 'err.duplicate': 'Ce point est déjà marqué. Recharge la page.',
+    'map.addShort': 'Structure', 'res.addShort': 'Réserve MSUP',
+    'res.ring': 'Entourer d’une couleur sur la carte', 'res.ringOn': 'Entourée de cette couleur sur la carte',
+    'link.title': 'Suivi MSUP', 'link.none': 'Personne n’a encore indiqué de MSUP ici pendant cette guerre.',
+    'link.help': 'Indique le stock actuel et la consommation : le bâtiment sera suivi sur la carte et comptera dans les statistiques.',
+    'link.save': 'Commencer le suivi', 'link.done': 'Suivi MSUP lancé', 'link.need': 'Indique le stock et la consommation.',
+    'link.hover': 'Clique pour suivre ses MSUP', 'link.stop': 'Arrêter le suivi', 'link.stopQ': 'Arrêter le suivi de « {s} » ?',
+    'link.stopT': 'Le bâtiment reste sur la carte de guerre, sans données MSUP. Son historique reste dans les statistiques.', 'link.stopped': 'Suivi arrêté',
     'u.d': 'j', 'u.h': 'h', 'u.m': 'min', 'sep': ', ', 'privacy': 'Règles de confidentialité'
   },
   en: {
@@ -157,6 +164,13 @@ const D = {
     'exp.size': 'Size', 'exp.xl': 'Very large (10,752 × 6,784 px)', 'exp.l': 'Large (5,376 × 3,392 px)', 'exp.go': 'Download the image',
     'exp.api': 'Loading Foxhole icons…', 'exp.progress': 'Building the map: {p}%', 'exp.done': 'Image downloaded ({mb} MB).',
     'err.war_api': 'The Foxhole API is not answering. Retrying in 10 min.', 'err.duplicate': 'This point is already marked. Reload the page.',
+    'map.addShort': 'Structure', 'res.addShort': 'MSUP reserve',
+    'res.ring': 'Circle it with a colour on the map', 'res.ringOn': 'Circled in this colour on the map',
+    'link.title': 'MSUP tracking', 'link.none': 'Nobody has reported MSUP here during this war yet.',
+    'link.help': 'Enter the current stock and consumption: the building will be tracked on the map and count in the statistics.',
+    'link.save': 'Start tracking', 'link.done': 'MSUP tracking started', 'link.need': 'Enter both the stock and the consumption.',
+    'link.hover': 'Click to track its MSUP', 'link.stop': 'Stop tracking', 'link.stopQ': 'Stop tracking “{s}”?',
+    'link.stopT': 'The building stays on the war map, without MSUP data. Its history stays in the statistics.', 'link.stopped': 'Tracking stopped',
     'u.d': 'd', 'u.h': 'h', 'u.m': 'm', 'sep': ', ', 'privacy': 'Privacy policy'
   },
   zh: {
@@ -237,6 +251,13 @@ const D = {
     'exp.size': '尺寸', 'exp.xl': '超大（10752 × 6784 像素）', 'exp.l': '大（5376 × 3392 像素）', 'exp.go': '下载图片',
     'exp.api': '正在加载 Foxhole 图标…', 'exp.progress': '正在生成地图：{p}%', 'exp.done': '图片已下载（{mb} MB）。',
     'err.war_api': 'Foxhole API 没有响应，10 分钟后重试。', 'err.duplicate': '该点已被标记，请刷新页面。',
+    'map.addShort': '建筑', 'res.addShort': '维护物资储备',
+    'res.ring': '在地图上用颜色圈出', 'res.ringOn': '在地图上以此颜色圈出',
+    'link.title': '维护物资追踪', 'link.none': '本场战争中尚无人在此报告维护物资。',
+    'link.help': '填写当前库存和消耗：该建筑将在地图上被追踪，并计入统计。',
+    'link.save': '开始追踪', 'link.done': '已开始追踪维护物资', 'link.need': '请填写库存和消耗。',
+    'link.hover': '点击以追踪其维护物资', 'link.stop': '停止追踪', 'link.stopQ': '停止追踪“{s}”？',
+    'link.stopT': '该建筑仍保留在战争地图上，但不再有维护物资数据。其历史记录仍保留在统计中。', 'link.stopped': '已停止追踪',
     'u.d': '天', 'u.h': '小时', 'u.m': '分', 'sep': '，', 'privacy': '隐私政策'
   }
 };

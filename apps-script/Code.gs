@@ -4,9 +4,10 @@
 const CLIENT_ID = '561176652663-381m3emr36a8so4usunrovid3suel5jm.apps.googleusercontent.com';
 const SESSION_DAYS = 30;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
+const LINKS = ['townhall', 'relic', 'safehouse']; // batiments de la carte de guerre suivis par les membres
 const ROLES = ['admin', 'member', 'pending', 'blocked'];
 const HEAD = {
-  Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'portee'],
+  Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'portee', 'cle_api'],
   Utilisateurs: ['email', 'pseudo', 'role', 'cree_le', 'vu_le'],
   Historique: ['date', 'email', 'pseudo', 'structure_id', 'structure', 'action', 'msup_estime_avant', 'msup', 'conso', 'ajout_estime', 'guerre'],
   Config: ['cle', 'valeur'],
@@ -71,6 +72,7 @@ function route_(req) {
   if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
   if (a === 'list') return list_();
   if (a === 'update') return update_(u, req);
+  if (a === 'link') return link_(u, req);
   if (a === 'history') return { now: Date.now(), war: war_(), rows: history_() };
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
@@ -204,7 +206,7 @@ function strObj_(r, row) {
     row: row, id: String(r[0]), type: String(r[1]), name: String(r[2]), note: String(r[3]), region: String(r[4]),
     x: Number(r[5]) || 0, y: Number(r[6]) || 0, msup: Number(r[7]) || 0, conso: Number(r[8]) || 0,
     updatedAt: ms_(r[9]), updatedBy: String(r[10] || ''), createdAt: ms_(r[11]), createdBy: String(r[12] || ''),
-    range: r[13] === '' || r[13] === undefined ? null : Number(r[13])
+    range: r[13] === '' || r[13] === undefined ? null : Number(r[13]), apiKey: String(r[14] || '')
   };
 }
 
@@ -221,13 +223,13 @@ function findStr_(id) {
 }
 
 function writeStr_(s) {
-  sheet_('Structures').getRange(s.row, 1, 1, 14).setValues([strRow_(s)]);
+  sheet_('Structures').getRange(s.row, 1, 1, HEAD.Structures.length).setValues([strRow_(s)]);
 }
 
 function strRow_(s) {
   return [s.id, s.type, safe_(s.name), safe_(s.note), safe_(s.region), s.x, s.y, s.msup, s.conso,
     s.updatedAt ? new Date(s.updatedAt) : '', safe_(s.updatedBy), s.createdAt ? new Date(s.createdAt) : '', safe_(s.createdBy),
-    s.range === null || s.range === undefined ? '' : s.range];
+    s.range === null || s.range === undefined ? '' : s.range, safe_(s.apiKey || '')];
 }
 
 function est_(s, now) {
@@ -236,30 +238,63 @@ function est_(s, now) {
 }
 
 function update_(u, req) {
+  const v = vals_(req);
+  return locked_(function () { return apply_(u, findStr_(req.id), v); });
+}
+
+function vals_(req) {
   const hasM = req.msup !== undefined && req.msup !== null && req.msup !== '';
   const hasC = req.conso !== undefined && req.conso !== null && req.conso !== '';
   if (!hasM && !hasC) throw new Error('no_change');
-  const m = hasM ? num_(req.msup, 0, 1e6) : 0;
-  const c = hasC ? num_(req.conso, 0, 1e5) : 0;
+  return { hasM: hasM, hasC: hasC, m: hasM ? num_(req.msup, 0, 1e6) : 0, c: hasC ? num_(req.conso, 0, 1e5) : 0 };
+}
+
+function apply_(u, s, v) {
+  const now = Date.now();
+  const known = s.updatedAt > 0;
+  const before = est_(s, now);
+  let added = '';
+  if (v.hasM) {
+    const diff = v.m - before;
+    if (known) added = diff > Math.max(5, before * 0.02) ? diff : 0;
+    s.msup = Math.round(v.m);
+  } else {
+    s.msup = Math.round(before);
+  }
+  if (v.hasC) s.conso = Math.round(v.c * 10) / 10;
+  s.updatedAt = now;
+  s.updatedBy = u.pseudo || u.email;
+  writeStr_(s);
+  log_(u, s, v.hasM ? 'stock' : 'conso', known ? before : '', added);
+  return strPub_(s);
+}
+
+/* Premiere saisie d'un membre sur un hotel de ville, une relique ou une safe house de la carte de guerre :
+   cree la structure liee a l'icone (cle_api), puis enregistre le stock et la conso. */
+function link_(u, req) {
+  if (LINKS.indexOf(req.type) < 0) throw new Error('invalid_type');
+  const key = str_(req.apiKey, 3, 120);
+  const v = vals_(req);
+  if (!v.hasM || !v.hasC) throw new Error('no_change');
+  const name = str_(req.name, 1, 60);
+  const region = str_(req.region, 0, 60);
+  const x = Math.round(num_(req.x, 0, 1e6));
+  const y = Math.round(num_(req.y, 0, 1e6));
   return locked_(function () {
-    const s = findStr_(req.id);
-    const now = Date.now();
-    const known = s.updatedAt > 0;
-    const before = est_(s, now);
-    let added = '';
-    if (hasM) {
-      const diff = m - before;
-      if (known) added = diff > Math.max(5, before * 0.02) ? diff : 0;
-      s.msup = Math.round(m);
-    } else {
-      s.msup = Math.round(before);
+    let s = structures_().filter(function (o) { return o.apiKey === key; })[0];
+    if (!s) {
+      const now = Date.now();
+      s = {
+        id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: '',
+        region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email,
+        range: null, apiKey: key
+      };
+      const sh = sheet_('Structures');
+      sh.appendRow(strRow_(s));
+      s.row = sh.getLastRow();
+      log_(u, s, 'create', '', '');
     }
-    if (hasC) s.conso = Math.round(c * 10) / 10;
-    s.updatedAt = now;
-    s.updatedBy = u.pseudo || u.email;
-    writeStr_(s);
-    log_(u, s, hasM ? 'stock' : 'conso', known ? before : '', added);
-    return strPub_(s);
+    return apply_(u, s, v);
   });
 }
 
@@ -275,7 +310,7 @@ function create_(u, req) {
     const s = {
       id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: note,
       region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email,
-      range: req.type === 'tunnel' ? range_(req.range) : null
+      range: req.type === 'tunnel' ? range_(req.range) : null, apiKey: ''
     };
     sheet_('Structures').appendRow(strRow_(s));
     log_(u, s, 'create', '', '');
@@ -291,7 +326,7 @@ function edit_(u, req) {
     const s = findStr_(req.id);
     s.name = name;
     s.note = note;
-    if (type) s.type = type;
+    if (type && !s.apiKey) s.type = type;
     if (s.type === 'tunnel' && req.range !== undefined) s.range = range_(req.range);
     if (s.type !== 'tunnel') s.range = null;
     writeStr_(s);
@@ -306,6 +341,7 @@ function move_(u, req) {
   const region = str_(req.region, 0, 60);
   return locked_(function () {
     const s = findStr_(req.id);
+    if (s.apiKey) throw new Error('forbidden');
     s.x = x;
     s.y = y;
     s.region = region;
@@ -468,6 +504,7 @@ function ss_() {
   return SS_;
 }
 
+const CHECKED_ = {};
 function sheet_(n) {
   const ss = ss_();
   let sh = ss.getSheetByName(n);
@@ -475,7 +512,11 @@ function sheet_(n) {
     sh = ss.insertSheet(n);
     sh.appendRow(HEAD[n]);
     sh.setFrozenRows(1);
+  } else if (sh && HEAD[n] && !CHECKED_[n]) {
+    // colonnes ajoutees par une mise a jour : on complete la ligne d'en-tete, sans toucher aux donnees
+    if (sh.getLastColumn() < HEAD[n].length) sh.getRange(1, 1, 1, HEAD[n].length).setValues([HEAD[n]]).setFontWeight('bold');
   }
+  CHECKED_[n] = true;
   return sh;
 }
 

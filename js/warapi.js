@@ -25,7 +25,7 @@ const T = {
   32: ['SulfurMine', 'res', 'Mine de soufre', 'Sulfur Mine', '硫磺矿'],
   33: ['StorageFacility', 'logi', 'Dépôt', 'Storage Depot', '仓库'],
   34: ['Factory', 'indus', 'Usine', 'Factory', '工厂'],
-  35: ['Safehouse', 'bases', 'Poste de garnison', 'Garrison Station', '驻军站'],
+  35: ['Safehouse', 'bases', 'Safe house', 'Safe House', '安全屋'],
   36: ['AmmoFactory', 'indus', 'Usine de munitions', 'Ammo Factory', '弹药厂'],
   37: ['RocketSite', 'def', 'Site de lancement', 'Rocket Site', '火箭发射场'],
   38: ['SalvageMine', 'res', 'Mine de ferraille', 'Salvage Mine', '废料矿'],
@@ -39,9 +39,9 @@ const T = {
   52: ['Seaport', 'logi', 'Port maritime', 'Seaport', '海港'],
   53: ['CoastalGun', 'def', 'Canon côtier', 'Coastal Gun', '海岸炮'],
   54: ['SoulFactory', 'indus', 'Usine d’âmes', 'Soul Factory', '灵魂工厂'],
-  56: ['TownBaseTier1', 'bases', 'Base de ville (T1)', 'Town Base (T1)', '城镇基地（T1）'],
-  57: ['TownBaseTier2', 'bases', 'Base de ville (T2)', 'Town Base (T2)', '城镇基地（T2）'],
-  58: ['TownBaseTier3', 'bases', 'Base de ville (T3)', 'Town Base (T3)', '城镇基地（T3）'],
+  56: ['TownBaseTier1', 'bases', 'Hôtel de ville (niv. 1)', 'Town Hall (T1)', '市政厅（T1）'],
+  57: ['TownBaseTier2', 'bases', 'Hôtel de ville (niv. 2)', 'Town Hall (T2)', '市政厅（T2）'],
+  58: ['TownBaseTier3', 'bases', 'Hôtel de ville (niv. 3)', 'Town Hall (T3)', '市政厅（T3）'],
   59: ['StormCannon', 'def', 'Canon tempête', 'Storm Cannon', '风暴炮'],
   60: ['IntelCenter', 'def', 'Centre de renseignement', 'Intel Center', '情报中心'],
   61: ['Coal', 'res', 'Champ de charbon', 'Coal Field', '煤炭场'],
@@ -59,6 +59,8 @@ const T = {
   92: ['AircraftRunwayT2', 'logi', 'Piste (T2)', 'Runway (T2)', '跑道（T2）']
 };
 const GROUP = { 5: 'static', 6: 'static', 7: 'static', 45: 'relic', 46: 'relic', 47: 'relic', 56: 'town', 57: 'town', 58: 'town', 37: 'rocket', 72: 'rocket' };
+// bâtiments de l'API où les membres peuvent suivre les MSUP (type de structure correspondant)
+const LINK = { 35: 'safehouse', 45: 'relic', 46: 'relic', 47: 'relic', 56: 'townhall', 57: 'townhall', 58: 'townhall' };
 const TEAM_RGB = { WARDENS: [64, 128, 204], COLONIALS: [112, 160, 96] };
 const LI = { fr: 2, en: 3, zh: 4 };
 
@@ -66,6 +68,7 @@ export const known = t => !!T[t];
 export const catOf = t => T[t][1];
 export const nameOf = (t, lang) => T[t] ? T[t][LI[lang] || 2] : String(t);
 export const iconFile = t => `img/api/${T[t][0]}.png`;
+export const linkType = t => LINK[t] || null;
 
 const norm = s => String(s).toLowerCase().replace(/hex$/, '');
 async function getJSON(u) {
@@ -89,7 +92,7 @@ export async function loadItems(meta) {
     for (const it of d.mapItems) {
       if (!T[it.iconType]) continue;
       out.push({
-        t: it.iconType, team: it.teamId, f: it.flags || 0, region: reg.name,
+        t: it.iconType, team: it.teamId, f: it.flags || 0, region: reg.name, map: m, nx: it.x, ny: it.y,
         x: reg.cx - meta.hexW / 2 + it.x * meta.hexW, y: reg.cy - meta.hexH / 2 + it.y * meta.hexH,
         key: `${reg.id}|${GROUP[it.iconType] || it.iconType}|${it.x.toFixed(4)}|${it.y.toFixed(4)}`
       });
@@ -97,6 +100,22 @@ export async function loadItems(meta) {
   }
   if (!out.length && failed) throw new Error('war_api');
   return out;
+}
+
+// nom du lieu le plus proche (données statiques de la région, chargées une fois à la demande)
+const statics = {};
+export async function placeName(it) {
+  if (!it || !it.map) return null;
+  if (!statics[it.map]) statics[it.map] = getJSON(`${WAR_API}/worldconquest/maps/${it.map}/static`).then(d => (d && d.mapTextItems) || []).catch(() => { delete statics[it.map]; return []; });
+  const list = await statics[it.map];
+  let best = null, bd = Infinity, major = null, md = Infinity;
+  for (const x of list) {
+    const d = (x.x - it.nx) ** 2 + (x.y - it.ny) ** 2;
+    if (d < bd) { bd = d; best = x; }
+    if (x.mapMarkerType === 'Major' && d < md) { md = d; major = x; }
+  }
+  const pick = major && md < .012 ? major : best && bd < .04 ? best : null;
+  return pick && pick.text ? String(pick.text).trim().slice(0, 60) : null;
 }
 
 /* ---------- images ---------- */
@@ -108,7 +127,7 @@ function loadImg(src) {
 export async function loadIcons() {
   const files = [...new Set(Object.values(T).map(v => v[0]))];
   await Promise.all(files.map(async f => { imgs[f] = await loadImg(`img/api/${f}.png`); }));
-  imgs.__msup = await loadImg('img/msup.png');
+  imgs.__sup = await loadImg('img/supplies.png');
 }
 function tint(t, team) {
   const f = T[t][0], k = f + '|' + team;
@@ -126,15 +145,17 @@ function tint(t, team) {
   tinted.set(k, c);
   return c;
 }
-function msupBadge() {
-  if (tinted.has('__msup')) return tinted.get('__msup');
+// pastille « réserve de MSUP » : caisse de ravitaillement sur disque sombre cerclé d'orange
+function supBadge() {
+  if (tinted.has('__sup')) return tinted.get('__sup');
   const c = document.createElement('canvas'), s = 64;
   c.width = c.height = s;
   const g = c.getContext('2d');
-  g.fillStyle = '#fd8c26';
-  g.beginPath(); g.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2); g.fill();
-  g.drawImage(imgs.__msup, s * .14, s * .14, s * .72, s * .72);
-  tinted.set('__msup', c);
+  g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 3, 0, Math.PI * 2);
+  g.fillStyle = '#16181b'; g.fill();
+  g.lineWidth = 5; g.strokeStyle = '#fd8c26'; g.stroke();
+  g.drawImage(imgs.__sup, s * .17, s * .17, s * .66, s * .66);
+  tinted.set('__sup', c);
   return c;
 }
 const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
@@ -161,7 +182,7 @@ export function makeLayer(maxZoom, src) {
         g.globalAlpha = it.f & 0x10 ? .45 : 1;
         g.drawImage(tint(it.t, it.team), px - S / 2, py - S / 2, S, S);
         g.globalAlpha = 1;
-        if (m && m.reserve) g.drawImage(msupBadge(), px + S * .15, py - S * .85, S * .6, S * .6);
+        if (m && m.reserve) g.drawImage(supBadge(), px + S * .08, py - S * 1.02, S * .82, S * .82);
       }
       return cv;
     }
