@@ -2,14 +2,15 @@ import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
+import { EDGE, MAX_MP, readImage, analyse, measure } from './tech.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', admin: 'nav.admin' };
+const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', admin: 'nav.admin' };
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
@@ -17,7 +18,7 @@ const S = {
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
-  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: ''
+  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -28,6 +29,9 @@ const I = {
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M9 4 3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>',
   stats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></svg>',
+  tech: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9.5" y="7" width="5" height="10" rx="1.2"/><path d="M9.5 12.5h5"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5.5 4 4L16 14l4 4"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
   admin: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.2 7.9 7.5 9 4.3-1.1 7.5-4.6 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>',
   logout: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
   panel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
@@ -148,6 +152,16 @@ async function boot() {
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) sync(); });
+  // scanner tech : coller une capture, ou la déposer n'importe où sur la page
+  document.addEventListener('paste', e => {
+    if (S.page !== 'tech' || !$('#tech')) return;
+    const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+    if (it) { e.preventDefault(); techLoad(it.getAsFile()); }
+  });
+  const dragFiles = e => S.page === 'tech' && !!$('#tech') && !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragover', e => { if (!dragFiles(e)) return; e.preventDefault(); $('#tdrop').classList.add('over'); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget && $('#tdrop')) $('#tdrop').classList.remove('over'); });
+  document.addEventListener('drop', e => { if (!dragFiles(e)) return; e.preventDefault(); $('#tdrop').classList.remove('over'); techLoad(e.dataTransfer.files[0]); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (isMock()) { window.__krgg = S; S.user = await call('me'); return enter(); }
   if (!session.get()) return gate();
@@ -238,14 +252,14 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null;
+  session.clear(); S.user = null; S.tech = null;
   try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
 
 /* ---------- coque et navigation ---------- */
 function shell() {
-  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats']];
+  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech']];
   if (isAdmin()) nav.push(['admin', 'nav.admin']);
   if (phone()) S.rail = false;
   const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
@@ -254,7 +268,7 @@ function shell() {
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
       <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
-        + (p === 'stats' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
+        + (p === 'tech' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
@@ -315,14 +329,14 @@ function route() {
   if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
   leaveMap();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
-  const sh = $('.shell'); ['home', 'map', 'stats', 'admin'].forEach(p => sh.classList.toggle('p-' + p, p === page));
+  const sh = $('.shell'); ['home', 'map', 'stats', 'tech', 'admin'].forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs();
   $$('.nav a').forEach(a => { a.classList.toggle('on', a.dataset.p === page); a.toggleAttribute('aria-current', a.dataset.p === page); });
   $('#ptitle').textContent = t(TITLE[page]);
   document.title = t(TITLE[page]) + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, stats: pageStats, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -1234,6 +1248,113 @@ function supplied(rows) {
   supplyEvents(rows).forEach(e => { const o = out[e.who] = out[e.who] || [e.who, 0, 0, 0]; o[1] += e.d; o[2]++; o[3] = Math.max(o[3], e.t); });
   return Object.values(out).map(o => [o[0], Math.round(o[1]), o[2], o[3]]).sort((a, b) => b[1] - a[1]);
 }
+/* ---------- scanner tech ---------- */
+const pct3 = v => new Intl.NumberFormat(locale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(v);
+async function techLoad(file) {
+  if (!file || (file.type && !file.type.startsWith('image/'))) { toast(t('tech.notImage'), 'err'); return; }
+  let img;
+  try { img = await readImage(file); }
+  catch (e) { toast(e.message === 'big' ? t('tech.tooBig', { n: MAX_MP }) : t('tech.badImage'), 'err'); return; }
+  const res = measure(img), strip = document.createElement('canvas');
+  strip.width = 1; strip.height = img.h;
+  // petites captures : agrandies d'un facteur entier, pixels nets
+  const k = Math.max(1, Math.min(12, Math.floor(Math.min(640 / img.w, 420 / img.h))));
+  img.canvas.className = 'tcan' + (k > 1 ? ' px' : '');
+  S.tech = { img, strip, k, x: res.x, mode: res.auto ? 'auto' : 'default', res };
+  if (S.page === 'tech') pageTech();
+}
+function pageTech() {
+  const T = S.tech;
+  $('#view').innerHTML = `<div class="wrap tech" id="tech">${demoBar()}
+    <div class="tgrid${T ? ' has' : ''}">
+      <section class="box tbench"><div class="thead"><div><h3>${te('tech.shot')}</h3><p class="note">${te('tech.shotNote')}</p></div>
+          ${T ? `<button class="btn ghost" id="tpick" type="button" title="${te('tech.change')}" aria-label="${te('tech.change')}">${I.image}<span>${te('tech.change')}</span></button>` : ''}</div>
+        <div class="tdrop${T ? ' has' : ''}" id="tdrop">${T
+          ? `<div class="tstage" id="tstage" tabindex="0" role="slider" aria-label="${te('tech.slider')}" aria-valuemin="1" aria-valuemax="${T.img.w}" style="--w:${T.img.w};--h:${T.img.h};--k:${T.k}"><span class="tline" id="tline"><i class="tpin" id="tpin"></i></span></div>`
+          : `<span class="tdi">${I.tech}</span><b>${te('tech.dropTitle')}</b><span class="kbd">${te('tech.dropSub')}</span><button class="btn brass" type="button">${I.image}<span>${te('tech.pick')}</span></button>`}</div>
+        ${T ? '<div class="ttool" id="ttool"></div>' : ''}
+        <input type="file" id="tfile" accept="image/*" hidden>
+      </section>
+      <section class="tres" id="tres" aria-live="polite"></section>
+      ${T ? '<section class="box tdet" id="tdet"></section>' : ''}
+    </div>
+    <section class="box thow"><h3>${te('tech.how')}</h3><ol class="tsteps">${[1, 2, 3].map(i => `<li><b>${te(`tech.s${i}t`)}</b><span>${te(`tech.s${i}`)}</span></li>`).join('')}</ol></section></div>`;
+  if (T) { $('#tstage').prepend(T.img.canvas); $('#tline').prepend(T.strip); }
+  bindTech(); drawTech();
+}
+function bindTech() {
+  const T = S.tech, inp = $('#tfile');
+  inp.addEventListener('change', () => { const f = inp.files[0]; inp.value = ''; if (f) techLoad(f); });
+  if (!T) { $('#tdrop').addEventListener('click', () => inp.click()); return; }
+  $('#tpick').addEventListener('click', () => inp.click());
+  // la ligne suit le clic ou le glisser ; flèches : 1 px, Maj + flèches : 10 px
+  const st = $('#tstage'), w = T.img.w, clamp = c => Math.min(w - 1, Math.max(0, c)) + 0.5;
+  const at = e => { const r = st.getBoundingClientRect(); return clamp(Math.floor((e.clientX - r.left) / r.width * w)); };
+  let drag = false;
+  st.addEventListener('pointerdown', e => { if (e.button) return; drag = true; st.setPointerCapture(e.pointerId); techMove(at(e)); });
+  st.addEventListener('pointermove', e => { if (drag) techMove(at(e)); });
+  ['pointerup', 'pointercancel'].forEach(k => st.addEventListener(k, () => { drag = false; }));
+  st.addEventListener('keydown', e => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    techMove(clamp(Math.floor(S.tech.x) + d * (e.shiftKey ? 10 : 1)));
+  });
+}
+let techNext = null;
+function techMove(x) {
+  if (techNext === null) requestAnimationFrame(() => {
+    const T = S.tech, nx = techNext;
+    techNext = null;
+    if (!T || (nx === T.x && T.mode === 'manual')) return;
+    T.x = nx; T.mode = 'manual'; T.res = analyse(T.img, nx); drawTech();
+  });
+  techNext = x;
+}
+function techReset() {
+  const T = S.tech; if (!T) return;
+  T.x = T.img.w - EDGE; T.mode = 'default'; T.res = analyse(T.img, T.x); drawTech();
+}
+// ligne de scan : chaque pixel lu prend la couleur de son classement (restant clair, avancé orange, ignoré sombre)
+function paintStrip(T) {
+  const m = T.res.map, ctx = T.strip.getContext('2d'), im = ctx.createImageData(1, T.img.h), px = im.data;
+  for (let y = 0; y < m.length; y++) {
+    const a = m[y], o = y * 4;
+    if (a < 0) { px[o] = 18; px[o + 1] = 17; px[o + 2] = 16; px[o + 3] = 150; }
+    else { px[o] = 245 + 8 * a; px[o + 1] = 240 - 100 * a; px[o + 2] = 235 - 197 * a; px[o + 3] = 255; }
+  }
+  ctx.putImageData(im, 0, 0);
+}
+function drawTech() {
+  const T = S.tech, r = T && T.res, ok = !!(r && r.total), box = $('#tres');
+  if (!box) return;
+  box.className = 'tres' + (ok ? '' : ' off');
+  box.innerHTML = `<p class="tk"><span>${te('tech.kicker')}</span><small>${te('tech.max')}</small></p>
+    <b class="tval">${ok ? `${esc(pct3(r.pct))}<small>%</small>` : '—'}</b>
+    <span class="tmeter"><i style="width:${ok ? (r.done / r.total * 100).toFixed(2) : 0}%"></i></span>
+    <p class="tmsg">${!T ? te('tech.wait') : ok ? te('tech.px', { d: nf1(r.done), n: nf(r.total) }) : te('tech.none')}</p>
+    ${ok ? `<button class="btn tcopy" id="tcopy" type="button">${I.copy}<span>${te('tech.copy')}</span></button>` : ''}`;
+  if (ok) $('#tcopy').addEventListener('click', () => navigator.clipboard.writeText(t('tech.copyText', { p: pct3(r.pct) }))
+    .then(() => toast(t('tech.copied')), () => toast(t('err.other', { e: 'clipboard' }), 'err')));
+  if (!T) return;
+  const n = T.img.w - Math.floor(T.x), f = T.x / T.img.w, line = $('#tline'), st = $('#tstage');
+  line.style.left = (f * 100).toFixed(4) + '%';
+  line.classList.toggle('r', f > 0.8); line.classList.toggle('l', f < 0.2);
+  $('#tpin').textContent = t('tech.pin', { n });
+  st.setAttribute('aria-valuenow', Math.floor(T.x) + 1); st.setAttribute('aria-valuetext', t('tech.line', { n }));
+  paintStrip(T);
+  $('#ttool').innerHTML = `<span class="tchip">${I.tech}${te('tech.line', { n })}${T.mode === 'auto' ? `<em>${te('tech.auto')}</em>` : ''}</span>
+    ${T.mode === 'default' ? '' : `<button class="link" id="treset" type="button">${te('tech.reset')}</button>`}
+    <span class="tlg"><span><i class="d"></i>${te('tech.lgDone')}</span><span><i class="l"></i>${te('tech.lgLeft')}</span><span><i class="s"></i>${te('tech.lgSkip')}</span></span>
+    <p class="note${T.mode === 'auto' ? ' auto' : ''}">${te(T.mode === 'auto' ? 'tech.autoNote' : 'tech.lineHint')}</p>`;
+  if ($('#treset')) $('#treset').addEventListener('click', techReset);
+  $('#tdet').innerHTML = `<h3>${te('tech.details')}</h3><p class="note">${te('tech.detailsNote')}</p><dl class="tdl">
+    <dt>${te('tech.dDone')}</dt><dd>${ok ? nf1(r.done) : '—'}</dd><dt>${te('tech.dLeft')}</dt><dd>${ok ? nf1(r.total - r.done) : '—'}</dd>
+    <dt>${te('tech.dProfile')}</dt><dd>${r.p >= 0 ? te('tech.profile', { n: r.p + 1 }) : '—'}</dd>
+    <dt>${te('tech.dLine')}</dt><dd>${te('tech.lineV', { n })}</dd>
+    <dt>${te('tech.dSize')}</dt><dd>${te('tech.size', { w: nf(T.img.w), h: nf(T.img.h) })}</dd></dl>`;
+}
+
 /* ---------- admin ---------- */
 async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
