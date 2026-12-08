@@ -23,17 +23,24 @@ S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
-  home: '<svg viewBox="0 0 24 24"><path d="M3.5 11 12 4.5l8.5 6.5V20h-17z"/><path d="M9.5 20v-6h5v6"/></svg>',
-  map: '<svg viewBox="0 0 24 24"><path d="M3.5 8 5.8 4h4.4l2.3 4-2.3 4H5.8zM12.5 13l2.3-4h4.4l2.3 4-2.3 4h-4.4zM3.5 16l2.3-4h4.4l2.3 4-2.3 4H5.8z"/></svg>',
-  stats: '<svg viewBox="0 0 24 24"><path d="M5 20v-8M10 20V5M15 20v-5M20 20V9M2.5 20h19"/></svg>',
-  admin: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.9 7.5 9.5 4.3-1.6 7.5-4.9 7.5-9.5V6z"/><path d="m8.8 12 2.3 2.3 4.2-4.6"/></svg>',
-  logout: '<svg viewBox="0 0 24 24"><path d="M10 4H4.5v16H10M15 8l4 4-4 4M19 12H9"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><path d="M9 4 3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>',
+  stats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></svg>',
+  admin: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.2 7.9 7.5 9 4.3-1.1 7.5-4.6 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>',
+  logout: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
+  panel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>',
+  filter: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+  place: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  hexr: '<svg viewBox="0 0 24 24"><path d="M7.5 3.5h9L21 12l-4.5 8.5h-9L3 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
-const EMBLEM = '<svg class="emblem" viewBox="0 0 120 104"><path class="o" d="M31 2h58l29 50-29 50H31L2 52z"/><path class="i" d="M40 18h40l20 34-20 34H40L20 52z"/><path class="c" d="M50 36h20l10 16-10 16H50L40 52z"/></svg>';
+const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
 
 /* ---------- outils ---------- */
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
@@ -74,9 +81,13 @@ function whenText(s) {
   return h > 0 ? t('card.emptyAt', { d: fdate(at) }) : t('card.emptySince', { d: fdate(at) });
 }
 function gauge(s, n = 12, per = 6) {
-  const h = hoursLeft(s), on = !s.updatedAt ? 0 : h === Infinity ? n : Math.max(0, Math.min(n, Math.ceil(h / per)));
-  return `<span class="gauge" data-g="${esc(s.id)}" data-n="${n}" data-p="${per}" aria-hidden="true">${'<i class="on"></i>'.repeat(on)}${'<i></i>'.repeat(n - on)}</span>`;
+  const h = hoursLeft(s), p = !s.updatedAt ? 0 : h === Infinity ? 100 : Math.max(0, Math.min(100, h / (n * per) * 100));
+  return `<span class="gauge" data-g="${esc(s.id)}" aria-hidden="true"><i style="width:${p.toFixed(1)}%"></i></span>`;
 }
+// en-tête de fiche : ligne colorée, titre, ligne grise, image à droite (textes déjà échappés)
+const cardHead = (kicker, title, sub, pic = '', extra = '') => `<div class="card-h"><div class="ctop"><span class="ctype">${kicker}</span>${closeBtn()}</div>
+  <div class="chead"><div><h2 class="cname">${title}</h2>${sub ? `<p class="creg">${sub}</p>` : ''}</div>${pic}</div>${extra}</div>`;
+const okBtn = label => `<button class="btn brass full" type="submit">${label}<span class="ok">${I.check}</span></button>`;
 function errText(x) {
   const code = (x && x.code) || 'other', k = 'err.' + code, m = t(k);
   return m === k ? t('err.other', { e: code }) : m;
@@ -122,7 +133,14 @@ async function boot() {
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.page === 'map' && !$('.modal')) { if (S.mode) cancelMode(); else if (S.card) closeCard(); } });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
+    if ($('#pop') && !$('#pop').hidden) closePop(); else if (S.mode) cancelMode(); else if (S.card) closeCard();
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#search')) closeSearch();
+    if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
+  });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) sync(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (isMock()) { window.__krgg = S; S.user = await call('me'); return enter(); }
@@ -158,7 +176,7 @@ function loadGis() {
 async function gate(msg = '') {
   stopTimers();
   document.getElementById('app').innerHTML = `<div class="gate"><div class="gate-in">${EMBLEM}
-    <h1 class="gate-title">KRGG HOME</h1>
+    <h1 class="gate-title">KRGG <em>HOME</em></h1>
     <p class="gate-lead">${te('login.lead')}</p>
     <p class="gate-cta">${te('login.cta')}</p>
     <div id="gbtn" class="gbtn">${isMock() ? `<button class="btn brass" id="demo">${te('login.demo')}</button>` : ''}</div>
@@ -223,24 +241,28 @@ async function logout() {
 function shell() {
   const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats']];
   if (isAdmin()) nav.push(['admin', 'nav.admin']);
-  const name = S.user.pseudo || S.user.email;
+  if (phone()) S.rail = false;
+  const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
   document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
-    <aside class="rail">
-      <button class="burger" id="burger" aria-expanded="${S.rail}" aria-label="${te(S.rail ? 'menu.close' : 'menu.open')}" title="${te(S.rail ? 'menu.close' : 'menu.open')}">${I.burger}</button>
-      <div class="brand">${LOGO}<span>KRGG HOME</span></div>
+    <aside class="rail" aria-label="${te('menu.nav')}">
+      <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
+      <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
       <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`).join('')}</nav>
+      <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
-        <button class="navbtn" id="out" title="${te('logout')}">${I.logout}<span>${te('logout')}</span></button>
         <div class="rail-langs">${langsHTML()}</div>
+        <button class="navbtn" id="out" title="${te('logout')}">${I.logout}<span>${te('logout')}</span></button>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
     <main class="main">
       <header class="topbar">
         <button class="icon-btn tb-burger" id="burger2" aria-label="${te('menu.open')}">${I.burger}</button>
-        <h1 id="ptitle"></h1><span class="war-chip" id="warchip"></span><span class="grow"></span>
-        <span class="sync" id="sync"></span>${langsHTML()}
+        <h1 id="ptitle"></h1><span class="war-chip" id="warchip"></span>
+        ${searchHTML()}
+        <span class="tbacts" id="tbacts"></span>
+        <span class="sync" id="sync"></span>
       </header>
       <div class="view" id="view"></div>
     </main></div>`;
@@ -249,11 +271,12 @@ function shell() {
   $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
   bindLangs(document, () => { shell(); route(); });
+  bindSearch();
   warChip(); syncLabel();
 }
 function toggleRail(v) {
   S.rail = v === undefined ? !S.rail : v;
-  if (window.innerWidth >= 900) localStorage.setItem('krgg.rail', S.rail ? '1' : '0');
+  if (!phone()) localStorage.setItem('krgg.rail', S.rail ? '1' : '0');
   const sh = $('.shell'); if (!sh) return;
   sh.classList.toggle('open', S.rail);
   $('#burger').setAttribute('aria-expanded', S.rail);
@@ -261,11 +284,22 @@ function toggleRail(v) {
   $('#burger').title = t(S.rail ? 'menu.close' : 'menu.open');
   if (S.map) setTimeout(() => S.map && S.map.invalidateSize(), 220);
 }
-function warChip() { const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); } }
+function warChip() {
+  const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); }
+  const w = $('#warcard'); if (!w) return;
+  w.classList.toggle('off', !S.war.active);
+  w.innerHTML = S.war.active
+    ? `<div class="wk"><img src="img/supplies.png" alt="">${te('war.current')}</div><b>${te('war.n', { n: S.war.n })}</b>
+      <p>${te('war.day', { d: warDay(), date: fday(S.war.start) })}</p><a href="#/statistiques">${te('war.stats')}<span>${I.arrow}</span></a>`
+    : `<div class="wk">${te('war.none')}</div><b>${S.war.n ? te('war.n', { n: S.war.n }) : 'KRGG'}</b><p>${te('war.ended')}</p>
+      ${isAdmin() ? `<a href="#/admin">${te('war.startIt')}<span>${I.arrow}</span></a>` : ''}`;
+}
+const warDay = () => S.war.start ? Math.max(1, Math.floor((now() - S.war.start) / 864e5) + 1) : 1;
 function syncLabel() {
   const el = $('#sync'); if (!el) return;
   el.className = 'sync ' + S.sync;
   el.textContent = S.sync === 'err' ? t('sync.err') : S.sync === 'busy' && !S.lastSync ? t('sync.busy') : t('sync.ok', { t: ago(S.lastSync + S.offset) });
+  el.title = el.textContent;
 }
 function route() {
   if (!$('.shell')) return;
@@ -274,12 +308,15 @@ function route() {
   if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
   leaveMap();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
+  const sh = $('.shell'); ['home', 'map', 'stats', 'admin'].forEach(p => sh.classList.toggle('p-' + p, p === page));
+  closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
+  renderActs();
   $$('.nav a').forEach(a => { a.classList.toggle('on', a.dataset.p === page); a.toggleAttribute('aria-current', a.dataset.p === page); });
   $('#ptitle').textContent = t(TITLE[page]);
   document.title = t(TITLE[page]) + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
   ({ home: pageHome, map: pageMap, stats: pageStats, admin: pageAdmin })[page]();
-  if (window.innerWidth < 900 && S.rail) toggleRail(false);
+  if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 
@@ -330,39 +367,35 @@ function pageHome() {
   const list = S.structures.map(s => ({ s, h: hoursLeft(s), st: statusOf(s) }));
   const counts = Object.fromEntries(STATUSES.map(k => [k, 0]));
   list.forEach(x => counts[x.st]++);
-  const next = list.filter(x => x.s.updatedAt && x.h > 0 && x.h !== Infinity).sort((a, b) => a.h - b.h)[0];
-  const prio = [...list].sort((a, b) => a.h - b.h).slice(0, 8);
+  const sorted = [...list].sort((a, b) => a.h - b.h);
+  const urgent = counts.red + counts.empty, ok = counts.dark + counts.green;
   const name = S.user.pseudo || S.user.email;
-  $('#view').innerHTML = `<div class="wrap home">${demoBar()}<div class="col">
-    <section class="hero frame ${next ? 's-' + next.st : ''}">
-      <div class="hero-top"><span>${te('home.hello', { name })}</span></div>
-      ${next ? `<p class="hero-label">${te('home.next')}</p>
-        <h2 class="hero-name">${esc(next.s.name)}</h2>
-        <p class="hero-meta"><img src="img/types/${esc(next.s.type)}.png" alt="">${te('type.' + next.s.type)}${next.s.region ? te('sep') + esc(next.s.region) : ''}</p>
-        <div class="count"><b data-left="${esc(next.s.id)}">${esc(leftText(next.s))}</b><span>${te('home.left')}</span></div>
-        ${gauge(next.s, 24, 3)}
-        <a class="btn brass" href="#/carte?focus=${encodeURIComponent(next.s.id)}">${te('home.open')}</a>`
-      : `<h2 class="hero-name calm">${te(S.structures.length ? 'home.calm' : 'home.none')}</h2>`}
-      ${counts.empty ? `<p class="hero-alert s-empty"><span class="mini"></span>${te(counts.empty > 1 ? 'home.emptyHeroN' : 'home.emptyHero1', { n: counts.empty })}</p>` : ''}
+  const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
+  const tag = r => r[4] === 'stock' ? ['tag.stock', 'var(--accent)'] : r[4] === 'conso' ? ['tag.conso', '#3fa7ff'] : ['tag.create', '#45e07f'];
+  $('#view').innerHTML = `<div class="wrap home">${demoBar()}
+    <section class="hero">
+      <div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
+        <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
+        <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
+      ${sorted.length ? `<div class="hero-cards">${sorted.slice(0, 4).map((x, i) => `<a class="ucard s-${x.st}" href="#/carte?focus=${encodeURIComponent(x.s.id)}"><span class="k">${String(i + 1).padStart(2, '0')}</span><span class="n">${esc(x.s.name)}</span><span class="t">${esc(x.st === 'empty' ? leftText(x.s) : t('home.leftT', { t: leftText(x.s) }))}</span><img src="img/types/${esc(x.s.type)}.png" alt=""></a>`).join('')}</div>` : ''}
     </section>
-    <section class="plate"><div class="in"><div class="ph"><h3>${te('home.priority')}</h3><a class="link" href="#/carte">${te('home.all')}</a></div>
-      ${prio.length ? `<table class="ledger"><thead><tr><th>${te('col.structure')}</th><th>${te('col.gauge')}</th><th class="r">${te('col.left')}</th></tr></thead><tbody>
-      ${prio.map(({ s, st }) => `<tr class="s-${st}" data-go="${esc(s.id)}" tabindex="0"><td><div class="srow"><span class="tic"><img src="img/types/${esc(s.type)}.png" alt=""></span><span><span class="sname">${esc(s.name)}</span><span class="sreg">${esc(s.region)}</span></span></div></td><td>${gauge(s)}</td><td class="r left" data-left="${esc(s.id)}">${esc(leftText(s))}</td></tr>`).join('')}
-      </tbody></table>` : `<p class="empty">${te('home.none')}</p>`}
-    </div></section></div><div class="col">
-    <section class="plate"><div class="in combwrap"><h3>${te('home.status')}</h3>
-      <div class="comb">${STATUSES.map((k, i) => `<a class="hx s-${k}" style="--i:${i}" href="#/carte?status=${k}"><b>${counts[k]}</b><span>${te('status.' + k)}</span></a>`).join('')}</div>
-    </div></section>
-    <section class="plate feed"><div class="in"><h3>${te('home.recent')}</h3>
-      ${S.recent.length ? `<ol>${S.recent.slice(0, 10).map(r => `<li><span>${esc(feedText(r))}</span><time datetime="${new Date(r[0]).toISOString()}">${esc(ago(r[0]))}</time></li>`).join('')}</ol>` : `<p class="empty">${te('home.noRecent')}</p>`}
-    </div></section></div></div>`;
-  $$('tr[data-go]').forEach(tr => {
-    const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(tr.dataset.go); };
-    tr.addEventListener('click', go);
-    tr.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    <div class="spills">${STATUSES.map(k => `<a class="spill s-${k}" href="#/carte?status=${k}"><span class="mini"></span>${te('status.' + k)}<b>${counts[k]}</b></a>`).join('')}</div>
+    <div class="hcols">
+      <section class="prio"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>
+        ${list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : ''}</div>
+        ${sorted.length ? sorted.slice(0, 8).map(x => `<div class="prow s-${x.st}" data-go="${esc(x.s.id)}" tabindex="0" role="link"><span class="tic s-${x.st}"><img src="img/types/${esc(x.s.type)}.png" alt=""></span><span class="srow"><span><span class="sname">${esc(x.s.name)}</span><span class="sreg">${esc(x.s.region)}</span></span></span><span class="pbar"><i><b style="width:${pct(x.h)}%"></b></i><b data-left="${esc(x.s.id)}">${esc(leftText(x.s))}</b></span></div>`).join('') : `<p class="empty">${te('home.none')}</p>`}
+      </section>
+      <section class="act"><div class="shead"><h2>${te('home.activity')}</h2></div>
+        ${S.recent.length ? S.recent.slice(0, 6).map(r => { const [k, c] = tag(r); return `<div class="fcard"><p>${esc(feedText(r))}</p><div><time datetime="${new Date(r[0]).toISOString()}">${esc(ago(r[0]))}</time><span class="ftag" style="--fc:${c}"><i></i>${te(k)}</span></div></div>`; }).join('') : `<p class="empty">${te('home.noRecent')}</p>`}
+      </section>
+    </div></div>`;
+  $$('[data-go]').forEach(el => {
+    const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(el.dataset.go); };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
   });
 }
-
+const pct = h => (h === Infinity ? 100 : Math.max(0, Math.min(100, h / 72 * 100))).toFixed(1);
 /* ---------- carte ---------- */
 const ll = (x, y) => S.map.unproject([x, y], S.meta.maxZoom);
 const xy = p => S.map.project(p, S.meta.maxZoom);
@@ -397,18 +430,27 @@ function pointName(p) {
 function upsertPoint(p) { const i = S.points.findIndex(x => x.id === p.id); if (i >= 0) S.points[i] = p; else S.points.push(p); markIndex(); }
 const closeBtn = () => `<button class="icon-btn close" id="cclose" aria-label="${te('card.close')}">${I.close}</button>`;
 
-const phone = () => window.innerWidth < 900;
-// panneau Filtres : replié par défaut sur téléphone tant que la personne ne l'a pas ouvert elle-même
-const toolsMin = () => { const v = localStorage.getItem('krgg.tools'); return v === null ? phone() : v === 'min'; };
+const phone = () => window.innerWidth <= 900;
 function pageMap() {
   if (S.query.status && STATUSES.includes(S.query.status)) S.hide.statuses = STATUSES.filter(k => k !== S.query.status);
-  $('#view').innerHTML = `<div class="mapview"><div id="map"></div>
-    <div class="tools plate${toolsMin() ? ' min' : ''}" id="tools"><div class="in" id="toolsin"></div></div>
+  $('#view').innerHTML = `<div class="mapview" id="mapview"><div id="map"></div>
+    <div class="mapbar" id="mapbar" role="toolbar" aria-label="${te('map.filters')}"></div>
+    <div class="pop" id="pop" hidden></div>
     <div class="hint" id="hint" hidden></div>
-    <aside class="card plate" id="card" hidden><div class="in" id="cardin"></div></aside></div>`;
+    <aside class="card" id="card" hidden><div class="in" id="cardin"></div></aside></div>`;
   initMap(); renderTools(); updateMarkers(); updateReserves(); loadApi();
   if (S.query.focus) focus(S.query.focus);
   if (S.query.point) { const p = S.points.find(x => x.id === S.query.point); if (p) focusPoint(p); }
+  if (S.go) { const g = S.go; S.go = null; goTo(g); }
+}
+// boutons d'ajout (admins), dans la barre du haut quand la carte est ouverte
+function renderActs() {
+  const box = $('#tbacts'); if (!box) return;
+  box.innerHTML = S.page === 'map' && isAdmin()
+    ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button><button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>`
+    : '';
+  if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
+  if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
 }
 function initMap() {
   const m = S.meta;
@@ -418,7 +460,7 @@ function initMap() {
   new Tiles('tiles/{z}/{x}/{y}.webp', { tileSize: m.tileSize, noWrap: true, bounds: b, maxNativeZoom: m.maxZoom, maxZoom: m.maxZoom + 1, errorTileUrl: BLANK, keepBuffer: 3 }).addTo(map);
   map.setMaxBounds(b.pad(.12));
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
-  const pad = window.innerWidth >= 900 ? { paddingTopLeft: [330, 24], paddingBottomRight: [24, 24] } : {};
+  const pad = !phone() ? { paddingTopLeft: [S.rail ? 24 : 110, 96], paddingBottomRight: [24, 24] } : { paddingTopLeft: [10, 60] };
   const pts = S.structures.map(s => ll(s.x, s.y));
   if (S.view) map.setView(S.view.c, S.view.z);
   else if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(.3), { ...pad, maxZoom: 5 });
@@ -427,7 +469,7 @@ function initMap() {
   S.apiLayer = W.makeLayer(m.maxZoom, { items: () => S.api.items, visible: apiVisible, mark: markOf }).addTo(map);
   S.mlayer = L.layerGroup().addTo(map);
   S.rlayer = L.layerGroup().addTo(map);
-  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); el.dataset.z = z; } };
+  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); el.classList.toggle('names', z >= 5); el.dataset.z = z; } };
   map.on('zoomend', far); far();
   map.on('click', onMapClick);
   map.on('mousemove', onHover);
@@ -480,9 +522,9 @@ function hover(it) {
   if (!S.map.hasLayer(S.tip)) S.tip.addTo(S.map);
 }
 function icon(s, st, sel) {
-  const c = s.conso ? nf1(s.conso) + '/h' : '';
-  return L.divIcon({ className: '', iconSize: [36, 36], iconAnchor: [18, 18],
-    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${sel ? ' sel' : ''}"><img src="img/types/${esc(s.type)}.png" alt=""><span class="lab"><b>${esc(s.name)}</b><span><i data-ml>${esc(leftText(s))}</i>${c ? `<em>${esc(c)}</em>` : ''}</span></span></div>` });
+  const c = s.conso ? nf1(s.conso) + '/h' : '–';
+  return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
+    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="img/types/${esc(s.type)}.png" alt=""></span>${esc(c)}</span><span class="lab">${esc(s.name)}</span></div>` });
 }
 function updateMarkers() {
   if (!S.map) return;
@@ -495,7 +537,7 @@ function updateMarkers() {
     let mk = S.markers.get(s.id);
     if (!mk) {
       mk = L.marker(ll(s.x, s.y), { icon: icon(s, st, sel), riseOnHover: true, alt: s.name });
-      mk.bindTooltip('', { direction: 'top', offset: [0, -16], className: 'tip' });
+      mk.bindTooltip('', { direction: 'top', offset: [0, -20], className: 'tip' });
       mk.on('click', () => { if (!S.mode) openCard(s.id); });
       mk.on('dragend', () => moved(s.id));
       mk._k = key; mk.addTo(S.mlayer); S.markers.set(s.id, mk);
@@ -504,19 +546,17 @@ function updateMarkers() {
       if (!(S.mode === 'move' && sel)) mk.setLatLng(ll(s.x, s.y));
     }
     mk.setZIndexOffset(sel ? 1000 : st === 'red' ? 400 : st === 'empty' ? 300 : 0);
-    mk.setTooltipContent(`<b>${esc(s.name)}</b><span>${esc(leftText(s))}</span>`);
-    const el = mk.getElement() && mk.getElement().querySelector('[data-ml]');
-    if (el) el.textContent = leftText(s);
+    mk.setTooltipContent(`<b>${esc(s.name)}</b><span>${esc(leftText(s))}${s.conso ? ', ' + esc(nf1(s.conso)) + ' MSUP/h' : ''}</span>`);
   }
   for (const [id, mk] of S.markers) if (!seen.has(id)) { mk.remove(); S.markers.delete(id); }
   const sig = [...S.links.values()].filter(s => visible(s, statusOf(s))).map(s => s.apiKey).sort().join();
   if (sig !== S.linkSig) { S.linkSig = sig; if (S.apiLayer) S.apiLayer.redraw(); }
-  if ($('#toolsin')) counts();
+  if ($('#mapbar')) counts();
 }
 function rIcon(p, sel) {
   const ring = p.color ? ` style="--rc:${esc(p.color)};--rcf:${rgbaHex(p.color, .3)}"` : '';
-  return L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
-    html: `<div class="rk${sel ? ' sel' : ''}${p.color ? ' ring' : ''}"${ring}><img src="img/msup.png" alt=""><span class="lab"><b>${esc(p.name)}</b></span></div>` });
+  return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
+    html: `<div class="rk${sel ? ' sel' : ''}${p.color ? ' ring' : ''}"${ring}><img src="img/msup.png" alt=""><span class="lab">${esc(p.name)}</span></div>` });
 }
 function updateReserves() {
   if (!S.map) return;
@@ -539,28 +579,40 @@ function updateReserves() {
   for (const [id, mk] of S.rmarkers) if (!seen.has(id)) { mk.remove(); S.rmarkers.delete(id); }
 }
 function renderTools() {
-  const box = $('#toolsin'); if (!box) return;
-  const shut = load('krgg.tsec', []);
-  const sec = (k, title, body) => `<details class="tsec" data-sec="${k}"${shut.includes(k) ? '' : ' open'}><summary>${I.chev}<span>${title}</span></summary>${body}</details>`;
-  box.innerHTML = `<div class="tools-h"><h3 id="tfold" role="button" tabindex="0" aria-expanded="${!$('#tools').classList.contains('min')}">${I.chev}${te('map.filters')}</h3><button class="link" id="freset">${te('map.reset')}</button></div>
-    <div class="tbody">
-    ${isAdmin() ? `<div class="tadd"><button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}${te('map.addShort')}</button><button class="btn ghost" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt="">${te('res.addShort')}</button></div>` : ''}
-    ${sec('st', te('map.statuses'), `<div class="chips">${STATUSES.map(k => `<button class="chip s-${k}" data-st="${k}"><span class="mini"></span><span>${te('status.' + k)}</span><b></b></button>`).join('')}</div>`)}
-    ${sec('ty', te('map.types'), `<div class="chips">${TYPES.map(k => `<button class="chip" data-ty="${k}"><img src="img/types/${k}.png" alt=""><span>${te('type.' + k)}</span><b></b></button>`).join('')}</div>`)}
-    ${sec('api', te('map.api'), `<div class="chips">${W.CATS.map(k => `<button class="chip" data-api="${k}"><img src="img/api/${CAT_ICON[k]}.png" alt=""><span>${te('cat.' + k)}</span><b></b></button>`).join('')}</div>
-      <p class="apistate" id="apistate" role="status"></p>`)}
-    ${sec('res', te('res.list'), `<div class="rlist" id="rlist"></div>`)}</div>`;
-  $$('.tsec', box).forEach(d => d.addEventListener('toggle', () => localStorage.setItem('krgg.tsec', JSON.stringify($$('.tsec', box).filter(x => !x.open).map(x => x.dataset.sec)))));
-  const fold = () => { const tl = $('#tools'); tl.classList.toggle('min'); localStorage.setItem('krgg.tools', tl.classList.contains('min') ? 'min' : ''); $('#tfold').setAttribute('aria-expanded', !tl.classList.contains('min')); };
-  $('#tfold').addEventListener('click', fold);
-  $('#tfold').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fold(); } });
-  $('#freset').addEventListener('click', () => { S.hide = { types: [], statuses: [], api: [] }; saveHide(); });
+  const box = $('#mapbar'); if (!box) return;
+  box.innerHTML = `<button class="mchip" id="fall">${te('map.all')}</button>
+    ${STATUSES.map(k => `<button class="mchip s-${k}" data-st="${k}"><span class="mini"></span>${te('status.' + k)}<b></b></button>`).join('')}
+    <button class="mchip" data-pop="types" aria-haspopup="true" aria-expanded="false">${I.filter}${te('map.types')}</button>
+    <button class="mchip" data-pop="api" aria-haspopup="true" aria-expanded="false"><img src="img/api/TownBaseTier1.png" alt="">${te('map.apiShort')}</button>
+    <button class="mchip" data-pop="res" aria-haspopup="true" aria-expanded="false"><img src="img/msup.png" alt="">${te('res.list')}</button>`;
+  $('#fall').addEventListener('click', () => { S.hide = { types: [], statuses: [], api: [] }; saveHide(); });
   $$('[data-st]', box).forEach(b => b.addEventListener('click', () => toggleHide('statuses', b.dataset.st)));
-  $$('[data-ty]', box).forEach(b => b.addEventListener('click', () => toggleHide('types', b.dataset.ty)));
-  $$('[data-api]', box).forEach(b => b.addEventListener('click', () => toggleHide('api', b.dataset.api)));
-  if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
-  if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
+  $$('[data-pop]', box).forEach(b => b.addEventListener('click', () => openPop(b.dataset.pop, b)));
+  counts();
+}
+// menus des filtres : types, carte de guerre, emplacements MSUP
+function openPop(kind, btn) {
+  const pop = $('#pop'), view = $('#mapview'), bar = $('#mapbar'); if (!pop) return;
+  const again = !pop.hidden && pop.dataset.kind === kind;
+  closePop();
+  if (again) return;
+  pop.dataset.kind = kind;
+  pop.innerHTML = kind === 'types' ? `<h4>${te('map.types')}</h4>${TYPES.map(k => `<button class="chip" data-ty="${k}"><img src="img/types/${k}.png" alt=""><span>${te('type.' + k)}</span><b></b></button>`).join('')}`
+    : kind === 'api' ? `<h4>${te('map.api')}</h4>${W.CATS.map(k => `<button class="chip" data-api="${k}"><img src="img/api/${CAT_ICON[k]}.png" alt=""><span>${te('cat.' + k)}</span><b></b></button>`).join('')}<p class="apistate" id="apistate" role="status"></p>`
+    : `<h4>${te('res.list')}</h4><div class="rlist" id="rlist"></div>`;
+  $$('[data-ty]', pop).forEach(b => b.addEventListener('click', () => toggleHide('types', b.dataset.ty)));
+  $$('[data-api]', pop).forEach(b => b.addEventListener('click', () => toggleHide('api', b.dataset.api)));
+  pop.hidden = false;
+  const card = $('#card'), lim = (card && !card.hidden && !phone() ? card.offsetLeft : view.clientWidth) - 8;
+  pop.style.left = Math.max(8, Math.min(bar.offsetLeft + btn.offsetLeft, lim - pop.offsetWidth)) + 'px';
+  pop.style.top = (bar.offsetTop + btn.offsetTop + btn.offsetHeight + 8) + 'px';
+  btn.setAttribute('aria-expanded', 'true');
   counts(); apiState(); renderReserveList();
+}
+function closePop() {
+  const pop = $('#pop'); if (!pop || pop.hidden) return;
+  pop.hidden = true; pop.dataset.kind = '';
+  $$('[data-pop]').forEach(b => b.setAttribute('aria-expanded', 'false'));
 }
 function renderReserveList() {
   const box = $('#rlist'); if (!box) return;
@@ -568,7 +620,7 @@ function renderReserveList() {
   const ico = p => { if (p.kind !== 'api') return 'img/msup.png'; const it = apiByKey(p.apiKey); return it ? W.iconFile(it.t) : 'img/supplies.png'; };
   box.innerHTML = list.length ? list.map(p => `<button class="ritem" data-pid="${esc(p.id)}"><img src="${ico(p)}" alt=""><span><b>${esc(pointName(p))}</b><small>${esc(p.region)}</small></span></button>`).join('')
     : `<p class="empty">${te('res.none')}</p>`;
-  $$('[data-pid]', box).forEach(b => b.addEventListener('click', () => { const p = S.points.find(x => x.id === b.dataset.pid); if (p) focusPoint(p); }));
+  $$('[data-pid]', box).forEach(b => b.addEventListener('click', () => { const p = S.points.find(x => x.id === b.dataset.pid); closePop(); if (p) focusPoint(p); }));
 }
 function toggleHide(kind, k) { const a = S.hide[kind]; S.hide[kind] = a.includes(k) ? a.filter(x => x !== k) : [...a, k]; saveHide(); }
 function saveHide() { localStorage.setItem('krgg.hide', JSON.stringify(S.hide)); updateMarkers(); if (S.apiLayer) S.apiLayer.redraw(); counts(); }
@@ -578,6 +630,8 @@ function counts() {
   S.api.items.forEach(it => { const k = 'api_' + W.catOf(it.t); c[k] = (c[k] || 0) + 1; });
   const set = (sel, kind, pre) => $$(sel).forEach(b => { const k = b.dataset[kind], off = S.hide[pre].includes(k); b.classList.toggle('off', off); b.setAttribute('aria-pressed', !off); $('b', b).textContent = c[(pre === 'api' ? 'api_' : '') + k] || 0; });
   set('[data-st]', 'st', 'statuses'); set('[data-ty]', 'ty', 'types'); set('[data-api]', 'api', 'api');
+  const all = $('#fall'); if (all) all.classList.toggle('on', !S.hide.types.length && !S.hide.statuses.length && !S.hide.api.length);
+  $$('[data-pop]').forEach(b => b.classList.toggle('filtered', b.dataset.pop === 'types' ? S.hide.types.length > 0 : b.dataset.pop === 'api' ? S.hide.api.length > 0 : false));
 }
 function focus(id) {
   const s = byId(id); if (!s || !S.map) return;
@@ -590,6 +644,7 @@ function focusPoint(p) {
   if (p.kind === 'reserve') openReserveCard(p.id); else openApiCard(p.apiKey);
 }
 function onMapClick(e) {
+  closePop();
   if (S.mode === 'add' || S.mode === 'addReserve') {
     const p = xy(e.latlng), region = regionAt(p.x, p.y);
     if (!region) { toast(t('map.outside'), 'err'); return; }
@@ -629,8 +684,8 @@ function setCard(c) {
   clearRange();
   const card = $('#card');
   if (card) card.hidden = !c;
-  // téléphone : la fiche prend le bas de l'écran, on replie les filtres (sans mémoriser ce choix)
-  if (c && phone()) { const tl = $('#tools'); if (tl && !tl.classList.contains('min')) { tl.classList.add('min'); const f = $('#tfold'); if (f) f.setAttribute('aria-expanded', 'false'); } }
+  closePop();
+  const v = $('#mapview'); if (v) v.classList.toggle('carded', !!c);
   updateMarkers(); updateReserves();
 }
 // téléphone : garde le point choisi visible au-dessus de la fiche
@@ -656,7 +711,7 @@ function openCard(id) {
   if (S.mode === 'create' || S.mode === 'createReserve') cancelMode();
   setCard({ k: 'structure', id });
   showRange(s);
-  if (S.map && window.innerWidth >= 900) S.map.panInside(ll(s.x, s.y), { paddingTopLeft: [340, 60], paddingBottomRight: [490, 60] });
+  if (S.map && !phone()) S.map.panInside(ll(s.x, s.y), { paddingTopLeft: [S.rail ? 40 : 130, 110], paddingBottomRight: [440, 60] });
   $('#cardin').innerHTML = cardHTML(s);
   keepVisible(ll(s.x, s.y));
   $('#cclose').addEventListener('click', closeCard);
@@ -669,22 +724,20 @@ function openCard(id) {
 }
 function cardHTML(s) {
   const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null;
-  return `<div class="card-h">${closeBtn()}
-    <div class="ctype"><span class="tic big s-${st}" data-sc="${esc(s.id)}"><img src="img/types/${esc(s.type)}.png" alt=""></span><span>${te('type.' + s.type)}</span></div>
-    <h2 class="cname">${esc(s.name)}</h2><p class="creg">${esc(s.region)}</p>${it ? `<p class="cmeta">${esc((W.nameOf(it.t, lang()) === t('type.' + s.type) ? '' : W.nameOf(it.t, lang()) + t('sep')) + teamName(it.team))}</p>` : ''}
-    <p class="crange">${te('card.range', { m: rangeOf(s) })}</p>${s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''}</div>
+  const meta = it ? (W.nameOf(it.t, lang()) === t('type.' + s.type) ? '' : W.nameOf(it.t, lang()) + t('sep')) + teamName(it.team) : '';
+  return `${cardHead(te('type.' + s.type), esc(s.name), esc(s.region + t('sep') + t('card.rangeShort', { m: rangeOf(s) })),
+      `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`, (meta ? `<p class="cmeta">${esc(meta)}</p>` : '') + (s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''))}
     <div class="cblock s-${st}" data-sc="${esc(s.id)}"><p class="lbl">${te('card.left')}</p>
       <p class="cleft" data-left="${esc(s.id)}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
       <p class="cwhen" data-when="${esc(s.id)}">${esc(whenText(s))}</p></div>
+    ${s.updatedAt ? `<div class="cboxes"><div class="cbox"><span>${te('card.lastShort')}</span><b>${nf(s.msup)}</b><span>${esc(ago(s.updatedAt))}, ${esc(s.updatedBy || '?')}</span></div>
+      <div class="cbox est"><span>${te('card.estShort')}</span><b data-est="${esc(s.id)}">${nf(est(s))}</b><span>${te('card.consoShort', { v: s.conso ? nf1(s.conso) : '-' })}</span></div></div>`
+      : `<p class="cmeta">${te('card.never')}</p>`}
     <form class="cform" id="cform" novalidate autocomplete="off">
-      <div class="csec"><p class="lbl">${te('card.stock')}</p>
-        ${s.updatedAt ? `<p class="cval">${te('card.last', { v: nf(s.msup) })}</p><p class="cmeta">${te('card.lastBy', { t: ago(s.updatedAt), who: s.updatedBy || '?' })}</p>
-        <p class="cval est" data-est="${esc(s.id)}">${te('card.est', { v: nf(est(s)) })}</p>` : `<p class="cmeta">${te('card.never')}</p>`}
-        <label class="field"><span>${te('card.newStock')}</span><input name="msup" inputmode="numeric" placeholder="${s.updatedAt ? esc(nf(est(s))) : '0'}"></label></div>
-      <div class="csec"><p class="lbl">${te('card.conso')}</p><p class="cval">${te('card.current', { v: s.conso ? nf1(s.conso) : '-' })}</p>
+      <div class="csec"><label class="field"><span>${te('card.newStock')}</span><input name="msup" inputmode="numeric" placeholder="${s.updatedAt ? esc(nf(est(s))) : '0'}"></label>
         <label class="field"><span>${te('card.newConso')}</span><input name="conso" inputmode="decimal" placeholder="${s.conso ? esc(nf1(s.conso)) : '0'}"></label></div>
       <p class="ferr" id="ferr" role="alert"></p>
-      <button class="btn brass full" type="submit">${te('card.save')}</button>
+      ${okBtn(te('card.save'))}
     </form>
     ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" id="cmove">${te('card.move')}</button>`}<button class="btn danger" id="cdel">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}`;
 }
@@ -695,7 +748,7 @@ function refreshCard() {
   $$('#cardin [data-sc]').forEach(el => { STATUSES.forEach(k => el.classList.remove('s-' + k)); el.classList.add('s-' + st); });
   const l = $('#cardin [data-left]'); if (l) l.textContent = leftText(s);
   const w = $('#cardin [data-when]'); if (w) w.textContent = whenText(s);
-  const e = $('#cardin [data-est]'); if (e) e.textContent = t('card.est', { v: nf(est(s)) });
+  const e = $('#cardin [data-est]'); if (e) e.textContent = nf(est(s));
   const g = $('#cardin [data-g]'); if (g) g.outerHTML = gauge(s, 24, 3);
   if (S.circle) S.circle.setStyle({ color: SC[st], fillColor: SC[st] });
 }
@@ -729,14 +782,14 @@ function bindPicker(form, onRange) {
 }
 function editCard(id) {
   const s = byId(id); if (!s) return;
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(s.region)}</p></div>
+  $('#cardin').innerHTML = `${cardHead(te('card.edit'), esc(s.name), esc(s.region), `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`)}
     <form class="cform" id="eform" data-type="${esc(s.type)}" novalidate autocomplete="off">
       ${s.apiKey ? '' : `<div class="field"><span>${te('f.type')}</span>${typePicker(s.type)}</div>
       ${rangeField(rangeOf(s), s.type === 'tunnel')}`}
       <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(s.name)}" maxlength="60" required></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(s.note)}</textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
-      <button class="btn brass full" type="submit">${te('card.editSave')}</button>
+      ${okBtn(te('card.editSave'))}
     </form>`;
   const f = $('#eform');
   bindPicker(f, m => showRange(s, m));
@@ -773,14 +826,14 @@ async function removeStructure(id) {
 function openCreate(x, y, region) {
   setCard({ k: 'create' }); S.mode = 'create'; hint(); $('#map').classList.remove('adding'); ghost(x, y);
   const probe = { x, y, type: 'tunnel', updatedAt: 0, msup: 0, conso: 0 };
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('create.title')}</h2><p class="creg">${esc(region)}</p></div>
+  $('#cardin').innerHTML = `${cardHead(te('map.addShort'), te('create.title'), esc(region))}
     <form class="cform" id="nform" data-type="tunnel" novalidate autocomplete="off">
       <div class="field"><span>${te('f.type')}</span>${typePicker('tunnel')}</div>
       ${rangeField(100, true)}
       <label class="field"><span>${te('f.name')}</span><input name="name" maxlength="60" required placeholder="${te('f.namePh')}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500"></textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
-      <button class="btn brass full" type="submit">${te('create.save')}</button>
+      ${okBtn(te('create.save'))}
     </form>`;
   const f = $('#nform');
   showRange(probe, 100);
@@ -802,12 +855,10 @@ function openCreate(x, y, region) {
 function openReserveCard(id) {
   const p = S.points.find(x => x.id === id); if (!p) return;
   setCard({ k: 'reserve', id });
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}
-    <div class="ctype"><span class="tic big msup"><img src="img/msup.png" alt=""></span><span>${te('res.title')}</span></div>
-    <h2 class="cname">${esc(p.name)}</h2><p class="creg">${esc(p.region)}</p>${p.note ? `<p class="cnote">${esc(p.note)}</p>` : ''}
-    ${p.color ? `<p class="cmeta"><span class="swatch" style="background:${esc(p.color)}"></span>${te('res.ringOn')}</p>` : ''}
-    <p class="cmeta">${te('res.by', { who: p.createdBy || '?', d: p.createdAt ? fday(p.createdAt) : '?' })}</p></div>
-    ${isAdmin() ? `<div class="cadmin top"><button class="btn ghost" id="redit">${te('card.edit')}</button><button class="btn ghost" id="rmove">${te('card.move')}</button><button class="btn danger" id="rdel">${te('card.delete')}</button></div>` : ''}`;
+  $('#cardin').innerHTML = `${cardHead(te('res.title'), esc(p.name), esc(p.region), '<img class="cpic team team-NONE" src="img/msup.png" alt="">',
+    (p.note ? `<p class="cnote">${esc(p.note)}</p>` : '') + (p.color ? `<p class="cmeta"><span class="swatch" style="background:${esc(p.color)}"></span>${te('res.ringOn')}</p>` : '')
+    + `<p class="cmeta">${te('res.by', { who: p.createdBy || '?', d: p.createdAt ? fday(p.createdAt) : '?' })}</p>`)}
+    ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="redit">${te('card.edit')}</button><button class="btn ghost" id="rmove">${te('card.move')}</button><button class="btn danger" id="rdel">${te('card.delete')}</button></div>` : ''}`;
   keepVisible(ll(p.x, p.y));
   $('#cclose').addEventListener('click', closeCard);
   if (!isAdmin()) return;
@@ -821,12 +872,12 @@ function openReserveCard(id) {
 }
 function editReserve(id) {
   const p = S.points.find(x => x.id === id); if (!p) return;
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('card.edit')}</h2><p class="creg">${esc(p.region)}</p></div>
+  $('#cardin').innerHTML = `${cardHead(te('card.edit'), esc(p.name), esc(p.region), '<img class="cpic team team-NONE" src="img/msup.png" alt="">')}
     <form class="cform" id="rform" novalidate autocomplete="off">
       <label class="field"><span>${te('f.name')}</span><input name="name" value="${esc(p.name)}" maxlength="60" required></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(p.note)}</textarea></label>
       ${colorField(!!p.color, p.color || PRESETS[0], te('res.ring'))}
-      <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('card.editSave')}</button></form>`;
+      <p class="ferr" id="ferr" role="alert"></p>${okBtn(te('card.editSave'))}</form>`;
   const f = $('#rform');
   bindColor(f);
   $('#cclose').addEventListener('click', () => openReserveCard(id));
@@ -848,12 +899,12 @@ async function movedReserve(id) {
 }
 function openCreateReserve(x, y, region) {
   setCard({ k: 'create' }); S.mode = 'createReserve'; hint(); $('#map').classList.remove('adding'); ghost(x, y);
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}<h2 class="cname">${te('res.new')}</h2><p class="creg">${esc(region)}</p></div>
+  $('#cardin').innerHTML = `${cardHead(te('res.title'), te('res.new'), esc(region), '<img class="cpic team team-NONE" src="img/msup.png" alt="">')}
     <form class="cform" id="nrform" novalidate autocomplete="off">
       <label class="field"><span>${te('f.name')}</span><input name="name" maxlength="60" required placeholder="${te('res.namePh')}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500"></textarea></label>
       ${colorField(false, PRESETS[0], te('res.ring'))}
-      <p class="ferr" id="ferr" role="alert"></p><button class="btn brass full" type="submit">${te('res.add')}</button></form>`;
+      <p class="ferr" id="ferr" role="alert"></p>${okBtn(te('res.add'))}</form>`;
   const f = $('#nrform');
   bindColor(f);
   $('#cclose').addEventListener('click', cancelMode);
@@ -880,11 +931,9 @@ function openApiCard(key) {
   const name = it ? W.nameOf(it.t, lang()) : pointName(m), region = it ? it.region : m.region;
   const flags = it ? [it.f & 1 ? t('api.victory') : '', it.f & 0x10 ? t('api.scorched') : ''].filter(Boolean) : [];
   const col = m && m.color ? m.color : PRESETS[0];
-  $('#cardin').innerHTML = `<div class="card-h">${closeBtn()}
-    <div class="ctype">${it ? `<span class="tic big team-${esc(it.team)}"><img src="${W.iconFile(it.t)}" alt=""></span>` : ''}<span>${esc(it ? teamName(it.team) : t('api.mark'))}</span></div>
-    <h2 class="cname">${esc(name)}</h2><p class="creg">${esc(region)}</p>
-    ${flags.length ? `<div class="flags">${flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div>` : ''}</div>
-    ${m ? `<div class="cblock"><p class="lbl">${te('api.mark')}</p>
+  $('#cardin').innerHTML = `${cardHead(esc(it ? teamName(it.team) : t('api.mark')), esc(name), esc(region), it ? `<img class="cpic team team-${esc(it.team)}" src="${W.iconFile(it.t)}" alt="">` : '',
+    flags.length ? `<div class="flags">${flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div>` : '')}
+    ${m ? `<div class="cblock lite"><p class="lbl">${te('api.mark')}</p>
       ${m.color ? `<p class="cval"><span class="swatch" style="background:${esc(m.color)}"></span>${te('api.useLbl')}</p>` : ''}
       ${m.reserve ? `<p class="cval"><img class="inl" src="img/supplies.png" alt="">${te('res.title')}${m.name ? ' : ' + esc(m.name) : ''}</p>` : ''}
       ${m.note ? `<p class="cnote">${esc(m.note)}</p>` : ''}
@@ -895,7 +944,7 @@ function openApiCard(key) {
         <label class="field"><span>${te('card.newConso')}</span><input name="conso" inputmode="decimal" placeholder="0"></label>
         <p class="cmeta">${te('link.help')}</p></div>
       <p class="ferr" id="lerr" role="alert"></p>
-      <button class="btn brass full" type="submit">${te('link.save')}</button>
+      ${okBtn(te('link.save'))}
     </form>` : ''}
     ${isAdmin() ? `<form class="cform${lt ? ' sep' : ''}" id="aform" novalidate autocomplete="off">${lt ? `<p class="lbl">${te('api.mark')}</p>` : ''}
       ${colorField(!!(m && m.color), col, te('api.useLbl'))}
@@ -903,7 +952,7 @@ function openApiCard(key) {
       <label class="field resname"${m && m.reserve ? '' : ' hidden'}><span>${te('api.listName')}</span><input name="name" maxlength="60" value="${esc(m ? m.name : '')}" placeholder="${esc(name + ', ' + region)}"></label>
       <label class="field"><span>${te('f.note')}</span><textarea name="note" maxlength="500">${esc(m ? m.note : '')}</textarea></label>
       <p class="ferr" id="ferr" role="alert"></p>
-      <button class="btn brass full" type="submit">${te('card.save')}</button>
+      ${okBtn(te('card.save'))}
       ${m ? `<button class="btn danger full" type="button" id="aunmark">${te('api.remove')}</button>` : ''}
     </form>` : ''}`;
   if (it) keepVisible(ll(it.x, it.y));
@@ -950,49 +999,216 @@ function bindLink(it, type) {
   });
 }
 
+/* ---------- recherche : structures, réserves, régions et lieux du jeu ---------- */
+const fold = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+let PLACES = null, placesP = null;
+function loadPlaces() {
+  if (!placesP) placesP = W.loadPlaces(S.meta).then(l => (PLACES = l)).catch(() => { placesP = null; return []; });
+  return placesP;
+}
+const searchHTML = () => `<div class="search" id="search"><label>${I.search}<input id="q" type="search" role="combobox" aria-expanded="false" aria-controls="sres" aria-autocomplete="list" aria-label="${te('search.label')}" placeholder="${te('search.ph')}" autocomplete="off" spellcheck="false"></label><div class="sres" id="sres" role="listbox" aria-label="${te('search.label')}" hidden></div></div>`;
+function score(name, q) {
+  const n = fold(name);
+  if (n.startsWith(q)) return 0;
+  if ([' ', "'", '-', '’'].some(c => n.includes(c + q))) return 1;
+  return n.includes(q) ? 2 : -1;
+}
+function findAll(q) {
+  const pick = (arr, max) => arr.map(x => [score(x.n, q), x]).filter(([v]) => v >= 0).sort((a, b) => a[0] - b[0] || a[1].n.length - b[1].n.length).slice(0, max).map(([, x]) => x);
+  return [
+    ['search.s', pick(S.structures.map(s => ({ k: 's', id: s.id, n: s.name, sub: t('type.' + s.type) + t('sep') + s.region, img: `img/types/${s.type}.png` })), 6)],
+    ['search.p', pick(S.points.filter(p => p.reserve).map(p => ({ k: 'p', id: p.id, n: pointName(p), sub: p.region, img: 'img/msup.png' })), 3)],
+    ['search.r', pick(S.meta.regions.map(r => ({ k: 'r', n: r.name, x: r.cx, y: r.cy, sub: t('search.region') })), 4)],
+    ['search.l', pick((PLACES || []).map(p => ({ k: 'l', n: p.n, x: p.x, y: p.y, sub: t(p.M ? 'search.town' : 'search.spot') + t('sep') + p.r })), 8)]
+  ].filter(([, a]) => a.length);
+}
+let sOpts = [], sSel = -1;
+function closeSearch() {
+  const res = $('#sres'), inp = $('#q');
+  if (res) res.hidden = true;
+  if (inp) { inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); }
+  sSel = -1;
+}
+function bindSearch() {
+  const inp = $('#q'), res = $('#sres'); if (!inp) return;
+  let timer = 0;
+  const mark = () => $$('.sopt', res).forEach((b, i) => {
+    b.classList.toggle('on', i === sSel); b.setAttribute('aria-selected', i === sSel);
+    if (i === sSel) { b.scrollIntoView({ block: 'nearest' }); inp.setAttribute('aria-activedescendant', b.id); }
+  });
+  const choose = i => { const o = sOpts[i]; if (!o) return; closeSearch(); inp.value = ''; inp.blur(); goTo(o); };
+  const render = () => {
+    const q = fold(inp.value.trim());
+    if (q.length < 2) { closeSearch(); return; }
+    const groups = findAll(q);
+    sOpts = groups.flatMap(([, a]) => a); sSel = sOpts.length ? 0 : -1;
+    let i = 0;
+    res.innerHTML = (groups.length ? groups.map(([k, a]) => `<h4>${te(k)}</h4>${a.map(o => `<button type="button" class="sopt" role="option" id="so${i}" data-i="${i++}">${o.img ? `<img src="${esc(o.img)}" alt="">` : `<span class="si">${o.k === 'r' ? I.hexr : I.place}</span>`}<span><b>${esc(o.n)}</b><small>${esc(o.sub)}</small></span></button>`).join('')}`).join('')
+      : `<p class="snone">${te('search.none')}</p>`) + (PLACES ? '' : `<p class="snone">${te('search.loading')}</p>`);
+    $$('.sopt', res).forEach(b => b.addEventListener('click', () => choose(+b.dataset.i)));
+    res.hidden = false; inp.setAttribute('aria-expanded', 'true'); mark();
+  };
+  inp.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 110); });
+  inp.addEventListener('focus', () => {
+    if (!PLACES) loadPlaces().then(() => { if (document.activeElement === inp && inp.value.trim().length >= 2) render(); });
+    if (inp.value.trim().length >= 2) render();
+  });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (res.hidden || !sOpts.length) return;
+      e.preventDefault(); sSel = (sSel + (e.key === 'ArrowDown' ? 1 : -1) + sOpts.length) % sOpts.length; mark();
+    } else if (e.key === 'Enter') { e.preventDefault(); if (sSel >= 0) choose(sSel); }
+    else if (e.key === 'Escape') { closeSearch(); inp.blur(); }
+  });
+}
+function goTo(o) {
+  if (S.page !== 'map') { S.go = o; location.hash = '#/carte'; return; }
+  if (!S.map) return;
+  if (o.k === 's') focus(o.id);
+  else if (o.k === 'p') { const p = S.points.find(x => x.id === o.id); if (p) focusPoint(p); }
+  else { S.map.setView(ll(o.x, o.y), o.k === 'r' ? 4 : 6); if (o.k === 'l') pingAt(o); }
+}
+function pingAt(o) {
+  const m = L.marker(ll(o.x, o.y), { icon: L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: '<div class="ping"></div>' }), interactive: false, keyboard: false })
+    .bindTooltip(esc(o.n), { permanent: true, direction: 'top', offset: [0, -14], className: 'tip api' }).addTo(S.map);
+  setTimeout(() => m.remove(), 7000);
+}
+
 /* ---------- statistiques ---------- */
 async function pageStats() {
   $('#view').innerHTML = `<div class="wrap stats" id="stats">${S.hist ? '' : '<p class="loading">…</p>'}</div>`;
+  bindTips($('#stats'));
   if (S.hist) renderStats();
   try { S.hist = (await call('history')).rows; if (S.page === 'stats') renderStats(); }
   catch (x) { toast(errText(x), 'err'); }
 }
+// info-bulle des graphiques : la valeur d'abord, puis ce qu'elle désigne (souris et clavier)
+function bindTips(root) {
+  let tip = $('#vtip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'vtip'; tip.className = 'vtip'; tip.hidden = true; document.body.appendChild(tip); }
+  const place = (x, y) => { const r = tip.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(window.innerWidth - r.width - 8, x + 14)) + 'px'; tip.style.top = Math.max(8, y - r.height - 12) + 'px'; };
+  let by = '';
+  const show = (el, x, y, how) => {
+    const b = document.createElement('b'), sp = document.createElement('span');
+    b.textContent = el.dataset.tv || ''; sp.textContent = el.dataset.tip || '';
+    tip.replaceChildren(b, sp); tip.hidden = false; by = how; place(x, y);
+  };
+  root.addEventListener('pointerover', e => { const el = e.target.closest('[data-tip]'); if (el) show(el, e.clientX, e.clientY, 'p'); });
+  root.addEventListener('pointermove', e => { if (!tip.hidden && by === 'p' && e.target.closest('[data-tip]')) place(e.clientX, e.clientY); });
+  root.addEventListener('pointerout', e => { if (by === 'p' && e.target.closest('[data-tip]')) tip.hidden = true; });
+  root.addEventListener('focusin', e => { const el = e.target.closest('[data-tip]'); if (el) { const r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.top, 'f'); } });
+  root.addEventListener('focusout', () => { if (by === 'f') tip.hidden = true; });
+}
+// prix du jeu : 100 MSUP = 250 bmats à l'usine (Factory), 1 bmat = 2 salvage ; un camion porte 15 caisses de 100
+const SALV = 5, BMAT = 2.5, TRUCK = 1500;
 function renderStats() {
   const box = $('#stats'); if (!box) return;
-  const rows = S.hist || [];
-  const entries = rows.filter(r => r[4] === 'stock' || r[4] === 'conso');
-  const people = new Set(entries.map(r => r[1]));
-  const live = S.structures.filter(s => { const h = hoursLeft(s); return h > 0 && h !== Infinity; });
-  const stock = S.structures.reduce((a, s) => a + est(s), 0);
-  const burn = live.reduce((a, s) => a + s.conso, 0);
-  const top = supplied(rows).slice(0, 8);
-  const reg = Object.entries(live.reduce((a, s) => { a[s.region || '?'] = (a[s.region || '?'] || 0) + s.conso; return a; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  const day0 = new Date(now()); day0.setHours(0, 0, 0, 0);
-  const days = Array.from({ length: 14 }, (_, i) => { const a = day0.getTime() - (13 - i) * 864e5; return { a, n: entries.filter(r => r[0] >= a && r[0] < a + 864e5).length }; });
-  const dmax = Math.max(1, ...days.map(d => d.n));
-  const bars = (list, unit, sub) => { const mx = Math.max(1, ...list.map(x => x[1])); return `<div class="bars">${list.map(([k, v, n]) => `<div class="bar"><span class="bl" title="${esc(k)}">${esc(k)}${sub ? `<small>${esc(sub(n))}</small>` : ''}</span><span class="bt"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><b>${unit(v)}</b></div>`).join('')}</div>`; };
-  const dfmt = new Intl.DateTimeFormat(locale(), { day: 'numeric' });
-  box.innerHTML = `${demoBar()}<p class="scope">${te('stats.scope', { w: warLabel() })}</p>
-    <section class="plate kpi"><div class="in"><b>${nf(stock)}</b><span>${te('stats.stock')}</span></div></section>
-    <section class="plate kpi"><div class="in"><b>${nf1(burn)}</b><span>${te('stats.burn')} (MSUP/h)</span></div></section>
-    <section class="plate kpi"><div class="in"><b>${nf(entries.length)}</b><span>${te('stats.entries')}</span></div></section>
-    <section class="plate kpi"><div class="in"><b>${nf(people.size)}</b><span>${te('stats.people')}</span></div></section>
-    <section class="plate half"><div class="in"><h3>${te('stats.top')}</h3><p class="note">${te('stats.topNote')}</p>
-      ${top.length ? bars(top, v => nf(v), n => t(n > 1 ? 'stats.runN' : 'stats.run1', { n })) : `<p class="empty">${te('stats.empty')}</p>`}</div></section>
-    <section class="plate half"><div class="in"><h3>${te('stats.region')}</h3>
-      ${reg.length ? bars(reg, v => nf1(v) + '/h') : `<p class="empty">${te('stats.empty')}</p>`}</div></section>
-    <section class="plate half"><div class="in"><h3>${te('stats.activity')}</h3>
-      <div class="cols">${days.map(d => `<div><b>${d.n || ''}</b><i class="${d.n ? '' : 'zero'}" style="height:${Math.max(2, d.n / dmax * 120)}px"></i><small>${dfmt.format(d.a)}</small></div>`).join('')}</div></div></section>
-    <section class="plate half"><div class="in"><h3>${te('stats.types')}</h3>
-      <div class="typegrid">${TYPES.map(k => `<div><img src="img/types/${k}.png" alt=""><span><b>${S.structures.filter(s => s.type === k).length}</b><span>${te('type.' + k)}</span></span></div>`).join('')}</div></div></section>`;
-}
+  const rows = S.hist || [], T = now();
+  const L = S.structures.map(s => { const h = hoursLeft(s); return { s, h, st: statusOf(s), e: est(s), c: h > 0 && s.conso ? s.conso : 0 }; });
+  const n = L.length, stock = L.reduce((a, x) => a + x.e, 0), burn = L.reduce((a, x) => a + x.c, 0), day = burn * 24;
+  const evs = supplyEvents(rows), sup = supplied(rows), added = evs.reduce((a, e) => a + e.d, 0);
+  const entries = rows.filter(r => r[4] === 'stock' || r[4] === 'conso'), people = new Set(entries.map(r => r[1])).size;
+  const cnt = Object.fromEntries(STATUSES.map(k => [k, L.filter(x => x.st === k).length]));
+  const autoH = burn ? stock / burn : Infinity, durI = h => h === Infinity ? '∞' : dur(h);
+  const share = v => burn ? Math.round(v / burn * 100) : 0;
+  const empty = `<p class="empty">${te('stats.empty')}</p>`;
+  const kp = (label, val, unit, sub) => `<div class="kp"><span>${label}</span><b>${val}${unit ? `<small>${unit}</small>` : ''}</b><em>${sub}</em></div>`;
 
-/* MSUP ajoutés par personne = stock indiqué − stock estimé juste avant la saisie.
-   Le premier relevé d'une structure ne compte pas (on ne sait pas ce qu'il y avait avant).
-   Plusieurs relevés de suite d'une même personne sur une même structure, à moins de 30 min d'écart,
-   forment un seul ravitaillement : une faute de frappe corrigée ne gonfle pas le total. */
-function supplied(rows) {
-  const by = {}, out = {};
+  const hero = `<section class="sthero"><div><p>${te('stats.heroKicker', { w: warLabel(), d: warDay() })}</p>
+      <h2>${burn ? te('stats.heroLine', { m: nf(day), s: nf(day * SALV) }) : te('stats.heroIdle')}</h2></div>
+    <div class="side"><div><b>${esc(durI(autoH))}</b><span>${te('stats.autonomy')}</span></div><div><b>${nf(added)}</b><span>${te('stats.supplied')}</span></div></div></section>`;
+  const kpis = `<div class="kpis">
+    ${kp(te('stats.kStock'), nf(stock), 'MSUP', te('stats.kStockSub', { n }))}
+    ${kp(te('stats.kBurn'), nf1(burn), te('u.perH'), te('stats.kBurnSub', { d: nf(day) }))}
+    ${kp(te('stats.kCost'), nf(day * SALV), te('u.salv'), te('stats.kCostSub', { b: nf(day * BMAT), t: nf1(day / TRUCK) }))}
+    ${kp(te('stats.kSupplied'), nf(added), 'MSUP', te('stats.kSuppliedSub', { s: nf(added * SALV) }))}
+    ${kp(te('stats.kUrgent'), nf(cnt.red + cnt.empty), '', te('stats.kUrgentSub', { n }))}
+    ${kp(te('stats.kPeople'), nf(people), '', te('stats.kPeopleSub', { n: nf(entries.length) }))}</div>`;
+
+  // état : une barre découpée par temps restant
+  const seg = n ? `<div class="seg" role="img" aria-label="${esc(STATUSES.map(k => t('status.' + k) + ' ' + cnt[k]).join(', '))}">${STATUSES.filter(k => cnt[k]).map(k => {
+      const p = cnt[k] / n * 100;
+      return `<i class="s-${k}" style="flex:${cnt[k]} 1 0" tabindex="0" data-tip="${te('status.' + k)}" data-tv="${esc(cnt[k] + ' (' + Math.round(p) + ' %)')}">${p >= 12 ? Math.round(p) + ' %' : ''}</i>`;
+    }).join('')}</div>
+    <table class="stbl"><thead><tr><th>${te('col.state')}</th><th>${te('col.count')}</th><th>${te('col.burn')}</th><th>${te('col.share')}</th></tr></thead><tbody>
+    ${STATUSES.map(k => { const v = L.filter(x => x.st === k).reduce((a, x) => a + x.c, 0); return `<tr><td><span class="lg s-${k}"><i></i>${te('status.' + k)}</span></td><td>${cnt[k]}</td><td>${nf1(v)}</td><td>${share(v)} %</td></tr>`; }).join('')}</tbody></table>` : empty;
+
+  const cost = (label, m) => `<div class="cost"><span>${label}</span><b>${nf(m * SALV)}</b><em>${te('stats.costM', { m: nf(m), b: nf(m * BMAT) })}</em></div>`;
+  const costs = `<div class="costs">${cost(te('stats.cHour'), burn)}${cost(te('stats.cDay'), day)}${cost(te('stats.cWeek'), day * 7)}${cost(te('stats.cWar'), added)}</div>`;
+
+  // par région
+  const reg = {};
+  L.forEach(x => {
+    const r = reg[x.s.region || '?'] = reg[x.s.region || '?'] || { n: 0, stock: 0, burn: 0, st: Object.fromEntries(STATUSES.map(k => [k, 0])) };
+    r.n++; r.stock += x.e; r.burn += x.c; r.st[x.st]++;
+  });
+  const regs = Object.entries(reg).sort((a, b) => b[1].burn - a[1].burn || b[1].n - a[1].n);
+  const regTable = regs.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>${te('col.region')}</th><th>${te('col.count')}</th><th>${te('col.state')}</th><th>${te('col.stock')}</th><th>${te('col.burn')}</th><th>${te('col.day')}</th><th>${te('col.salv')}</th><th>${te('col.auto')}</th><th>${te('col.share')}</th></tr></thead><tbody>
+    ${regs.map(([name, r]) => `<tr><td>${esc(name)}</td><td>${r.n}</td>
+      <td><span class="minis" role="img" aria-label="${esc(STATUSES.filter(k => r.st[k]).map(k => t('status.' + k) + ' ' + r.st[k]).join(', '))}">${STATUSES.filter(k => r.st[k]).map(k => `<i class="s-${k}" style="flex:${r.st[k]} 1 0"></i>`).join('')}</span></td>
+      <td>${nf(r.stock)}</td><td>${nf1(r.burn)}</td><td>${nf(r.burn * 24)}</td><td>${nf(r.burn * 24 * SALV)}</td><td>${esc(durI(r.burn ? r.stock / r.burn : Infinity))}</td>
+      <td><span class="ibar"><i><b style="width:${share(r.burn)}%"></b></i>${share(r.burn)} %</span></td></tr>`).join('')}</tbody></table></div>` : empty;
+
+  // par type de structure
+  const tiles = TYPES.map(k => {
+    const xs = L.filter(x => x.s.type === k), b = xs.reduce((a, x) => a + x.c, 0), st = xs.reduce((a, x) => a + x.e, 0);
+    return `<div class="tt${xs.length ? '' : ' zero'}"><header><img src="img/types/${k}.png" alt=""><div><b>${xs.length}</b><span>${te('type.' + k)}</span></div></header>
+      <dl><dt>${te('stats.tBurn')}</dt><dd>${nf1(b)} MSUP/h</dd><dt>${te('stats.tDay')}</dt><dd>${nf(b * 24)} MSUP</dd><dt>${te('stats.tSalv')}</dt><dd>${nf(b * 24 * SALV)}</dd><dt>${te('stats.tStock')}</dt><dd>${nf(st)}</dd></dl>
+      <div class="meter" role="img" aria-label="${te('stats.tShare', { p: share(b) })}"><b style="width:${share(b)}%"></b></div><span class="note">${te('stats.tShare', { p: share(b) })}</span></div>`;
+  }).join('');
+
+  // autonomie : barres horizontales, repères à 15, 24, 48 et 72 h
+  const MAX = 96, G = [...L].sort((a, b) => a.h - b.h).slice(0, 14);
+  const tk = [15, 24, 48, 72].map(v => { const p = (v / MAX * 100).toFixed(2); return `linear-gradient(90deg,transparent ${p}%,var(--line) ${p}%,var(--line) calc(${p}% + 1px),transparent calc(${p}% + 1px))`; }).join(',');
+  const gantt = G.length ? `<div class="gantt" style="--tk:${tk}">${G.map(x => {
+      const w = x.h === Infinity ? 100 : Math.max(0, Math.min(100, x.h / MAX * 100));
+      return `<div class="grow2 s-${x.st}"><span class="gl" title="${esc(x.s.name)}">${esc(x.s.name)}</span><span class="gt"><i style="width:${w.toFixed(1)}%" tabindex="0" data-tip="${esc(x.s.name + t('sep') + x.s.region)}" data-tv="${esc(x.h === Infinity ? t('stats.inf') : leftText(x.s))}"></i></span><span class="gv">${esc(x.h === Infinity ? '∞' : leftText(x.s))}</span></div>`;
+    }).join('')}
+    <div class="gaxis"><span></span><div>${[0, 24, 48, 72, 96].map(v => `<span style="left:${v / MAX * 100}%;${v === 0 ? 'transform:none' : v === 96 ? 'transform:translateX(-100%)' : ''}">${v ? v + ' h' : '0'}</span>`).join('')}</div><span></span></div></div>` : empty;
+
+  // les plus gourmandes
+  const H = L.filter(x => x.c > 0).sort((a, b) => b.c - a.c).slice(0, 8);
+  const hungry = H.length ? `<div class="bars">${H.map(x => `<div class="bar"><span class="bl">${esc(x.s.name)}<small>${esc(x.s.region)}</small></span><span class="bt"><i style="width:${(x.c / H[0].c * 100).toFixed(1)}%"></i></span><b>${nf1(x.c)}/h</b></div>`).join('')}</div>` : empty;
+
+  // MSUP apportés par jour
+  const d0 = new Date(T); d0.setHours(0, 0, 0, 0);
+  const ws = S.war.start ? new Date(S.war.start) : null; if (ws) ws.setHours(0, 0, 0, 0);
+  const nd = Math.max(1, Math.min(21, ws ? Math.round((d0 - ws) / 864e5) + 1 : 14));
+  const dayStart = i => { const d = new Date(d0); d.setDate(d.getDate() - (nd - 1 - i)); return d.getTime(); };
+  const days = Array.from({ length: nd }, (_, i) => { const a = dayStart(i), b = a + 864e5; return { a, m: Math.round(evs.filter(e => e.t >= a && e.t < b).reduce((v, e) => v + e.d, 0)), n: entries.filter(r => r[0] >= a && r[0] < b).length }; });
+  const dm = Math.max(1, ...days.map(d => d.m)), imax = days.findIndex(d => d.m === dm);
+  const dLong = new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short' }), dNum = new Intl.DateTimeFormat(locale(), { day: 'numeric' });
+  const daily = evs.length || entries.length ? `<div class="colchart">${days.map((d, i) => `<div tabindex="0" data-tip="${esc(dLong.format(d.a))}" data-tv="${esc(t('stats.tipDay', { m: nf(d.m), n: d.n }))}">${(i === imax && d.m) || (i === nd - 1 && d.m) ? `<b>${nf(d.m)}</b>` : ''}<i class="${d.m ? '' : 'zero'}" style="height:${d.m ? Math.max(3, d.m / dm * 100).toFixed(1) : 1}%"></i></div>`).join('')}</div>
+    <div class="colx">${days.map((d, i) => `<span>${nd > 14 && i % 2 && i !== nd - 1 ? '' : dNum.format(d.a)}</span>`).join('')}</div>` : empty;
+
+  // quand ravitaille-t-on : jour de la semaine x heure
+  const HM = Array.from({ length: 7 }, () => Array(24).fill(0));
+  entries.forEach(r => { const d = new Date(r[0]); HM[(d.getDay() + 6) % 7][d.getHours()]++; });
+  const hm = Math.max(1, ...HM.flat()), wdf = new Intl.DateTimeFormat(locale(), { weekday: 'short' });
+  const wd = Array.from({ length: 7 }, (_, i) => wdf.format(new Date(2024, 0, 1 + i)));
+  const heat = entries.length ? `<div class="heat" role="img" aria-label="${te('stats.heat')}"><span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hx">${h % 6 ? '' : h}</span>`).join('')}
+    ${HM.map((row, d) => `<span>${esc(wd[d])}</span>${row.map((v, h) => `<i style="--a:${v ? (0.22 + 0.78 * v / hm).toFixed(2) : 0.06}"${v ? ` tabindex="0" data-tip="${esc(wd[d] + ' ' + h + ' h')}" data-tv="${esc(t('stats.tipHeat', { n: v }))}"` : ''}></i>`).join('')}`).join('')}</div>
+    <div class="hscale"><span>${te('stats.less')}</span>${[0.06, 0.35, 0.6, 0.8, 1].map(a => `<i style="--a:${a}"></i>`).join('')}<span>${te('stats.more')}</span></div>` : empty;
+
+  // qui ravitaille le plus
+  const tot = Math.max(1, sup.reduce((a, x) => a + x[1], 0));
+  const board = sup.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>${te('col.member')}</th><th>${te('col.added')}</th><th>${te('col.salvEq')}</th><th>${te('col.runs')}</th><th>${te('col.last')}</th><th>${te('col.part')}</th></tr></thead><tbody>
+    ${sup.slice(0, 10).map(([who, m, k, last], i) => `<tr><td><span class="who2"><span class="rk2${i < 3 ? ' top' : ''}">${i + 1}</span>${esc(who)}</span></td><td>${nf(m)}</td><td>${nf(m * SALV)}</td><td>${k}</td><td>${esc(ago(last))}</td>
+      <td><span class="ibar"><i><b style="width:${(m / tot * 100).toFixed(1)}%"></b></i>${Math.round(m / tot * 100)} %</span></td></tr>`).join('')}</tbody></table></div>` : empty;
+
+  box.innerHTML = `${demoBar()}${hero}${kpis}
+    <section class="box span5"><h3>${te('stats.state')}</h3><p class="note">${te('stats.stateNote', { n })}</p>${seg}</section>
+    <section class="box span7"><h3>${te('stats.cost')}</h3><p class="note">${te('stats.costNote')}</p>${costs}</section>
+    <section class="box"><h3>${te('stats.byRegion')}</h3><p class="note">${te('stats.byRegionNote')}</p>${regTable}</section>
+    <section class="box"><h3>${te('stats.byType')}</h3><p class="note">${te('stats.byTypeNote')}</p><div class="ttiles">${tiles}</div></section>
+    <section class="box span7"><h3>${te('stats.gantt')}</h3><p class="note">${te('stats.ganttNote')}</p>${gantt}</section>
+    <section class="box span5"><h3>${te('stats.hungry')}</h3><p class="note">${te('stats.hungryNote')}</p>${hungry}</section>
+    <section class="box span7"><h3>${te('stats.daily')}</h3><p class="note">${te('stats.dailyNote')}</p>${daily}</section>
+    <section class="box span5"><h3>${te('stats.heat')}</h3><p class="note">${te('stats.heatNote')}</p>${heat}</section>
+    <section class="box"><h3>${te('stats.top')}</h3><p class="note">${te('stats.topNote')}</p>${board}</section>`;
+}
+function supplyEvents(rows) {
+  const by = {}, out = [];
   rows.filter(r => r[4] === 'stock').sort((a, b) => a[0] - b[0]).forEach(r => (by[r[2]] = by[r[2]] || []).push(r));
   Object.values(by).forEach(list => {
     for (let i = 0; i < list.length; i++) {
@@ -1001,12 +1217,16 @@ function supplied(rows) {
       while (i + 1 < list.length && list[i + 1][1] === first[1] && list[i + 1][0] - last[0] < 30 * 6e4) last = list[++i];
       if (first[5] === null || first[5] === undefined) continue;
       const d = last[6] - first[5];
-      if (d > Math.max(5, first[5] * 0.02)) { const o = out[first[1]] = out[first[1]] || [first[1], 0, 0]; o[1] += d; o[2]++; }
+      if (d > Math.max(5, first[5] * 0.02)) out.push({ who: first[1], t: last[0], d });
     }
   });
-  return Object.values(out).map(o => [o[0], Math.round(o[1]), o[2]]).sort((a, b) => b[1] - a[1]);
+  return out;
 }
-
+function supplied(rows) {
+  const out = {};
+  supplyEvents(rows).forEach(e => { const o = out[e.who] = out[e.who] || [e.who, 0, 0, 0]; o[1] += e.d; o[2]++; o[3] = Math.max(o[3], e.t); });
+  return Object.values(out).map(o => [o[0], Math.round(o[1]), o[2], o[3]]).sort((a, b) => b[1] - a[1]);
+}
 /* ---------- admin ---------- */
 async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';

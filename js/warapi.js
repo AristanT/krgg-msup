@@ -118,6 +118,37 @@ export async function placeName(it) {
   return pick && pick.text ? String(pick.text).trim().slice(0, 60) : null;
 }
 
+// noms de lieux de toute la carte (villes, lieux-dits) pour la recherche ; gardés une semaine pour une même guerre
+const PLACES = 'krgg.places.v1';
+export async function loadPlaces(meta) {
+  let war = 0;
+  try { war = await warNumber(); } catch (e) { /* hors ligne : le cache suffit */ }
+  try {
+    const c = JSON.parse(localStorage.getItem(PLACES));
+    if (c && Array.isArray(c.list) && c.list.length && (!war || c.war === war) && Date.now() - c.at < 7 * 864e5) return c.list;
+  } catch (e) { /* cache illisible */ }
+  const regions = {};
+  meta.regions.forEach(r => { regions[norm(r.id)] = r; });
+  const maps = await getJSON(WAR_API + '/worldconquest/maps');
+  const res = await Promise.allSettled(maps.map(m => {
+    if (!statics[m]) statics[m] = getJSON(`${WAR_API}/worldconquest/maps/${m}/static`).then(d => (d && d.mapTextItems) || []).catch(e => { delete statics[m]; throw e; });
+    return statics[m].then(list => [m, list]);
+  }));
+  const out = [];
+  for (const r of res) {
+    if (r.status !== 'fulfilled') continue;
+    const [m, list] = r.value, reg = regions[norm(m)];
+    if (!reg) continue;
+    for (const x of list) {
+      if (!x.text) continue;
+      out.push({ n: String(x.text).trim(), r: reg.name, M: x.mapMarkerType === 'Major' ? 1 : 0,
+        x: Math.round(reg.cx - meta.hexW / 2 + x.x * meta.hexW), y: Math.round(reg.cy - meta.hexH / 2 + x.y * meta.hexH) });
+    }
+  }
+  if (out.length) try { localStorage.setItem(PLACES, JSON.stringify({ war, at: Date.now(), list: out })); } catch (e) { /* stockage plein */ }
+  return out;
+}
+
 /* ---------- images ---------- */
 const imgs = {};
 const tinted = new Map();
