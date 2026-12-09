@@ -15,6 +15,7 @@ const PROFILES = [
   ['research', '#959595', '#707070']
 ].map(([kind, d, b]) => ({ kind, d: hex(d), b: hex(b) }));
 const NEAR = 28 * 28;  // écart de couleur au carré accepté (seuil de l'ancien outil)
+const TIGHT = 16 * 16; // écart accepté une fois les vraies couleurs du carré connues
 const GAP = 0.25;      // coût d'un pixel ignoré dans le carré (icône qui croise la ligne)
 const BONUS = 2;       // un carré entamé (sombre puis clair) passe devant un carré uni de même taille
 const d2 = (r, g, b, p) => (r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2;
@@ -62,53 +63,75 @@ export function analyse({ w, h, data }, x) {
     if (n && fit < best) { best = fit; p = k; }
   });
   if (p < 0) return none;
-  const { d, b, kind } = PROFILES[p], cls = new Int8Array(h).fill(-1);  // 1 avancé, 0 restant, -1 ignoré
-  for (let y = 0; y < h; y++) if (seen[y]) { const ed = e2(y, d), eb = e2(y, b); if (Math.min(ed, eb) < NEAR) cls[y] = ed <= eb ? 1 : 0; }
+  const { kind } = PROFILES[p];
+  // classe chaque pixel : 1 avancé, 0 restant, -1 ignoré.
+  // near : au plus près de l'une des deux couleurs ; sinon (2e passage) tout pixel proche du dégradé restant → avancé va à la plus proche
+  const classify = (B, D, tol, near) => {
+    const cls = new Int8Array(h).fill(-1), v = [0, 1, 2].map(k => D[k] - B[k]), vv = v[0] ** 2 + v[1] ** 2 + v[2] ** 2;
+    for (let y = 0; y < h; y++) {
+      if (!seen[y]) continue;
+      const o = y * 3;
+      if (near) { const ed = e2(y, D), eb = e2(y, B); if (Math.min(ed, eb) < tol) cls[y] = ed <= eb ? 1 : 0; continue; }
+      const f = Math.min(1, Math.max(0, ((col[o] - B[0]) * v[0] + (col[o + 1] - B[1]) * v[1] + (col[o + 2] - B[2]) * v[2]) / vv));
+      if (d2(col[o], col[o + 1], col[o + 2], [B[0] + v[0] * f, B[1] + v[1] * f, B[2] + v[2] * f]) < tol) cls[y] = f < 0.5 ? 0 : 1;
+    }
+    return cls;
+  };
   // le carré : la plage [a, z] qui colle le mieux à « restant en haut, avancé en bas », coupée en s (1re ligne avancée).
   // Un pixel ignoré au milieu (icône) coûte peu : il compte avec la partie où il se trouve. Le cadre et le fond restent dehors.
-  const pt = (y, ph) => cls[y] < 0 ? -GAP : cls[y] === ph ? 1 : -1;
-  let r = -Infinity, rA = 0, dn = -Infinity, dA = 0, dS = 0, top = 0, a = -1, z = -1, s = -1;
-  for (let y = 0; y < h; y++) {
-    let nd = dn, ndA = dA, ndS = dS;
-    // passe de restant à avancé ici (bonus pour une vraie limite : pixel sombre au-dessus, clair ici)
-    const sw = r + (y && cls[y - 1] === 0 && cls[y] === 1 ? BONUS : 0);
-    if (sw > nd) { nd = sw; ndA = rA; ndS = y; }
-    if (0 > nd) { nd = 0; ndA = y; ndS = y; }    // ou le carré commence ici, déjà avancé
-    if (0 > r) { r = 0; rA = y; }
-    r += pt(y, 0); dn = nd + pt(y, 1); dA = ndA; dS = ndS;
-    if (r > top) { top = r; a = rA; z = y; s = y + 1; }
-    if (dn > top) { top = dn; a = dA; z = y; s = dS; }
-  }
-  if (a < 0) return none;
-  // part avancée d'un pixel : sa couleur ramenée entre restant (0) et avancé (1), avec son écart à ce segment
-  const v = [0, 1, 2].map(k => d[k] - b[k]), vv = v[0] ** 2 + v[1] ** 2 + v[2] ** 2;
-  const mix = y => {
-    const o = y * 3, f = Math.min(1, Math.max(0, ((col[o] - b[0]) * v[0] + (col[o + 1] - b[1]) * v[1] + (col[o + 2] - b[2]) * v[2]) / vv));
-    return [f, d2(col[o], col[o + 1], col[o + 2], [b[0] + v[0] * f, b[1] + v[1] * f, b[2] + v[2] * f])];
+  const square = cls => {
+    const pt = (y, ph) => cls[y] < 0 ? -GAP : cls[y] === ph ? 1 : -1;
+    let r = -Infinity, rA = 0, dn = -Infinity, dA = 0, dS = 0, top = 0, a = -1, z = -1, s = -1;
+    for (let y = 0; y < h; y++) {
+      let nd = dn, ndA = dA, ndS = dS;
+      // passe de restant à avancé ici (bonus pour une vraie limite : pixel sombre au-dessus, clair ici)
+      const sw = r + (y && cls[y - 1] === 0 && cls[y] === 1 ? BONUS : 0);
+      if (sw > nd) { nd = sw; ndA = rA; ndS = y; }
+      if (0 > nd) { nd = 0; ndA = y; ndS = y; }    // ou le carré commence ici, déjà avancé
+      if (0 > r) { r = 0; rA = y; }
+      r += pt(y, 0); dn = nd + pt(y, 1); dA = ndA; dS = ndS;
+      if (r > top) { top = r; a = rA; z = y; s = y + 1; }
+      if (dn > top) { top = dn; a = dA; z = y; s = dS; }
+    }
+    return a < 0 ? null : { a, z, s, cls };
   };
-  let done = 0;
-  for (let y = a; y <= z; y++) {
-    let f = y >= s ? 1 : 0;
-    // de part et d'autre de la limite, le pixel compte au prorata de sa couleur (bord adouci)
-    if (s > a && s <= z && (y === s - 1 || y === s)) { const [m, e] = mix(y); if (e < NEAR) f = m; }
-    map[y] = f; done += f;
-  }
-  const total = z - a + 1;
+  // 1er passage : couleurs de référence du profil, tolérance large
+  const P = PROFILES[p];
+  let q = square(classify(P.b, P.d, NEAR, true));
+  if (!q) return none;
+  // 2e passage : les vraies couleurs de ce carré (médiane de chaque partie), tolérance serrée.
+  // Le cadre, un peu plus sombre que la partie restante, sort alors du carré ; le résultat ne dépend plus de la colonne.
+  const med = (from, to, k) => {
+    const ys = []; for (let y = from; y < to; y++) if (q.cls[y] === k) ys.push(y);
+    return ys.length ? [0, 1, 2].map(c => ys.map(y => col[y * 3 + c]).sort((m, n) => m - n)[ys.length >> 1]) : null;
+  };
+  let B = med(q.a, q.s, 0), D = med(q.s, q.z + 1, 1);
+  if (!B) B = [0, 1, 2].map(k => P.b[k] + D[k] - P.d[k]);  // carré à 0 % ou plein : l'autre couleur suit le même décalage
+  if (!D) D = [0, 1, 2].map(k => P.d[k] + B[k] - P.b[k]);
+  q = square(classify(B, D, TIGHT, false)) || q;
+  // pixels entiers : le jeu dessine la limite au pixel près
+  const { a, z, s } = q;
+  for (let y = a; y <= z; y++) map[y] = y >= s ? 1 : 0;
+  const total = z - a + 1, done = z + 1 - Math.max(s, a);
   return { x, p, kind, done, total, pct: done / total * FULL, map, both: s > a && s <= z };
 }
 
-// repli : la colonne qui traverse le plus long carré entamé (sinon le plus long carré), 5 px avant son bord droit
-export function findColumn(img) {
-  const cols = [];
-  for (let x = 0; x < img.w; x++) { const r = analyse(img, x + 0.5); cols.push(r.total * (r.both ? 1 : 0.5)); }
-  const top = Math.max(...cols);
-  if (!top) return null;
-  let end = cols.length - 1;
-  while (cols[end] < top * 0.9) end--;
-  let start = end;
-  while (start > 0 && cols[start - 1] >= top * 0.9) start--;
-  return Math.max(start, end - 5) + 0.5;
+// avis de toutes les colonnes : colonnes regroupées par résultat, du groupe le plus nombreux au moins nombreux
+// (seules comptent les colonnes qui traversent un carré). Gardé en cache sur l'image.
+export function consensus(img) {
+  if (img.cons) return img.cons;
+  const groups = new Map();
+  for (let x = 0; x < img.w; x++) {
+    const r = analyse(img, x + 0.5);
+    if (r.total < img.h * 0.5) continue;
+    const k = r.done + '/' + r.total;
+    if (!groups.has(k)) groups.set(k, { done: r.done, total: r.total, pct: r.pct, both: r.both, cols: [] });
+    groups.get(k).cols.push(x);
+  }
+  return (img.cons = [...groups.values()].filter(g => g.cols.length >= 3).sort((a, b) => b.cols.length - a.cols.length || b.both - a.both));
 }
+// colonne d'un groupe la plus proche de x
+export const nearest = (g, x) => g.cols.reduce((m, v) => Math.abs(v + 0.5 - x) < Math.abs(m + 0.5 - x) ? v : m) + 0.5;
 
 // capture de tout un écran (plusieurs carrés) : on attend que le carré à mesurer soit encadré
 export const isBig = img => Math.min(img.w, img.h) > 240;
@@ -122,12 +145,14 @@ export function crop(img, x0, y0, x1, y1) {
   return { w, h, data: ctx.getImageData(0, 0, w, h).data, canvas };
 }
 
-// lecture d'une nouvelle image : ligne à 7 px du bord si elle traverse un carré, sinon placée d'office dessus
+// lecture d'une nouvelle image : ligne à 7 px du bord si elle traverse un carré entamé et que d'autres colonnes donnent
+// le même résultat ; sinon (marge trop large, icône sur la ligne) placée d'office sur le résultat du plus de colonnes.
+// ref : le groupe de colonnes retenu, pour signaler une ligne posée à la main qui donne autre chose
 export function measure(img) {
-  if (isBig(img)) return { x: img.w - EDGE, p: -1, kind: null, done: 0, total: 0, pct: 0, map: new Float32Array(img.h).fill(-1), auto: false, big: true };
-  const r = analyse(img, img.w - EDGE);
-  if (r.total >= img.h * 0.5 && r.both) return { ...r, auto: false };
-  const x = findColumn(img), a = x === null ? null : analyse(img, x);
-  const ok = a && (a.both ? !r.both || a.total > r.total : a.total > r.total && r.total < img.h * 0.5);
-  return ok ? { ...a, auto: true } : { ...r, auto: false };
+  if (isBig(img)) return { x: img.w - EDGE, p: -1, kind: null, done: 0, total: 0, pct: 0, map: new Float32Array(img.h).fill(-1), auto: false, big: true, ref: null };
+  const x0 = img.w - EDGE, r = analyse(img, x0), gs = consensus(img);
+  const own = gs.find(g => g.done === r.done && g.total === r.total);
+  if (own && (r.both && r.total >= img.h * 0.5 || own === gs[0])) return { ...r, auto: false, ref: own };
+  if (!gs.length) return { ...r, auto: false, ref: null };
+  return { ...analyse(img, nearest(gs[0], x0)), auto: true, ref: gs[0] };
 }

@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
-import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop } from './tech.js';
+import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
 import * as BK from './bunker.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
@@ -1324,7 +1324,7 @@ function techSet(img, parent = null) {
   // petites captures : agrandies d'un facteur entier, pixels nets
   const k = Math.max(1, Math.min(12, Math.floor(Math.min(640 / img.w, 420 / img.h))));
   img.canvas.className = 'tcan' + (k > 1 ? ' px' : '');
-  S.tech = { img, strip, k, x: res.x, big: isBig(img), mode: res.auto ? 'auto' : 'default', res, parent };
+  S.tech = { img, strip, k, x: res.x, big: isBig(img), mode: res.auto ? 'auto' : 'default', res, ref: res.ref, parent };
   if (S.page === 'tech') pageTech();
 }
 function pageTech() {
@@ -1432,11 +1432,15 @@ function drawTech() {
   st.setAttribute('aria-valuenow', Math.floor(T.x) + 1); st.setAttribute('aria-valuetext', t('tech.line', { n }));
   paintStrip(T);
   const back = T.parent ? `<button class="link" id="tback" type="button">${te('tech.back')}</button>` : '';
+  // ligne qui traverse le carré sans donner le résultat de ses autres colonnes (elle passe sur l'icône ou le bord)
+  const c = T.ref, off = !!(c && r.total && (r.done !== c.done || r.total !== c.total));
   $('#ttool').innerHTML = T.big ? back : `<span class="tchip">${I.tech}${te('tech.line', { n })}${T.mode === 'auto' ? `<em>${te('tech.auto')}</em>` : ''}</span>
     ${T.mode === 'default' ? '' : `<button class="link" id="treset" type="button">${te('tech.reset')}</button>`}${back}
     <span class="tlg"><span><i class="d"></i>${te('tech.lgDone')}</span><span><i class="l"></i>${te('tech.lgLeft')}</span><span><i class="s"></i>${te('tech.lgSkip')}</span></span>
-    <p class="note${T.mode === 'auto' ? ' auto' : ''}">${te(T.mode === 'auto' ? 'tech.autoNote' : 'tech.lineHint')}</p>`;
+    ${off ? `<p class="note auto">${te('tech.off', { p: pct3(c.pct) })} <button class="link" id="tfix" type="button">${te('tech.fix')}</button></p>`
+      : `<p class="note${T.mode === 'auto' ? ' auto' : ''}">${te(T.mode === 'auto' ? 'tech.autoNote' : 'tech.lineHint')}</p>`}`;
   if ($('#treset')) $('#treset').addEventListener('click', techReset);
+  if ($('#tfix')) $('#tfix').addEventListener('click', () => techMove(nearest(c, T.x)));
   if ($('#tback')) $('#tback').addEventListener('click', () => { S.tech = T.parent; pageTech(); });
   $('#tdet').innerHTML = `<h3>${te('tech.details')}</h3><p class="note">${te('tech.detailsNote')}</p><dl class="tdl">
     <dt>${te('tech.dDone')}</dt><dd>${ok ? nf1(r.done) : '—'}</dd><dt>${te('tech.dLeft')}</dt><dd>${ok ? nf1(r.total - r.done) : '—'}</dd>
