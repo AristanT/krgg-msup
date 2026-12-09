@@ -224,35 +224,37 @@ function bestFace(p, an, skip) {
   }
   return best;
 }
-// pièce de type t posée sur la case s ({ x, y, d, w : appuyée contre un mur }) ; null si elle ne rentre pas
-export function makePiece(pieces, an, t, k, s, skip = -1) {
+// orientations possibles de la pièce t sur la case s ({ x, y, d, w : appuyée contre un mur }), la conseillée d'abord ; [] si elle ne rentre pas
+export function variants(pieces, an, t, k, s, skip = -1) {
   const P = PIECES[t], c = { t, k: Math.min(3, Math.max(k, P.min)), x: s.x, y: s.y, d: s.d & 1, f: 0 };
   if (P.shape === 'tile') {
-    if (!fits(pieces, an, c, skip)) return null;
-    if (P.rot) c.f = bestFace(c, an, skip);
-    return c;
+    if (!fits(pieces, an, c, skip)) return [];
+    if (!P.rot) return [c];
+    const b = bestFace(c, an, skip);
+    return [0, 1, 2, 3].map(n => ({ ...c, f: (b + n) & 3 }));
   }
   const opts = P.shape === 'corner' ? (s.w ? [s.d + 4, s.d + 6] : [0, 2, 4, 6].map(o => o + (s.d & 1)))
     : (s.w ? [s.d, s.d + 2, s.d + 6] : [0, 2, 4, 6].map(o => o + (s.d & 1)));
-  let best = null, bs = -Infinity;
+  const out = [];
   opts.forEach((o, n) => {
     const q = { ...c, d: o & 7 };
     if (!fits(pieces, an, q, skip)) return;
     const L = linksOf(q, an, skip), links = L.filter(i => i >= 0).length;
     // coin : le coin coupé à l'opposé du bunker ; base : dans l'ordre proposé
-    const sc = links * 10 + (P.shape === 'corner' ? dot(DV(o + 3), away(q, an, L)) : -n * .01);
-    if (sc > bs + 1e-9) { bs = sc; best = q; }
+    out.push({ q, sc: links * 10 + (P.shape === 'corner' ? dot(DV(o + 3), away(q, an, L)) : -n * .01) });
   });
-  return best;
+  return out.sort((a, b) => (Math.abs(b.sc - a.sc) < 1e-9 ? 0 : b.sc - a.sc)).map(v => v.q);
 }
+export const makePiece = (pieces, an, t, k, s, skip = -1) => variants(pieces, an, t, k, s, skip)[0] || null;
 export function retype(pieces, an, i, t) {
   const p = pieces[i];
   return makePiece(pieces, an, t, p.k, { x: p.x, y: p.y, d: p.d & 1, w: false }, i);
 }
-export function rotate(pieces, an, i) {
+// quart de tour (dir = 1 sens horaire, -1 l'autre sens) ; coin et base : prochaine orientation qui rentre
+export function rotate(pieces, an, i, dir = 1) {
   const p = pieces[i], P = PIECES[p.t];
-  if (P.shape === 'tile') return P.rot ? { ...p, f: (p.f + 1) & 3 } : null;
-  for (let s = 2; s < 8; s += 2) { const q = { ...p, d: (p.d + s) & 7 }; if (fits(pieces, an, q, i)) return q; }
+  if (P.shape === 'tile') return P.rot ? { ...p, f: (p.f + dir) & 3 } : null;
+  for (let n = 1; n < 4; n++) { const q = { ...p, d: (p.d + 2 * n * dir) & 7 }; if (fits(pieces, an, q, i)) return q; }
   return null;
 }
 export const canRotate = p => PIECES[p.t].shape !== 'tile' || !!PIECES[p.t].rot;
@@ -295,13 +297,26 @@ export function bounds(pieces, an) {
 
 /* ---------- icônes : celles du jeu redessinées en pixel art 24 × 24 (img/bunker, fichiers en 2x) ---------- */
 export const iconUrl = id => 'img/bunker/' + id + '.png';
-const IMG = {};
+const IMG = {}, BOX = {};
 let ready = null;
+// zone dessinée d'une icône (pixels non transparents), pour la centrer
+function boxOf(im) {
+  try {
+    const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) if (d[(y * w + i) * 4 + 3] > 16) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return x1 < 0 ? null : [x0, y0, x1 + 1 - x0, y1 + 1 - y0];
+  } catch (e) { return null; }
+}
 // chargées à l'ouverture de la page seulement
 export function loadIcons() {
   return ready || (ready = Promise.all(PIECES.map(P => new Promise(res => {
     const im = new Image();
-    im.onload = im.onerror = () => res();
+    im.onload = () => { BOX[P.id] = boxOf(im); res(); };
+    im.onerror = () => res();
     im.src = iconUrl(P.id);
     IMG[P.id] = im;
   }))));
@@ -322,7 +337,7 @@ function arcOf(ctx, p, X, Y, s, strong) {
   ctx.strokeStyle = rgba(col, strong ? .9 : .45); ctx.lineWidth = strong ? 2 : 1.2; ctx.stroke();
 }
 function marker(ctx, p, X, Y, s) {
-  const d = DV(facing(p)), q = [-d[1], d[0]], c = [p.x, p.y], tip = .44, bs = .27, hw = .13;
+  const d = DV(facing(p)), q = [-d[1], d[0]], c = [p.x, p.y], tip = .47, bs = .34, hw = .12;
   ctx.beginPath();
   ctx.moveTo(X(c[0] + d[0] * tip), Y(c[1] + d[1] * tip));
   ctx.lineTo(X(c[0] + d[0] * bs + q[0] * hw), Y(c[1] + d[1] * bs + q[1] * hw));
@@ -336,12 +351,18 @@ function body(ctx, p, g, X, Y, s, alpha = 1) {
   poly(ctx, g.v, X, Y); ctx.fillStyle = f; ctx.fill();
   // liseré intérieur
   ctx.save(); ctx.clip(); ctx.lineWidth = Math.max(2, s * .08); ctx.strokeStyle = e; ctx.stroke(); ctx.restore();
-  // icône de la pièce (pas pour le bunker simple ni le coin : la forme suffit)
-  const im = IMG[P.id], px = Math.min(4, Math.floor(s / 36));
-  if (P.i > 1 && im && im.naturalWidth && px >= 1) {
-    const z = 24 * px;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(im, Math.round(X(g.c[0]) - z / 2), Math.round(Y(g.c[1]) - z / 2), z, z);
+  // icône de la pièce (pas pour le bunker simple ni le coin : la forme suffit), centrée sur son dessin ;
+  // environ 70 % de la case, en pixels entiers à l'écran pour rester net
+  const im = IMG[P.id];
+  if (P.i > 1 && im && im.naturalWidth && s >= 22) {
+    const dpr = (ctx.getTransform ? ctx.getTransform().a : 1) || 1, W = im.naturalWidth, H = im.naturalHeight, T = s * .72 * dpr / 24;
+    let a = Math.round(T);
+    if (a < 1 || a > T * 1.25) a = Math.floor(T) || T;
+    const k = a / dpr / (W / 24), b = BOX[P.id] || [0, 0, W, H], snap = v => Math.round(v * dpr) / dpr;
+    const x = X(g.c[0]) - (b[0] + b[2] / 2) * k, y = Y(g.c[1]) - (b[1] + b[3] / 2) * k;
+    ctx.imageSmoothingEnabled = a < 1;
+    ctx.drawImage(im, snap(x), snap(y), W * k, H * k);
+    ctx.imageSmoothingEnabled = true;
   } else if (P.i > 1) {
     ctx.beginPath(); ctx.arc(X(g.c[0]), Y(g.c[1]), Math.max(2, s * .16), 0, 2 * PI);
     ctx.fillStyle = P.fire ? P.fire[3] : '#f5f0eb'; ctx.fill();
@@ -369,19 +390,27 @@ export function draw(ctx, o) {
   pieces.forEach((p, i) => { if (PIECES[p.t].fire && (o.arcs || i === o.sel)) arcOf(ctx, p, X, Y, s, i === o.sel); });
   if (o.ghost && PIECES[o.ghost.t].fire) arcOf(ctx, o.ghost, X, Y, s, true);
   pieces.forEach((p, i) => body(ctx, p, an.G[i], X, Y, s));
-  // murs : extérieurs épais, liaisons fines (vue « Liaisons » : vert = pleine, rouge = exposée ou entre deux garnisons)
+  // murs : extérieurs épais, liaisons fines
   const lw = Math.max(2, Math.min(5, s * .07));
   pieces.forEach((p, i) => an.G[i].walls.forEach(wl => {
     if (wl.to >= 0 && wl.to < i) return;
     ctx.beginPath(); ctx.moveTo(X(wl.a[0]), Y(wl.a[1])); ctx.lineTo(X(wl.b[0]), Y(wl.b[1]));
-    if (wl.to < 0) { ctx.lineWidth = lw; ctx.strokeStyle = o.links && wl.full ? BAD : EDGE; ctx.lineCap = 'round'; }
-    else {
-      const bad = PIECES[p.t].over && PIECES[pieces[wl.to].t].over;
-      ctx.lineWidth = o.links ? lw * .8 : 1.2; ctx.strokeStyle = o.links ? (bad ? BAD : GOOD) : SEAM; ctx.lineCap = 'butt';
-    }
+    if (wl.to < 0) { ctx.lineWidth = lw; ctx.strokeStyle = EDGE; ctx.lineCap = 'round'; }
+    else { ctx.lineWidth = 1.2; ctx.strokeStyle = SEAM; ctx.lineCap = 'butt'; }
     ctx.stroke();
   }));
   ctx.lineCap = 'butt';
+  // vue « Liaisons » : un point par mur plein, vert = liaison pleine, rouge = mur exposé ou deux garnisons collées
+  if (o.links) {
+    const r = Math.max(3, Math.min(7, s * .085));
+    pieces.forEach((p, i) => an.G[i].walls.forEach(wl => {
+      if (!wl.full || (wl.to >= 0 && wl.to < i)) return;
+      const bad = wl.to < 0 || (PIECES[p.t].over && PIECES[pieces[wl.to].t].over);
+      ctx.beginPath(); ctx.arc(X(wl.m[0]), Y(wl.m[1]), r, 0, 2 * PI);
+      ctx.fillStyle = bad ? BAD : GOOD; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#141210'; ctx.stroke();
+    }));
+  }
   if (o.hover >= 0 && o.hover !== o.sel && an.G[o.hover]) { poly(ctx, an.G[o.hover].v, X, Y); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(245,240,235,.7)'; ctx.stroke(); }
   if (o.sel >= 0 && an.G[o.sel]) {
     poly(ctx, an.G[o.sel].v, X, Y); ctx.lineWidth = 3.5; ctx.strokeStyle = ACC; ctx.stroke();

@@ -1520,10 +1520,25 @@ function bkUndo() { const B = S.bk; if (!B.undo.length) return; B.redo.push(B.pi
 function bkRedo() { const B = S.bk; if (!B.redo.length) return; B.undo.push(B.pieces); bkApply(B.redo.pop(), -1); }
 const bkReplace = (i, q) => S.bk.pieces.map((p, j) => (j === i ? q : p));
 function bkDelete(i) { bkCommit(S.bk.pieces.filter((_, j) => j !== i), -1); }
-function bkRotate() {
-  const B = S.bk; if (B.sel < 0) return;
-  const q = BK.rotate(B.pieces, B.an, B.sel);
-  if (q) bkCommit(bkReplace(B.sel, q), B.sel); else toast(t('bk.noRoom'), 'err');
+// tourne la pièce i (par défaut la sélection) d'un quart de tour, dans le sens dir
+function bkRotate(i = S.bk.sel, dir = 1) {
+  const B = S.bk; if (i < 0 || !B.pieces[i] || !BK.canRotate(B.pieces[i])) return;
+  const q = BK.rotate(B.pieces, B.an, i, dir);
+  if (!q) { toast(t('bk.noRoom'), 'err'); return; }
+  bkCommit(bkReplace(i, q), B.sel);
+  if (B.last && B.sel < 0) bkHover(B.last);
+}
+// orientations de la pièce choisie sous le pointeur ; celle choisie à la molette reste tant qu'on vise la même case
+function bkVariants(pt) {
+  const B = S.bk, s = BK.spotAt(B.pieces, B.an, pt); if (!s) return null;
+  const list = BK.variants(B.pieces, B.an, BU.type, BU.tier, s), key = [BU.type, s.x.toFixed(3), s.y.toFixed(3), s.d, B.pieces.length].join();
+  if (key !== B.vkey) { B.vkey = key; B.vi = 0; }
+  return { list, i: list.length ? B.vi % list.length : 0 };
+}
+function bkCycle(dir) {
+  const B = S.bk; if (!B.last || !(B.nv > 1)) return;
+  B.vi = ((B.vi % B.nv) + dir + B.nv) % B.nv;
+  bkHover(B.last);
 }
 function bkTier(k) {
   const B = S.bk;
@@ -1547,8 +1562,8 @@ function bkRetier(k) {
 function bkPlace(pt) {
   const B = S.bk;
   if (B.pieces.length >= BK.MAX) { toast(t('bk.full', { n: BK.MAX }), 'err'); return; }
-  const s = BK.spotAt(B.pieces, B.an, pt); if (!s) return;
-  const q = BK.makePiece(B.pieces, B.an, BU.type, BU.tier, s);
+  const v = bkVariants(pt); if (!v) return;
+  const q = v.list[v.i];
   if (!q) { toast(t('bk.noRoom'), 'err'); return; }
   bkCommit([...B.pieces, q], -1);
   B.group = B.an.grp[B.pieces.length - 1];
@@ -1587,14 +1602,14 @@ function bkZoom(f, at) {
 function bkHover(pt) {
   const B = S.bk; if (!B) return;
   const i = BK.pieceAt(B.pieces, B.an, pt);
-  let ghost = null;
+  let ghost = null, n = 0;
   if (i < 0 && B.sel < 0 && B.pieces.length < BK.MAX) {
-    const s = BK.spotAt(B.pieces, B.an, pt);
-    if (s) ghost = BK.makePiece(B.pieces, B.an, BU.type, BU.tier, s);
+    const v = bkVariants(pt);
+    if (v) { ghost = v.list[v.i] || null; n = v.list.length; }
   }
-  B.hover = i; B.ghost = ghost; B.last = pt;
+  B.hover = i; B.ghost = ghost; B.nv = n; B.last = pt;
   const cv = $('#bkc'); if (cv) cv.style.cursor = i >= 0 ? 'pointer' : ghost ? 'crosshair' : 'grab';
-  bkPaint();
+  bkHint(); bkPaint();
 }
 function bkClick(pt) {
   const B = S.bk, i = BK.pieceAt(B.pieces, B.an, pt);
@@ -1645,16 +1660,29 @@ function bkBind() {
   };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
-  cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !down) { B.hover = -1; B.ghost = null; B.last = null; bkPaint(); } });
+  cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !down) { B.hover = -1; B.ghost = null; B.nv = 0; B.last = null; bkHint(); bkPaint(); } });
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
     if (!B.cam) return;
     const i = BK.pieceAt(B.pieces, B.an, world(e.clientX, e.clientY));
     if (i >= 0) bkDelete(i);
   });
+  // molette : oriente la pièce à poser (case vide), Ctrl + molette tourne la pièce visée, sinon zoom
+  let wt = 0;
   cv.addEventListener('wheel', e => {
     e.preventDefault();
-    if (B.cam) bkZoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), world(e.clientX, e.clientY));
+    if (!B.cam) return;
+    const pt = world(e.clientX, e.clientY), dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    const pinch = e.ctrlKey && !Number.isInteger(e.deltaY), i = BK.pieceAt(B.pieces, B.an, pt);
+    const act = e.ctrlKey && !pinch && i >= 0 && BK.canRotate(B.pieces[i]) ? 'rot' : !e.ctrlKey && i < 0 && B.ghost && B.nv > 1 ? 'var' : '';
+    if (act) {
+      const now = performance.now();
+      if (!dy || now - wt < 120) return;
+      wt = now;
+      if (act === 'rot') bkRotate(i, dy > 0 ? 1 : -1); else bkCycle(dy > 0 ? 1 : -1);
+      return;
+    }
+    bkZoom(Math.exp(-dy * (e.ctrlKey ? .01 : .0015)), pt);
   }, { passive: false });
   $$('[data-zoom]').forEach(b => b.addEventListener('click', () => { const z = b.dataset.zoom; if (z === 'fit') bkFit(); else bkZoom(z === 'in' ? 1.25 : .8); }));
   bkRO = new ResizeObserver(() => { if (!S.bk) return; if (!S.bk.cam) bkFit(); else bkPaint(); });
@@ -1672,7 +1700,12 @@ function bkKey(e) {
   if (mod || e.altKey) return;
   if (k === 'Escape' && B.sel >= 0) { B.sel = -1; bkUpdate(); }
   else if ((k === 'Delete' || k === 'Backspace') && B.sel >= 0) { e.preventDefault(); bkDelete(B.sel); }
-  else if ((k === 'r' || k === 'R') && B.sel >= 0) bkRotate();
+  else if (k === 'r' || k === 'R') {
+    const dir = e.shiftKey ? -1 : 1;
+    if (B.sel >= 0) bkRotate(B.sel, dir);
+    else if (B.ghost && B.nv > 1) bkCycle(dir);
+    else if (B.hover >= 0) bkRotate(B.hover, dir);
+  }
   else if (k === '1' || k === '2' || k === '3') bkTier(+k);
   else if (k === '+' || k === '=') bkZoom(1.25);
   else if (k === '-') bkZoom(.8);
@@ -1704,10 +1737,17 @@ function pageBunker() {
   bkBind(); bkUpdate();
   BK.loadIcons().then(bkPaint);
 }
+// aide sous le plateau : orienter la pièce à poser, tourner la pièce visée, ou poser la première
 function bkHint() {
-  const el = $('#bkhint'); if (!el) return;
-  el.hidden = !!S.bk.pieces.length;
-  el.textContent = t(window.matchMedia('(hover: hover)').matches ? 'bk.hintEmpty' : 'bk.hintTouch');
+  const B = S.bk, el = $('#bkhint'); if (!el || !B) return;
+  const hov = window.matchMedia('(hover: hover)').matches;
+  let txt = '', tip = true;
+  if (hov && B.ghost && B.nv > 1) txt = t('bk.hintTurn', { i: (B.vi % B.nv) + 1, n: B.nv });
+  else if (hov && B.sel < 0 && B.hover >= 0 && B.pieces[B.hover] && BK.canRotate(B.pieces[B.hover])) txt = t('bk.hintRot');
+  else if (!B.pieces.length) { txt = t(hov ? 'bk.hintEmpty' : 'bk.hintTouch'); tip = false; }
+  if (el.textContent !== txt) el.textContent = txt;
+  el.classList.toggle('tip', tip);
+  el.hidden = !txt;
 }
 function bkTools() {
   const B = S.bk, el = $('#bktools'); if (!el) return;
@@ -1747,7 +1787,7 @@ function bkSelBar() {
     <button type="button" class="icon-btn danger" id="bkdel" title="${te('bk.delete')} (Suppr)" aria-label="${te('bk.delete')}">${I.trash}</button>
     <button type="button" class="icon-btn" id="bkunsel" title="${te('bk.unselect')} (Échap)" aria-label="${te('bk.unselect')}">${I.close}</button>`;
   $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
-  if ($('#bkrot')) $('#bkrot').addEventListener('click', bkRotate);
+  if ($('#bkrot')) $('#bkrot').addEventListener('click', () => bkRotate());
   $('#bkdel').addEventListener('click', () => bkDelete(B.sel));
   $('#bkunsel').addEventListener('click', () => { B.sel = -1; bkUpdate(); });
 }
@@ -1757,7 +1797,7 @@ function bkSide() {
   const B = S.bk, el = $('#bkside'); if (!el) return;
   const foot = `<p class="note bk-src">${te('bk.owner')} ${te('bk.src')}</p>`;
   if (!B.pieces.length) {
-    el.innerHTML = `<section class="box thow"><h3>${te('bk.howto')}</h3><ol class="tsteps one">${[1, 2, 3].map(i => `<li><b>${te(`bk.s${i}t`)}</b><span>${te(`bk.s${i}`)}</span></li>`).join('')}</ol></section>${foot}`;
+    el.innerHTML = `<section class="box thow"><h3>${te('bk.howto')}</h3><ol class="tsteps one">${[1, 2, 3].map(i => `<li><b>${te(`bk.s${i}t`)}</b><span>${te(`bk.s${i}${i > 1 && !window.matchMedia('(hover: hover)').matches ? 'm' : ''}`)}</span></li>`).join('')}</ol></section>${foot}`;
     return;
   }
   const groups = B.an.groups, g = groups[Math.min(B.group, groups.length - 1)];

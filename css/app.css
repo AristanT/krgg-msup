@@ -651,6 +651,7 @@ img[src*="img/types/"],img[src$="img/msup.png"],img[src$="img/supplies.png"]{ima
 .mchip.bk-name span{overflow:hidden;text-overflow:ellipsis}
 .bk-zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
 .bk-hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:12px 20px;border-radius:999px;background:var(--glass);color:var(--text2);font-size:14px;text-align:center;pointer-events:none;max-width:calc(100% - 40px)}
+.bk-hint.tip{top:auto;bottom:14px;transform:translateX(-50%);padding:8px 16px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 130px)}
 .bk-sel{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-radius:999px;background:var(--glass);box-shadow:var(--shadow);max-width:calc(100% - 100px)}
 .bk-sel img{width:24px;height:24px;flex:none}
 .bk-sel b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-right:4px}
