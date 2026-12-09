@@ -1,7 +1,8 @@
-const V = 'krgg-shell-v10', TILES = 'krgg-tiles-v1';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/i18n.js', 'js/config.js', 'js/warapi.js', 'js/tech.js', 'img/msup.png', 'img/supplies.png', 'data/map.json', 'data/tiles.json',
+const V = 'krgg-shell-v11', TILES = 'krgg-tiles-v1';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/api.js', 'js/i18n.js', 'js/config.js', 'js/warapi.js', 'js/tech.js', 'js/bunker.js', 'img/msup.png', 'img/supplies.png', 'data/map.json', 'data/tiles.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.webmanifest', 'img/icon-192.png', 'img/krgg-logo-96.webp', 'img/krgg-logo-256.webp', 'fonts/onest-latin-wght-normal.woff2', 'fonts/bricolage-grotesque-latin-wght-normal.woff2',
-  'img/types/tunnel.png', 'img/types/bunker.png', 'img/types/relic.png', 'img/types/townhall.png', 'img/types/encampment.png', 'img/types/safehouse.png'];
+  'img/types/tunnel.png', 'img/types/bunker.png', 'img/types/relic.png', 'img/types/townhall.png', 'img/types/encampment.png', 'img/types/safehouse.png',
+  ...'bunker corner ramp base rifle mg at how isg obs radar ammo engine fire med hearth shelter found storm intel weather ufort inter'.split(' ').map(n => `img/bunker/${n}.png`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

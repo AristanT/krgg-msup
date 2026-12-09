@@ -3,14 +3,18 @@ import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
 import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop } from './tech.js';
+import * as BK from './bunker.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', admin: 'nav.admin' };
+const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', admin: 'nav.admin' };
+const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'admin'];
+// démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
+const DEMO_OWNER = new URLSearchParams(location.search).has('proprio');
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
@@ -18,7 +22,8 @@ const S = {
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
-  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null
+  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
+  owner: null, bk: null
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -45,7 +50,19 @@ const I = {
   hexr: '<svg viewBox="0 0 24 24"><path d="M7.5 3.5h9L21 12l-4.5 8.5h-9L3 12z"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
-  chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>'
+  chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  bunker: '<svg viewBox="0 0 24 24"><path d="M4 4h9.5L20 10.5V20H4z"/><path d="M4 12h16M12 4v16"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  redo: '<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
+  rotate: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  fit: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>',
+  arcs: '<svg viewBox="0 0 24 24"><path d="M12 19 5 7.5a13 13 0 0 1 14 0z"/><circle cx="12" cy="19" r="1.2"/></svg>',
+  links: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
 const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
@@ -147,6 +164,7 @@ async function boot() {
     if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
     if ($('#pop') && !$('#pop').hidden) closePop(); else if (S.mode) cancelMode(); else if (S.card) closeCard();
   });
+  document.addEventListener('keydown', bkKey);
   document.addEventListener('click', e => {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
@@ -176,13 +194,40 @@ function enter() {
   stopTimers();
   if (S.user.role === 'pending') return pending();
   if (S.user.role === 'blocked') return blocked();
+  ownerInit();
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
+  ownerP = checkOwner();
   sync().then(route);
   S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
+
+/* Pages réservées au propriétaire du Sheet (admin protégé) : l'action admin « users » marque son compte « owner ».
+   Pas d'adresse e-mail dans le code. Masquage d'affichage seulement : le code du site reste public. */
+let ownerP = null;
+const isOwner = () => S.owner === true;
+function ownerInit() {
+  if (isMock()) S.owner = DEMO_OWNER;
+  else if (S.owner === null) S.owner = localStorage.getItem('krgg.owner') === '1' && isAdmin() ? true : null;
+}
+async function checkOwner() {
+  if (isMock()) return;
+  if (!isAdmin()) { setOwner(false); return; }
+  try {
+    const us = await call('users');
+    S.users = us;
+    const me = us.find(u => u.self);
+    setOwner(!!(me && me.owner));
+  } catch (e) { if (S.owner === null) setOwner(false); }
+}
+function setOwner(v) {
+  S.owner = v;
+  try { localStorage.setItem('krgg.owner', v ? '1' : '0'); } catch (e) { /* stockage plein ou bloqué */ }
+  $$('[data-owner]').forEach(el => { el.hidden = !v; });
+  if (!v && S.page === 'bunker' && $('.shell')) location.hash = '#/accueil';
+}
 
 function loadGis() {
   return new Promise((ok, ko) => {
@@ -252,14 +297,16 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null;
+  session.clear(); S.user = null; S.tech = null; S.owner = null; S.bk = null;
+  try { localStorage.removeItem('krgg.owner'); } catch (e) { /* rien */ }
   try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
 
 /* ---------- coque et navigation ---------- */
 function shell() {
-  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech']];
+  // plans de bunker : lien présent mais caché tant que le compte n'est pas reconnu comme propriétaire
+  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech'], ['bunker', 'nav.bunker']];
   if (isAdmin()) nav.push(['admin', 'nav.admin']);
   if (phone()) S.rail = false;
   const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
@@ -267,8 +314,8 @@ function shell() {
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
-      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
-        + (p === 'tech' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
+      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}"${p === 'bunker' ? ` data-owner${isOwner() ? '' : ' hidden'}` : ''}>${I[p]}<span>${te(k)}</span></a>`
+        + (p === 'bunker' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
@@ -327,16 +374,21 @@ function route() {
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
   const page = ROUTES[path] || 'home';
   if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
-  leaveMap();
+  if (page === 'bunker' && !isOwner()) {
+    // propriétaire pas encore vérifié : on attend la réponse avant de décider
+    if (S.owner === null && ownerP) { $('#view').innerHTML = '<p class="loading">…</p>'; ownerP.then(() => { if (location.hash.startsWith('#/bunker')) route(); }); return; }
+    location.hash = '#/accueil'; return;
+  }
+  leaveMap(); leaveBunker();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
-  const sh = $('.shell'); ['home', 'map', 'stats', 'tech', 'admin'].forEach(p => sh.classList.toggle('p-' + p, p === page));
+  const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs();
   $$('.nav a').forEach(a => { a.classList.toggle('on', a.dataset.p === page); a.toggleAttribute('aria-current', a.dataset.p === page); });
   $('#ptitle').textContent = t(TITLE[page]);
   document.title = t(TITLE[page]) + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -467,11 +519,19 @@ function pageMap() {
 // boutons d'ajout (admins), dans la barre du haut quand la carte est ouverte
 function renderActs() {
   const box = $('#tbacts'); if (!box) return;
+  const b = (id, icon, k, cls = '') => `<button class="btn ${cls}" id="${id}" title="${te(k)}" aria-label="${te(k)}">${icon}<span>${te(k)}</span></button>`;
   box.innerHTML = S.page === 'map' && isAdmin()
     ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button><button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>`
+    : S.page === 'bunker' ? b('bknew', I.plus, 'bk.new', 'brass') + b('bkplans', I.folder, 'bk.plans') + b('bkshare', I.link, 'bk.share') + b('bkimg', I.image, 'bk.image')
     : '';
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
+  if ($('#bknew')) {
+    $('#bknew').addEventListener('click', bkNew);
+    $('#bkplans').addEventListener('click', bkPlans);
+    $('#bkshare').addEventListener('click', bkShare);
+    $('#bkimg').addEventListener('click', bkImage);
+  }
 }
 function initMap() {
   const m = S.meta;
@@ -1383,6 +1443,453 @@ function drawTech() {
     <dt>${te('tech.dProfile')}</dt><dd>${r.kind ? te('tech.k_' + r.kind) : '—'}</dd>
     <dt>${te('tech.dLine')}</dt><dd>${r.big ? '—' : te('tech.lineV', { n })}</dd>
     <dt>${te('tech.dSize')}</dt><dd>${te('tech.size', { w: nf(T.img.w), h: nf(T.img.h) })}</dd></dl>`;
+}
+
+/* ---------- plans de bunker (propriétaire seulement pendant les tests) ----------
+   Plans gardés dans ce navigateur (krgg.bk), partage par lien (#/bunker?p=…&n=…). Moteur : js/bunker.js. */
+const BKS = 'krgg.bk';
+const BU = Object.assign({ type: 0, tier: 1, arcs: true, links: false }, load('krgg.bk.ui', {}));
+if (!BK.PIECES[BU.type]) BU.type = 0;
+if (![1, 2, 3].includes(BU.tier)) BU.tier = 1;
+const pieceName = P => t('bk.p.' + P.id);
+function bkUiSave() { try { localStorage.setItem('krgg.bk.ui', JSON.stringify(BU)); } catch (e) { /* rien */ } }
+function bkStore() { const v = load(BKS, null); return v && Array.isArray(v.plans) ? v : { cur: '', plans: [] }; }
+function bkWrite(st) {
+  try { localStorage.setItem(BKS, JSON.stringify(st)); return true; } catch (e) { toast(t('bk.storeErr'), 'err'); return false; }
+}
+const bkId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function bkName(st) {
+  const used = new Set(st.plans.map(p => p.name));
+  let n = st.plans.length + 1;
+  while (used.has(t('bk.untitled', { n }))) n++;
+  return t('bk.untitled', { n });
+}
+function bkSet(rec) {
+  const pieces = BK.decode(rec.p);
+  S.bk = { id: rec.id, name: rec.name, pieces, an: BK.analyse(pieces), undo: [], redo: [], sel: -1, hover: -1, ghost: null, group: 0, cam: null };
+}
+function bkInit() {
+  if (S.bk) return;
+  const st = bkStore(), rec = st.plans.find(p => p.id === st.cur) || st.plans[0];
+  if (rec) { bkSet(rec); return; }
+  const r = { id: bkId(), name: bkName(st), at: Date.now(), p: '' };
+  st.plans.unshift(r); st.cur = r.id; bkWrite(st); bkSet(r);
+}
+function bkSave() {
+  const B = S.bk; if (!B) return;
+  const st = bkStore(), rec = { id: B.id, name: B.name, at: Date.now(), p: BK.encode(B.pieces) }, i = st.plans.findIndex(p => p.id === B.id);
+  if (i >= 0) st.plans[i] = rec; else st.plans.unshift(rec);
+  st.cur = B.id; bkWrite(st);
+}
+// ouvre un autre plan ; un plan vide qu'on quitte disparaît de la liste
+function bkSwitch(rec, render = true) {
+  const st = bkStore(), B = S.bk;
+  if (B && !B.pieces.length && B.id !== rec.id) st.plans = st.plans.filter(p => p.id !== B.id);
+  if (!st.plans.some(p => p.id === rec.id)) st.plans.unshift(rec);
+  st.cur = rec.id; bkWrite(st); bkSet(rec);
+  if (render && S.page === 'bunker') pageBunker();
+}
+function bkNew() {
+  if (S.bk && !S.bk.pieces.length) { toast(t('bk.already')); return; }
+  bkSwitch({ id: bkId(), name: bkName(bkStore()), at: Date.now(), p: '' });
+}
+function bkImport(code, name) {
+  const pieces = BK.decode(code);
+  if (!pieces.length) { toast(t('bk.badLink'), 'err'); return; }
+  const st = bkStore(), nm = String(name || '').trim().slice(0, 40) || bkName(st);
+  bkSwitch({ id: bkId(), name: nm, at: Date.now(), p: BK.encode(pieces) }, false);
+  toast(t('bk.loaded', { n: nm }));
+}
+
+/* modifications : chaque état du plan est un nouveau tableau (annuler / rétablir) */
+function bkCommit(pieces, sel = -1) {
+  const B = S.bk;
+  B.undo.push(B.pieces); if (B.undo.length > 100) B.undo.shift();
+  B.redo = [];
+  bkApply(pieces, sel);
+}
+function bkApply(pieces, sel) {
+  const B = S.bk;
+  B.pieces = pieces; B.an = BK.analyse(pieces); B.sel = sel; B.ghost = null;
+  if (B.hover >= pieces.length) B.hover = -1;
+  if (sel >= 0) B.group = B.an.grp[sel];
+  if (B.group >= B.an.groups.length) B.group = Math.max(0, B.an.groups.length - 1);
+  bkSave(); bkUpdate();
+}
+function bkUndo() { const B = S.bk; if (!B.undo.length) return; B.redo.push(B.pieces); bkApply(B.undo.pop(), -1); }
+function bkRedo() { const B = S.bk; if (!B.redo.length) return; B.undo.push(B.pieces); bkApply(B.redo.pop(), -1); }
+const bkReplace = (i, q) => S.bk.pieces.map((p, j) => (j === i ? q : p));
+function bkDelete(i) { bkCommit(S.bk.pieces.filter((_, j) => j !== i), -1); }
+function bkRotate() {
+  const B = S.bk; if (B.sel < 0) return;
+  const q = BK.rotate(B.pieces, B.an, B.sel);
+  if (q) bkCommit(bkReplace(B.sel, q), B.sel); else toast(t('bk.noRoom'), 'err');
+}
+function bkTier(k) {
+  const B = S.bk;
+  if (B.sel < 0) { BU.tier = k; bkUiSave(); bkPal(); if (B.last) bkHover(B.last); return; }
+  const p = B.pieces[B.sel], P = BK.PIECES[p.t];
+  if (k < P.min) { toast(t('bk.tierMin', { p: pieceName(P), t: P.min }), 'err'); return; }
+  if (k !== p.k) bkCommit(bkReplace(B.sel, { ...p, k }), B.sel);
+}
+function bkType(ti) {
+  const B = S.bk;
+  if (B.sel < 0) { BU.type = ti; bkUiSave(); bkPal(); bkSide(); if (B.last) bkHover(B.last); return; }
+  const p = B.pieces[B.sel]; if (p.t === ti) return;
+  const q = BK.retype(B.pieces, B.an, B.sel, ti);
+  if (q) bkCommit(bkReplace(B.sel, q), B.sel); else toast(t('bk.noRoom'), 'err');
+}
+function bkRetier(k) {
+  const B = S.bk, g = B.an.groups[B.group]; if (!g) return;
+  const ids = new Set(g.ids);
+  bkCommit(B.pieces.map((p, i) => (ids.has(i) ? { ...p, k: Math.max(k, BK.PIECES[p.t].min) } : p)), B.sel);
+}
+function bkPlace(pt) {
+  const B = S.bk;
+  if (B.pieces.length >= BK.MAX) { toast(t('bk.full', { n: BK.MAX }), 'err'); return; }
+  const s = BK.spotAt(B.pieces, B.an, pt); if (!s) return;
+  const q = BK.makePiece(B.pieces, B.an, BU.type, BU.tier, s);
+  if (!q) { toast(t('bk.noRoom'), 'err'); return; }
+  bkCommit([...B.pieces, q], -1);
+  B.group = B.an.grp[B.pieces.length - 1];
+  bkSide(); bkHover(pt);
+}
+
+/* plateau : dessin, caméra, souris, doigts, clavier */
+let bkRaf = 0, bkRO = null;
+function bkPaint() { if (!bkRaf) bkRaf = requestAnimationFrame(() => { bkRaf = 0; bkDraw(); }); }
+function bkUpdate() { bkPaint(); bkTools(); bkSelBar(); bkSide(); bkPal(); bkHint(); }
+const bkRange = p => { const P = BK.PIECES[p.t]; return t('bk.rangeV', { m: nf1(P.fire[1] * 5), a: Math.round(P.fire[2] * 360 / Math.PI) }); };
+function bkDraw() {
+  const B = S.bk, cv = $('#bkc'); if (!cv || !B || !B.cam) return;
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = Math.round(r.width), h = Math.round(r.height);
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  BK.draw(ctx, { pieces: B.pieces, an: B.an, cam: B.cam, w, h, sel: B.sel, hover: B.hover, ghost: B.ghost, arcs: BU.arcs, links: BU.links, group: B.an.groups.length > 1 ? B.group : -1, label: bkRange });
+}
+const BK_ZMIN = 12, BK_ZMAX = 160;
+function bkFit() {
+  const B = S.bk, cv = $('#bkc'); if (!cv || !B) return;
+  const r = cv.getBoundingClientRect(); if (!r.width) return;
+  const [x0, y0, x1, y1] = BK.bounds(B.pieces, B.an), pad = 2;
+  const s = Math.max(BK_ZMIN, Math.min(phone() ? 48 : 64, r.width / (x1 - x0 + pad * 2), r.height / (y1 - y0 + pad * 2)));
+  B.cam = { s, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  bkPaint();
+}
+function bkZoom(f, at) {
+  const B = S.bk; if (!B.cam) return;
+  const c = at || [B.cam.cx, B.cam.cy], s = Math.max(BK_ZMIN, Math.min(BK_ZMAX, B.cam.s * f)), k = B.cam.s / s;
+  B.cam = { s, cx: c[0] - (c[0] - B.cam.cx) * k, cy: c[1] - (c[1] - B.cam.cy) * k };
+  bkPaint();
+}
+function bkHover(pt) {
+  const B = S.bk; if (!B) return;
+  const i = BK.pieceAt(B.pieces, B.an, pt);
+  let ghost = null;
+  if (i < 0 && B.sel < 0 && B.pieces.length < BK.MAX) {
+    const s = BK.spotAt(B.pieces, B.an, pt);
+    if (s) ghost = BK.makePiece(B.pieces, B.an, BU.type, BU.tier, s);
+  }
+  B.hover = i; B.ghost = ghost; B.last = pt;
+  const cv = $('#bkc'); if (cv) cv.style.cursor = i >= 0 ? 'pointer' : ghost ? 'crosshair' : 'grab';
+  bkPaint();
+}
+function bkClick(pt) {
+  const B = S.bk, i = BK.pieceAt(B.pieces, B.an, pt);
+  if (i >= 0) { B.sel = i; B.group = B.an.grp[i]; B.ghost = null; bkUpdate(); return; }
+  // clic dans le vide : désélectionne d'abord, pose ensuite
+  if (B.sel >= 0) { B.sel = -1; bkUpdate(); bkHover(pt); return; }
+  bkPlace(pt);
+}
+function bkBind() {
+  const cv = $('#bkc'), B = S.bk, pts = new Map();
+  let down = null, moved = false, pinch = null;
+  const world = (x, y) => { const r = cv.getBoundingClientRect(); return [(x - r.left - r.width / 2) / B.cam.s + B.cam.cx, (y - r.top - r.height / 2) / B.cam.s + B.cam.cy]; };
+  const pinchStart = () => {
+    const [a, b] = [...pts.values()], r = cv.getBoundingClientRect();
+    pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, cam: { ...B.cam }, m: [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top], w: r.width, h: r.height };
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (!B.cam) return;
+    cv.focus({ preventScroll: true });
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    try { cv.setPointerCapture(e.pointerId); } catch (x) { /* rien */ }
+    if (pts.size === 2) { pinchStart(); down = null; B.ghost = null; return; }
+    if (e.button !== 0) return;
+    down = { x: e.clientX, y: e.clientY, cx: B.cam.cx, cy: B.cam.cy }; moved = false;
+  });
+  cv.addEventListener('pointermove', e => {
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()], r = cv.getBoundingClientRect(), m = [(a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top];
+      const s = Math.max(BK_ZMIN, Math.min(BK_ZMAX, pinch.cam.s * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
+      const wx = (pinch.m[0] - pinch.w / 2) / pinch.cam.s + pinch.cam.cx, wy = (pinch.m[1] - pinch.h / 2) / pinch.cam.s + pinch.cam.cy;
+      B.cam = { s, cx: wx - (m[0] - r.width / 2) / s, cy: wy - (m[1] - r.height / 2) / s };
+      bkPaint(); return;
+    }
+    if (down) {
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (!moved && Math.hypot(dx, dy) > 6) { moved = true; cv.classList.add('pan'); B.ghost = null; B.hover = -1; }
+      if (moved) { B.cam.cx = down.cx - dx / B.cam.s; B.cam.cy = down.cy - dy / B.cam.s; bkPaint(); }
+      return;
+    }
+    if (e.pointerType === 'mouse' && B.cam) bkHover(world(e.clientX, e.clientY));
+  });
+  const up = e => {
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) down = null; return; }
+    if (down && !moved && e.type === 'pointerup') bkClick(world(e.clientX, e.clientY));
+    down = null; cv.classList.remove('pan');
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !down) { B.hover = -1; B.ghost = null; B.last = null; bkPaint(); } });
+  cv.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (!B.cam) return;
+    const i = BK.pieceAt(B.pieces, B.an, world(e.clientX, e.clientY));
+    if (i >= 0) bkDelete(i);
+  });
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (B.cam) bkZoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), world(e.clientX, e.clientY));
+  }, { passive: false });
+  $$('[data-zoom]').forEach(b => b.addEventListener('click', () => { const z = b.dataset.zoom; if (z === 'fit') bkFit(); else bkZoom(z === 'in' ? 1.25 : .8); }));
+  bkRO = new ResizeObserver(() => { if (!S.bk) return; if (!S.bk.cam) bkFit(); else bkPaint(); });
+  bkRO.observe($('#bkboard'));
+}
+function leaveBunker() {
+  if (bkRO) { bkRO.disconnect(); bkRO = null; }
+  if (S.bk) { S.bk.ghost = null; S.bk.hover = -1; S.bk.last = null; }
+}
+function bkKey(e) {
+  if (S.page !== 'bunker' || !S.bk || !$('#bk') || $('.modal') || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return;
+  const B = S.bk, k = e.key, mod = e.ctrlKey || e.metaKey;
+  if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) bkRedo(); else bkUndo(); return; }
+  if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); bkRedo(); return; }
+  if (mod || e.altKey) return;
+  if (k === 'Escape' && B.sel >= 0) { B.sel = -1; bkUpdate(); }
+  else if ((k === 'Delete' || k === 'Backspace') && B.sel >= 0) { e.preventDefault(); bkDelete(B.sel); }
+  else if ((k === 'r' || k === 'R') && B.sel >= 0) bkRotate();
+  else if (k === '1' || k === '2' || k === '3') bkTier(+k);
+  else if (k === '+' || k === '=') bkZoom(1.25);
+  else if (k === '-') bkZoom(.8);
+  else if (k === '0') bkFit();
+}
+
+/* page */
+function pageBunker() {
+  bkInit();
+  if (S.query.p !== undefined) {
+    const q = S.query; S.query = {};
+    history.replaceState(null, '', location.pathname + location.search + '#/bunker');
+    bkImport(q.p, q.n);
+  }
+  const B = S.bk;
+  B.sel = -1; B.hover = -1; B.ghost = null;
+  $('#view').innerHTML = `<div class="bkw">${demoBar()}<div class="bk" id="bk">
+    <aside class="bk-pal" id="bkpal" aria-label="${te('bk.pieces')}"></aside>
+    <section class="bk-board" id="bkboard">
+      <canvas id="bkc" tabindex="0" role="application" aria-label="${te('bk.board')}" aria-describedby="bkhelp"></canvas>
+      <p class="sr" id="bkhelp">${te('bk.help')}</p>
+      <div class="bk-tools" id="bktools" role="toolbar" aria-label="${te('bk.board')}"></div>
+      <div class="bk-zoom"><button class="mchip ic" data-zoom="in" title="${te('bk.zoomIn')}" aria-label="${te('bk.zoomIn')}">${I.plus}</button><button class="mchip ic" data-zoom="out" title="${te('bk.zoomOut')}" aria-label="${te('bk.zoomOut')}">${I.minus}</button><button class="mchip ic" data-zoom="fit" title="${te('bk.fit')} (0)" aria-label="${te('bk.fit')}">${I.fit}</button></div>
+      <p class="bk-hint" id="bkhint" hidden></p>
+      <div class="bk-sel" id="bksel" hidden></div>
+    </section>
+    <aside class="bk-side" id="bkside"></aside>
+  </div></div>`;
+  bkBind(); bkUpdate();
+  BK.loadIcons().then(bkPaint);
+}
+function bkHint() {
+  const el = $('#bkhint'); if (!el) return;
+  el.hidden = !!S.bk.pieces.length;
+  el.textContent = t(window.matchMedia('(hover: hover)').matches ? 'bk.hintEmpty' : 'bk.hintTouch');
+}
+function bkTools() {
+  const B = S.bk, el = $('#bktools'); if (!el) return;
+  el.innerHTML = `<button class="mchip bk-name" id="bkname" title="${te('bk.rename')}">${I.pencil}<span>${esc(B.name)}</span></button>
+    <button class="mchip ic" id="bkundo"${B.undo.length ? '' : ' disabled'} title="${te('bk.undo')} (Ctrl+Z)" aria-label="${te('bk.undo')}">${I.undo}</button>
+    <button class="mchip ic" id="bkredo"${B.redo.length ? '' : ' disabled'} title="${te('bk.redo')} (Ctrl+Y)" aria-label="${te('bk.redo')}">${I.redo}</button>
+    <button class="mchip${BU.arcs ? ' on' : ''}" id="bkarcs" aria-pressed="${BU.arcs}" title="${te('bk.arcsTip')}">${I.arcs}<span>${te('bk.arcs')}</span></button>
+    <button class="mchip${BU.links ? ' on' : ''}" id="bklinks" aria-pressed="${BU.links}" title="${te('bk.linksTip')}">${I.links}<span>${te('bk.links')}</span></button>`;
+  $('#bkname').addEventListener('click', bkRename);
+  $('#bkundo').addEventListener('click', bkUndo);
+  $('#bkredo').addEventListener('click', bkRedo);
+  $('#bkarcs').addEventListener('click', () => { BU.arcs = !BU.arcs; bkUiSave(); bkTools(); bkPaint(); });
+  $('#bklinks').addEventListener('click', () => { BU.links = !BU.links; bkUiSave(); bkTools(); bkPaint(); });
+}
+async function bkRename() {
+  const B = S.bk, n = await ask({ title: t('bk.renameQ'), input: B.name, ok: t('bk.rename') });
+  if (!n) return;
+  B.name = n.slice(0, 40); bkSave(); bkTools();
+}
+const tierPills = (k, min, cls = '') => `<span class="bk-seg ${cls}" role="group" aria-label="${te('bk.tier')}">${[1, 2, 3].map(n => `<button type="button" data-k="${n}" class="${k === n ? 'on' : ''}" aria-pressed="${k === n}"${n < min ? ' disabled' : ''}>T${n}</button>`).join('')}</span>`;
+function bkPal() {
+  const B = S.bk, el = $('#bkpal'); if (!el) return;
+  const sel = B.sel >= 0 ? B.pieces[B.sel] : null, cur = sel ? sel.t : BU.type, k = sel ? sel.k : BU.tier;
+  el.innerHTML = `<div class="bk-ph${sel ? ' sel' : ''}"><p>${te(sel ? 'bk.modeSel' : 'bk.modeNew')}</p>${tierPills(k, sel ? BK.PIECES[sel.t].min : 1, 'big')}</div>
+    <div class="bk-grps">${BK.GROUPS.map(g => `<div class="bk-grp"><h4>${te('bk.g.' + g)}</h4><div class="bk-items">${BK.PIECES.filter(P => P.g === g).map(P => `<button type="button" class="bk-it${P.i === cur ? ' on' : ''}" data-t="${P.i}" aria-pressed="${P.i === cur}" title="${esc(pieceName(P))}">
+      <img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><span>${esc(pieceName(P))}</span>${P.min > k ? `<em>T${P.min}</em>` : ''}</button>`).join('')}</div></div>`).join('')}</div>`;
+  $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
+  $$('[data-t]', el).forEach(b => b.addEventListener('click', () => bkType(+b.dataset.t)));
+}
+function bkSelBar() {
+  const B = S.bk, el = $('#bksel'); if (!el) return;
+  if (B.sel < 0) { el.hidden = true; el.innerHTML = ''; return; }
+  const p = B.pieces[B.sel], P = BK.PIECES[p.t];
+  el.hidden = false;
+  el.innerHTML = `<img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><b>${esc(pieceName(P))}</b>${tierPills(p.k, P.min)}
+    ${BK.canRotate(p) ? `<button type="button" class="icon-btn" id="bkrot" title="${te('bk.rotate')} (R)" aria-label="${te('bk.rotate')}">${I.rotate}</button>` : ''}
+    <button type="button" class="icon-btn danger" id="bkdel" title="${te('bk.delete')} (Suppr)" aria-label="${te('bk.delete')}">${I.trash}</button>
+    <button type="button" class="icon-btn" id="bkunsel" title="${te('bk.unselect')} (Échap)" aria-label="${te('bk.unselect')}">${I.close}</button>`;
+  $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
+  if ($('#bkrot')) $('#bkrot').addEventListener('click', bkRotate);
+  $('#bkdel').addEventListener('click', () => bkDelete(B.sel));
+  $('#bkunsel').addEventListener('click', () => { B.sel = -1; bkUpdate(); });
+}
+const bkBuild = (dig, bm, con) => [t('bk.digV', { v: nf(dig) }), bm ? t('bk.hammerV', { v: nf(bm) }) : '', con ? t('bk.concV', { v: nf(con) }) : ''].filter(Boolean).join(' · ');
+const integCls = v => (v >= 75 ? 's-green' : v >= 50 ? 's-orange' : 's-red');
+function bkSide() {
+  const B = S.bk, el = $('#bkside'); if (!el) return;
+  const foot = `<p class="note bk-src">${te('bk.owner')} ${te('bk.src')}</p>`;
+  if (!B.pieces.length) {
+    el.innerHTML = `<section class="box thow"><h3>${te('bk.howto')}</h3><ol class="tsteps one">${[1, 2, 3].map(i => `<li><b>${te(`bk.s${i}t`)}</b><span>${te(`bk.s${i}`)}</span></li>`).join('')}</ol></section>${foot}`;
+    return;
+  }
+  const groups = B.an.groups, g = groups[Math.min(B.group, groups.length - 1)];
+  let html = '';
+  if (B.sel >= 0) {
+    const p = B.pieces[B.sel], P = BK.PIECES[p.t], s = BK.stOf(p);
+    const rows = [['bk.hp', nf(s[1])], ['bk.factor', '× ' + new Intl.NumberFormat(locale(), { minimumFractionDigits: 2 }).format(s[0])], ['bk.repair', t('bk.bmats', { v: nf(s[2]) })],
+      ['bk.build', bkBuild(s[3], s[4], s[5])], P.fire ? ['bk.range', bkRange(p)] : null, ['bk.upkeep', t('bk.upkeepV', { v: 1 })]].filter(Boolean);
+    html += `<section class="box bk-card"><div class="bk-ch"><img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><div><span class="ctype">${te('bk.g.' + P.g)} · T${p.k}</span><h3>${esc(pieceName(P))}</h3></div></div>
+      <dl class="tdl">${rows.map(([k, v]) => `<dt>${te(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></section>`;
+  }
+  const kp = (k, v, sub, cls = '') => `<div class="kp ${cls}"><span>${te(k)}</span><b>${v}</b>${sub ? `<em>${esc(sub)}</em>` : ''}</div>`;
+  const pct = v => `${nf1(v)}<small>%</small>`;
+  const special = Object.entries(g.count).filter(([id]) => id !== 'bunker' && id !== 'corner');
+  html += `<section class="box bk-card"><div class="bk-gh"><h3>${te('bk.bunker', { n: g.n + 1 })}</h3><small>${te(g.size === 1 ? 'bk.n1' : 'bk.nN', { n: g.size })}</small></div>
+    ${groups.length > 1 ? `<div class="bk-gsw" role="group" aria-label="${te('bk.bunkers')}">${groups.map(o => `<button type="button" data-g="${o.n}" class="${o.n === g.n ? 'on' : ''}" aria-pressed="${o.n === g.n}">${o.n + 1}</button>`).join('')}</div>` : ''}
+    <div class="bk-kpis">${kp('bk.hp', nf(g.hp), t('bk.raw', { v: nf(g.rawHp) }))}${kp('bk.integ', pct(g.integ), g.size > 1 ? t('bk.integSub', { b: nf1(g.base), p: nf1(g.bonus) }) : t('bk.single'), integCls(g.integ))}
+      ${kp('bk.breach', g.size > 1 ? pct(g.breach) : '—', g.size > 1 ? t('bk.breachAfter', { v: nf(g.hpBreach) }) : '')}${kp('bk.repair', `${nf(g.repair)}<small>bmats</small>`, t('bk.perB', { v: nf1(g.perBmat) }))}</div>
+    <dl class="tdl"><dt>${te('bk.linksRow')}</dt><dd>${te('bk.linksV', { g: g.good, t: g.good + g.bad })}</dd>
+      <dt>${te('bk.tiers')}</dt><dd>${g.kmin === g.kmax ? 'T' + g.kmin : `T${g.kmin} – T${g.kmax}`}</dd>
+      <dt>${te('bk.build')}</dt><dd>${esc(bkBuild(g.dig, g.bmat, g.concrete))}</dd>
+      <dt>${te('bk.upkeep')}</dt><dd>${te('bk.upkeepV', { v: nf(g.upkeep) })}</dd></dl>
+    ${special.length ? `<h4 class="bk-h4">${te('bk.special')}</h4><div class="bk-counts">${special.map(([id, n]) => { const P = BK.byKey[id]; return `<span title="${esc(pieceName(P))}"><img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="24" height="24">${esc(pieceName(P))}<b>${n}</b></span>`; }).join('')}</div>` : ''}
+    ${g.warn.length ? `<ul class="bk-warn">${g.warn.map(([w, i]) => `<li><button type="button" class="link" data-wi="${i}">${te('bk.w.' + w, { p: pieceName(BK.PIECES[B.pieces[i].t]) })}</button></li>`).join('')}</ul>` : ''}
+    <div class="bk-retier"><span>${te('bk.allTier')}</span>${tierPills(0, 1)}</div></section>${foot}`;
+  el.innerHTML = html;
+  $$('[data-g]', el).forEach(b => b.addEventListener('click', () => { B.group = +b.dataset.g; B.sel = -1; bkUpdate(); }));
+  $$('[data-wi]', el).forEach(b => b.addEventListener('click', () => { B.sel = +b.dataset.wi; B.group = B.an.grp[B.sel]; bkUpdate(); }));
+  $$('.bk-retier [data-k]', el).forEach(b => b.addEventListener('click', () => bkRetier(+b.dataset.k)));
+}
+
+/* mes plans, partage, image */
+function bkPlans() {
+  bkSave();
+  const w = document.createElement('div');
+  w.className = 'modal';
+  const close = () => { w.remove(); document.removeEventListener('keydown', esc1, true); };
+  const esc1 = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  const render = () => {
+    const B = S.bk, list = bkStore().plans;
+    w.innerHTML = `<div class="plate mbox bk-mplans" role="dialog" aria-modal="true" aria-labelledby="bkmt"><div class="in">
+      <h3 id="bkmt">${te('bk.plans')}</h3><p>${te('bk.local')}</p>
+      <div class="bk-plist">${list.map(r => { const n = r.p ? r.p.split('_').length : 0, cur = r.id === B.id; return `<div class="bk-prow${cur ? ' cur' : ''}" data-id="${esc(r.id)}">
+        <div class="bk-pn"><b>${esc(r.name)}</b><small>${te(n === 1 ? 'bk.n1' : 'bk.nN', { n })} · ${esc(ago(r.at))}</small></div>
+        <div class="acts">${cur ? `<span class="tag">${te('bk.current')}</span>` : `<button type="button" class="btn brass" data-a="open">${te('bk.open')}</button>`}
+          <button type="button" class="icon-btn" data-a="ren" title="${te('bk.rename')}" aria-label="${te('bk.rename')}">${I.pencil}</button>
+          <button type="button" class="icon-btn" data-a="dup" title="${te('bk.dup')}" aria-label="${te('bk.dup')}">${I.copy}</button>
+          <button type="button" class="icon-btn danger" data-a="del" title="${te('bk.del')}" aria-label="${te('bk.del')}">${I.trash}</button></div></div>`; }).join('')}</div>
+      <div class="macts"><button type="button" class="btn ghost" data-a="new">${I.plus}<span>${te('bk.new')}</span></button><button type="button" class="btn" data-a="close">${te('bk.close')}</button></div></div></div>`;
+    $$('[data-a]', w).forEach(b => b.addEventListener('click', () => act(b.dataset.a, b.closest('[data-id]') && b.closest('[data-id]').dataset.id)));
+  };
+  const act = async (a, id) => {
+    const st = bkStore(), r = st.plans.find(p => p.id === id);
+    if (a === 'close') return close();
+    if (a === 'new') { close(); return bkNew(); }
+    if (!r) return;
+    if (a === 'open') { close(); bkSwitch(r); return; }
+    if (a === 'ren') {
+      const n = await ask({ title: t('bk.renameQ'), input: r.name, ok: t('bk.rename') });
+      if (!n) return;
+      r.name = n.slice(0, 40); bkWrite(st);
+      if (r.id === S.bk.id) { S.bk.name = r.name; bkTools(); }
+    } else if (a === 'dup') {
+      st.plans.unshift({ ...r, id: bkId(), name: t('bk.copyOf', { n: r.name }).slice(0, 40), at: Date.now() }); bkWrite(st);
+    } else if (a === 'del') {
+      if (!await ask({ title: t('bk.delQ', { n: r.name }), text: t('bk.delT'), ok: t('bk.del'), danger: true })) return;
+      st.plans = st.plans.filter(p => p.id !== r.id);
+      if (r.id === S.bk.id) {
+        const next = st.plans[0] || { id: bkId(), name: bkName(st), at: Date.now(), p: '' };
+        if (!st.plans.length) st.plans.push(next);
+        st.cur = next.id; bkWrite(st); bkSet(next); if (S.page === 'bunker') pageBunker();
+      } else bkWrite(st);
+    }
+    render();
+  };
+  document.body.appendChild(w);
+  render();
+  document.addEventListener('keydown', esc1, true);
+  w.addEventListener('click', e => { if (e.target === w) close(); });
+  const f = $('[data-a="open"], [data-a="close"]', w); if (f) f.focus();
+}
+async function bkShare() {
+  const B = S.bk;
+  if (!B.pieces.length) { toast(t('bk.emptyPlan'), 'err'); return; }
+  const url = location.href.split('#')[0] + '#/bunker?p=' + BK.encode(B.pieces) + '&n=' + encodeURIComponent(B.name);
+  try { await navigator.clipboard.writeText(url); toast(t('bk.copied')); return; } catch (e) { /* copie refusée : on affiche le lien */ }
+  const w = document.createElement('div');
+  w.className = 'modal';
+  w.innerHTML = `<div class="plate mbox" role="dialog" aria-modal="true" aria-labelledby="bkst"><div class="in"><h3 id="bkst">${te('bk.share')}</h3><p>${te('bk.copyHand')}</p>
+    <textarea class="minput bk-url" readonly rows="4">${esc(url)}</textarea><div class="macts"><button type="button" class="btn brass" data-a="1">${te('bk.close')}</button></div></div></div>`;
+  document.body.appendChild(w);
+  const ta = $('textarea', w); ta.focus(); ta.select();
+  w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-a]')) w.remove(); });
+  w.addEventListener('keydown', e => { if (e.key === 'Escape') w.remove(); });
+}
+async function bkImage() {
+  const B = S.bk;
+  if (!B.pieces.length) { toast(t('bk.emptyPlan'), 'err'); return; }
+  try { await Promise.all(['600 13px Onest', '700 26px "Bricolage Grotesque"'].map(f => document.fonts.load(f))); } catch (e) { /* polices système */ }
+  const [x0, y0, x1, y1] = BK.bounds(B.pieces, B.an), pad = 1.5, ww = x1 - x0 + 2 * pad, hh = y1 - y0 + 2 * pad;
+  const s = Math.max(24, Math.min(56, 1800 / Math.max(ww, hh)));
+  const bw = Math.max(760, Math.ceil(ww * s)), bh = Math.ceil(hh * s), groups = B.an.groups.slice(0, 12);
+  const head = 92, foot = 34 + groups.length * 26 + 40, W = bw, H = head + bh + foot, k = 2;
+  const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
+  const c = cv.getContext('2d'); c.scale(k, k);
+  c.fillStyle = '#121110'; c.fillRect(0, 0, W, H);
+  c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+  c.fillStyle = '#fd8c26'; c.font = '700 13px Onest, system-ui, sans-serif'; c.fillText('KRGG HOME · ' + t('nav.bunker').toUpperCase(), 24, 34);
+  c.fillStyle = '#f5f0eb'; c.font = '700 28px "Bricolage Grotesque", Onest, system-ui, sans-serif'; c.fillText(B.name, 24, 70);
+  c.fillStyle = '#948b84'; c.font = '400 13px Onest, system-ui, sans-serif'; c.textAlign = 'right'; c.fillText(fday(Date.now()), W - 24, 34); c.textAlign = 'left';
+  c.save(); c.translate(0, head); c.beginPath(); c.rect(0, 0, bw, bh); c.clip();
+  BK.draw(c, { pieces: B.pieces, an: B.an, cam: { s, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }, w: bw, h: bh, sel: -1, hover: -1, ghost: null, arcs: BU.arcs, links: false, group: -1 });
+  c.restore();
+  let y = head + bh + 30;
+  c.font = '500 14px Onest, system-ui, sans-serif';
+  groups.forEach(g => {
+    c.fillStyle = '#fd8c26'; c.fillText(t('bk.bunker', { n: g.n + 1 }), 24, y);
+    c.fillStyle = '#f5f0eb';
+    c.fillText(t('bk.imgLine', { n: g.size, hp: nf(g.hp), i: nf1(g.integ), b: nf1(g.breach), r: nf(g.repair), c: nf(g.concrete) }), 120, y);
+    y += 26;
+  });
+  c.fillStyle = '#948b84'; c.font = '400 12px Onest, system-ui, sans-serif';
+  let lx = 24; y += 6;
+  [1, 2, 3].forEach(n => { c.fillStyle = BK.TIERC[n][0]; c.fillRect(lx, y - 10, 12, 12); c.fillStyle = '#b8afa8'; const tx = 'T' + n + ' ' + t('bk.tn' + n); c.fillText(tx, lx + 18, y); lx += 30 + c.measureText(tx).width; });
+  c.fillText(t('bk.imgSrc'), lx + 10, y);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  if (!blob) { toast(t('err.other', { e: 'png' }), 'err'); return; }
+  const a = document.createElement('a'), safe = B.name.normalize('NFD').replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'plan';
+  a.href = URL.createObjectURL(blob); a.download = `krgg-bunker-${safe}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(t('bk.imgDone'));
 }
 
 /* ---------- admin ---------- */
