@@ -4,15 +4,16 @@ import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
 import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
 import * as BK from './bunker.js';
+import * as CO from './couts.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', admin: 'nav.admin' };
-const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'admin'];
+const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', admin: 'nav.admin' };
+const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'admin'];
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
@@ -51,6 +52,7 @@ const I = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   bunker: '<svg viewBox="0 0 24 24"><path d="M4 4h9.5L20 10.5V20H4z"/><path d="M4 12h16M12 4v16"/></svg>',
+  costs: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
   redo: '<svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
@@ -277,7 +279,7 @@ async function logout() {
 /* ---------- coque et navigation ---------- */
 function shell() {
   // plans de bunker : lien présent mais caché tant que le compte n'est pas reconnu comme propriétaire
-  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech'], ['bunker', 'nav.bunker']];
+  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech'], ['bunker', 'nav.bunker'], ['costs', 'nav.costs']];
   if (isAdmin()) nav.push(['admin', 'nav.admin']);
   if (phone()) S.rail = false;
   const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
@@ -286,7 +288,7 @@ function shell() {
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
       <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
-        + (p === 'bunker' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
+        + (p === 'costs' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
@@ -345,7 +347,7 @@ function route() {
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
   const page = ROUTES[path] || 'home';
   if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
-  leaveMap(); leaveBunker();
+  leaveMap(); leaveBunker(); CO.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
@@ -354,10 +356,12 @@ function route() {
   $('#ptitle').textContent = t(TITLE[page]);
   document.title = t(TITLE[page]) + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
+// coûts de production : toute la page est dans js/couts.js
+function pageCosts() { CO.mount($('#view'), { demoBar, toast, query: S.query }); }
 
 /* ---------- synchronisation ---------- */
 let syncing = null;
