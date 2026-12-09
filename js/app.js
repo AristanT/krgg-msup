@@ -14,7 +14,6 @@ const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech
 const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', admin: 'nav.admin' };
 const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'admin'];
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
-const DEMO_OWNER = new URLSearchParams(location.search).has('proprio');
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
@@ -23,7 +22,7 @@ const S = {
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
-  owner: null, bk: null
+  bk: null
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -194,40 +193,13 @@ function enter() {
   stopTimers();
   if (S.user.role === 'pending') return pending();
   if (S.user.role === 'blocked') return blocked();
-  ownerInit();
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
-  ownerP = checkOwner();
   sync().then(route);
   S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
-
-/* Pages réservées au propriétaire du Sheet (admin protégé) : l'action admin « users » marque son compte « owner ».
-   Pas d'adresse e-mail dans le code. Masquage d'affichage seulement : le code du site reste public. */
-let ownerP = null;
-const isOwner = () => S.owner === true;
-function ownerInit() {
-  if (isMock()) S.owner = DEMO_OWNER;
-  else if (S.owner === null) S.owner = localStorage.getItem('krgg.owner') === '1' && isAdmin() ? true : null;
-}
-async function checkOwner() {
-  if (isMock()) return;
-  if (!isAdmin()) { setOwner(false); return; }
-  try {
-    const us = await call('users');
-    S.users = us;
-    const me = us.find(u => u.self);
-    setOwner(!!(me && me.owner));
-  } catch (e) { if (S.owner === null) setOwner(false); }
-}
-function setOwner(v) {
-  S.owner = v;
-  try { localStorage.setItem('krgg.owner', v ? '1' : '0'); } catch (e) { /* stockage plein ou bloqué */ }
-  $$('[data-owner]').forEach(el => { el.hidden = !v; });
-  if (!v && S.page === 'bunker' && $('.shell')) location.hash = '#/accueil';
-}
 
 function loadGis() {
   return new Promise((ok, ko) => {
@@ -297,8 +269,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null; S.owner = null; S.bk = null;
-  try { localStorage.removeItem('krgg.owner'); } catch (e) { /* rien */ }
+  session.clear(); S.user = null; S.tech = null; S.bk = null;
   try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
@@ -314,7 +285,7 @@ function shell() {
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
-      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}"${p === 'bunker' ? ` data-owner${isOwner() ? '' : ' hidden'}` : ''}>${I[p]}<span>${te(k)}</span></a>`
+      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
         + (p === 'bunker' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
@@ -374,11 +345,6 @@ function route() {
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
   const page = ROUTES[path] || 'home';
   if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
-  if (page === 'bunker' && !isOwner()) {
-    // propriétaire pas encore vérifié : on attend la réponse avant de décider
-    if (S.owner === null && ownerP) { $('#view').innerHTML = '<p class="loading">…</p>'; ownerP.then(() => { if (location.hash.startsWith('#/bunker')) route(); }); return; }
-    location.hash = '#/accueil'; return;
-  }
   leaveMap(); leaveBunker();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
@@ -1799,7 +1765,7 @@ const bkBuild = (dig, bm, con) => [t('bk.digV', { v: nf(dig) }), bm ? t('bk.hamm
 const integCls = v => (v >= 75 ? 's-green' : v >= 50 ? 's-orange' : 's-red');
 function bkSide() {
   const B = S.bk, el = $('#bkside'); if (!el) return;
-  const foot = `<p class="note bk-src">${te('bk.owner')} ${te('bk.src')}</p>`;
+  const foot = `<p class="note bk-src">${te('bk.src')}</p>`;
   if (!B.pieces.length) {
     el.innerHTML = `<section class="box thow"><h3>${te('bk.howto')}</h3><ol class="tsteps one">${[1, 2, 3].map(i => `<li><b>${te(`bk.s${i}t`)}</b><span>${te(`bk.s${i}${i > 1 && !window.matchMedia('(hover: hover)').matches ? 'm' : ''}`)}</span></li>`).join('')}</ol></section>${foot}`;
     return;
