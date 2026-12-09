@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
-import { EDGE, MAX_MP, readImage, analyse, measure } from './tech.js';
+import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop } from './tech.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
@@ -1255,12 +1255,16 @@ async function techLoad(file) {
   let img;
   try { img = await readImage(file); }
   catch (e) { toast(e.message === 'big' ? t('tech.tooBig', { n: MAX_MP }) : t('tech.badImage'), 'err'); return; }
+  techSet(img);
+}
+// big : capture de tout un écran, on attend que le carré soit encadré ; parent : capture entière d'où vient la découpe
+function techSet(img, parent = null) {
   const res = measure(img), strip = document.createElement('canvas');
   strip.width = 1; strip.height = img.h;
   // petites captures : agrandies d'un facteur entier, pixels nets
   const k = Math.max(1, Math.min(12, Math.floor(Math.min(640 / img.w, 420 / img.h))));
   img.canvas.className = 'tcan' + (k > 1 ? ' px' : '');
-  S.tech = { img, strip, k, x: res.x, mode: res.auto ? 'auto' : 'default', res };
+  S.tech = { img, strip, k, x: res.x, big: isBig(img), mode: res.auto ? 'auto' : 'default', res, parent };
   if (S.page === 'tech') pageTech();
 }
 function pageTech() {
@@ -1270,7 +1274,7 @@ function pageTech() {
       <section class="box tbench"><div class="thead"><div><h3>${te('tech.shot')}</h3><p class="note">${te('tech.shotNote')}</p></div>
           ${T ? `<button class="btn ghost" id="tpick" type="button" title="${te('tech.change')}" aria-label="${te('tech.change')}">${I.image}<span>${te('tech.change')}</span></button>` : ''}</div>
         <div class="tdrop${T ? ' has' : ''}" id="tdrop">${T
-          ? `<div class="tstage" id="tstage" tabindex="0" role="slider" aria-label="${te('tech.slider')}" aria-valuemin="1" aria-valuemax="${T.img.w}" style="--w:${T.img.w};--h:${T.img.h};--k:${T.k}"><span class="tline" id="tline"><i class="tpin" id="tpin"></i></span></div>`
+          ? `<div class="tstage${T.big ? ' sel' : ''}" id="tstage" tabindex="0" ${T.big ? `role="img" aria-label="${te('tech.big')}"` : `role="slider" aria-label="${te('tech.slider')}" aria-valuemin="1" aria-valuemax="${T.img.w}"`} style="--w:${T.img.w};--h:${T.img.h};--k:${T.k}"><span class="tline" id="tline"><i class="tpin" id="tpin"></i></span><i class="tsel" id="tsel" hidden></i></div>`
           : `<span class="tdi">${I.tech}</span><b>${te('tech.dropTitle')}</b><span class="kbd">${te('tech.dropSub')}</span><button class="btn brass" type="button">${I.image}<span>${te('tech.pick')}</span></button>`}</div>
         ${T ? '<div class="ttool" id="ttool"></div>' : ''}
         <input type="file" id="tfile" accept="image/*" hidden>
@@ -1287,9 +1291,32 @@ function bindTech() {
   inp.addEventListener('change', () => { const f = inp.files[0]; inp.value = ''; if (f) techLoad(f); });
   if (!T) { $('#tdrop').addEventListener('click', () => inp.click()); return; }
   $('#tpick').addEventListener('click', () => inp.click());
+  const st = $('#tstage'), w = T.img.w, h = T.img.h;
+  const pos = e => { const r = st.getBoundingClientRect(); return [Math.min(w, Math.max(0, (e.clientX - r.left) / r.width * w)), Math.min(h, Math.max(0, (e.clientY - r.top) / r.height * h))]; };
+  if (T.big) {
+    // grande capture : on encadre le carré au clic-glisser, puis on mesure la découpe
+    const box = $('#tsel');
+    let o = null;
+    const rect = e => { const [x, y] = pos(e); return [Math.floor(Math.min(o[0], x)), Math.floor(Math.min(o[1], y)), Math.ceil(Math.max(o[0], x)), Math.ceil(Math.max(o[1], y))]; };
+    st.addEventListener('pointerdown', e => { if (e.button) return; o = pos(e); st.setPointerCapture(e.pointerId); });
+    st.addEventListener('pointermove', e => {
+      if (!o) return;
+      const [x0, y0, x1, y1] = rect(e);
+      Object.assign(box.style, { left: x0 / w * 100 + '%', top: y0 / h * 100 + '%', width: (x1 - x0) / w * 100 + '%', height: (y1 - y0) / h * 100 + '%' });
+      box.hidden = false;
+    });
+    st.addEventListener('pointerup', e => {
+      if (!o) return;
+      const [x0, y0, x1, y1] = rect(e);
+      o = null; box.hidden = true;
+      if (x1 - x0 < 12 || y1 - y0 < 12) { toast(t('tech.small')); return; }
+      techSet(crop(T.img, x0, y0, x1, y1), T);
+    });
+    st.addEventListener('pointercancel', () => { o = null; box.hidden = true; });
+    return;
+  }
   // la ligne suit le clic ou le glisser ; flèches : 1 px, Maj + flèches : 10 px
-  const st = $('#tstage'), w = T.img.w, clamp = c => Math.min(w - 1, Math.max(0, c)) + 0.5;
-  const at = e => { const r = st.getBoundingClientRect(); return clamp(Math.floor((e.clientX - r.left) / r.width * w)); };
+  const clamp = c => Math.min(w - 1, Math.max(0, c)) + 0.5, at = e => clamp(Math.floor(pos(e)[0]));
   let drag = false;
   st.addEventListener('pointerdown', e => { if (e.button) return; drag = true; st.setPointerCapture(e.pointerId); techMove(at(e)); });
   st.addEventListener('pointermove', e => { if (drag) techMove(at(e)); });
@@ -1332,26 +1359,29 @@ function drawTech() {
   box.innerHTML = `<p class="tk"><span>${te('tech.kicker')}</span><small>${te('tech.max')}</small></p>
     <b class="tval">${ok ? `${esc(pct3(r.pct))}<small>%</small>` : '—'}</b>
     <span class="tmeter"><i style="width:${ok ? (r.done / r.total * 100).toFixed(2) : 0}%"></i></span>
-    <p class="tmsg">${!T ? te('tech.wait') : ok ? te('tech.px', { d: nf1(r.done), n: nf(r.total) }) : te('tech.none')}</p>
+    <p class="tmsg">${!T ? te('tech.wait') : ok ? te('tech.px', { d: nf1(r.done), n: nf(r.total) }) : te(r.big ? 'tech.big' : 'tech.none')}</p>
     ${ok ? `<button class="btn tcopy" id="tcopy" type="button">${I.copy}<span>${te('tech.copy')}</span></button>` : ''}`;
   if (ok) $('#tcopy').addEventListener('click', () => navigator.clipboard.writeText(t('tech.copyText', { p: pct3(r.pct) }))
     .then(() => toast(t('tech.copied')), () => toast(t('err.other', { e: 'clipboard' }), 'err')));
   if (!T) return;
   const n = T.img.w - Math.floor(T.x), f = T.x / T.img.w, line = $('#tline'), st = $('#tstage');
+  line.hidden = !!r.big;  // grande capture : pas de ligne avant le clic
   line.style.left = (f * 100).toFixed(4) + '%';
   line.classList.toggle('r', f > 0.8); line.classList.toggle('l', f < 0.2);
   $('#tpin').textContent = t('tech.pin', { n });
   st.setAttribute('aria-valuenow', Math.floor(T.x) + 1); st.setAttribute('aria-valuetext', t('tech.line', { n }));
   paintStrip(T);
-  $('#ttool').innerHTML = `<span class="tchip">${I.tech}${te('tech.line', { n })}${T.mode === 'auto' ? `<em>${te('tech.auto')}</em>` : ''}</span>
-    ${T.mode === 'default' ? '' : `<button class="link" id="treset" type="button">${te('tech.reset')}</button>`}
+  const back = T.parent ? `<button class="link" id="tback" type="button">${te('tech.back')}</button>` : '';
+  $('#ttool').innerHTML = T.big ? back : `<span class="tchip">${I.tech}${te('tech.line', { n })}${T.mode === 'auto' ? `<em>${te('tech.auto')}</em>` : ''}</span>
+    ${T.mode === 'default' ? '' : `<button class="link" id="treset" type="button">${te('tech.reset')}</button>`}${back}
     <span class="tlg"><span><i class="d"></i>${te('tech.lgDone')}</span><span><i class="l"></i>${te('tech.lgLeft')}</span><span><i class="s"></i>${te('tech.lgSkip')}</span></span>
     <p class="note${T.mode === 'auto' ? ' auto' : ''}">${te(T.mode === 'auto' ? 'tech.autoNote' : 'tech.lineHint')}</p>`;
   if ($('#treset')) $('#treset').addEventListener('click', techReset);
+  if ($('#tback')) $('#tback').addEventListener('click', () => { S.tech = T.parent; pageTech(); });
   $('#tdet').innerHTML = `<h3>${te('tech.details')}</h3><p class="note">${te('tech.detailsNote')}</p><dl class="tdl">
     <dt>${te('tech.dDone')}</dt><dd>${ok ? nf1(r.done) : '—'}</dd><dt>${te('tech.dLeft')}</dt><dd>${ok ? nf1(r.total - r.done) : '—'}</dd>
-    <dt>${te('tech.dProfile')}</dt><dd>${r.p >= 0 ? te('tech.profile', { n: r.p + 1 }) : '—'}</dd>
-    <dt>${te('tech.dLine')}</dt><dd>${te('tech.lineV', { n })}</dd>
+    <dt>${te('tech.dProfile')}</dt><dd>${r.kind ? te('tech.k_' + r.kind) : '—'}</dd>
+    <dt>${te('tech.dLine')}</dt><dd>${r.big ? '—' : te('tech.lineV', { n })}</dd>
     <dt>${te('tech.dSize')}</dt><dd>${te('tech.size', { w: nf(T.img.w), h: nf(T.img.h) })}</dd></dl>`;
 }
 
