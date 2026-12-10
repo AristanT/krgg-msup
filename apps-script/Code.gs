@@ -116,7 +116,7 @@ function login_(req) {
   const code = str_(req.code, 6, 200);
   const P = PropertiesService.getScriptProperties();
   const secret = String(P.getProperty('DISCORD_CLIENT_SECRET') || '').trim();
-  if (!secret || !String(P.getProperty('DISCORD_BOT_TOKEN') || '').trim()) throw new Error('discord_setup');
+  if (!secret || !String(P.getProperty('DISCORD_BOT_TOKEN') || '').trim()) throw new Error('discord_props');
   const tk = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + secret, form: { grant_type: 'authorization_code', code: code, redirect_uri: DC_REDIRECT } });
   if (!tk.code || tk.code >= 500 || tk.code === 429) throw new Error('discord_down');
   if (tk.code !== 200 || !tk.json || !tk.json.access_token) throw new Error('auth');
@@ -250,14 +250,42 @@ function dcFetch_(url, o) {
   try { r = UrlFetchApp.fetch(url, opt); } catch (e) { return { code: 0, json: null }; }
   let j = null;
   try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
-  return { code: r.getResponseCode(), json: j };
+  return { code: r.getResponseCode(), json: j, text: String(r.getContentText() || '').slice(0, 200) };
+}
+
+/* Test de la connexion Discord : editeur Apps Script > choisir discordTest dans la liste des fonctions > Executer,
+   puis lire le journal d'execution (chaque ligne dit OK ou PROBLEME et quoi faire). */
+function discordTest() {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const sec = String(all.DISCORD_CLIENT_SECRET || '').trim(), tok = String(all.DISCORD_BOT_TOKEN || '').trim();
+  const say = function (ok, txt) { Logger.log((ok ? 'OK - ' : 'PROBLEME - ') + txt); return ok; };
+  Logger.log('Proprietes du script (hors sessions) : ' + Object.keys(all).filter(function (k) { return k.indexOf('s_') !== 0; }).sort().join(', '));
+  say(!!sec, 'DISCORD_CLIENT_SECRET ' + (sec ? 'present' : 'absent : ajoute-le avec ce nom exact (portail Discord > OAuth2 > Reset Secret)'));
+  say(!!tok, 'DISCORD_BOT_TOKEN ' + (tok ? 'present' : 'absent : ajoute-le avec ce nom exact (portail Discord > Bot > Reset Token)'));
+  if (sec) {
+    const c = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + sec, form: { grant_type: 'client_credentials', scope: 'identify' } });
+    say(c.code !== 401, 'Client Secret ' + (c.code === 200 ? 'accepte par Discord' : c.code === 401 ? 'refuse : refais Reset Secret (OAuth2) et recolle-le dans DISCORD_CLIENT_SECRET' : 'reponse ' + c.code + ' ' + c.text));
+  }
+  if (!tok) return;
+  const b = dcFetch_(DC_API + '/users/@me', { bot: true });
+  if (!say(b.code === 200, 'Token du bot ' + (b.code === 200 ? 'accepte : bot ' + b.json.username : 'refuse (' + b.code + ') : refais Reset Token (Bot) et recolle-le dans DISCORD_BOT_TOKEN, sans espace ni « Bot » devant'))) return;
+  const g = dcFetch_(DC_API + '/users/@me/guilds', { bot: true });
+  const list = g.code === 200 && Array.isArray(g.json) ? g.json : [];
+  Logger.log('Serveurs ou est le bot : ' + (list.length ? list.map(function (x) { return x.name + ' (' + x.id + ')'; }).join(', ') : 'aucun'));
+  if (!say(list.some(function (x) { return String(x.id) === DC_GUILD; }), 'Bot sur le serveur KRGG (' + DC_GUILD + ')' + (list.length ? '' : ' : ajoute-le avec https://discord.com/oauth2/authorize?client_id=' + DC_CLIENT_ID + '&scope=bot&permissions=0'))) return;
+  const m = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/members/' + DC_OWNER, { bot: true });
+  if (!say(m.code === 200, 'Fiche du proprietaire sur le serveur ' + (m.code === 200 ? 'lue : ' + (m.json.nick || (m.json.user && m.json.user.username)) + ', ' + (m.json.roles || []).length + ' roles' : 'illisible (' + m.code + ') ' + m.text))) return;
+  const rk = dcRank_((m.json.roles || []).map(String));
+  Logger.log('Grade affiche pour le proprietaire : ' + (rk ? rk.n : 'aucun (admin d\'office quand meme)'));
+  Logger.log('Tout est pret : reconnecte-toi sur le site.');
 }
 
 // fiche de la personne sur le serveur KRGG ; null si elle n'y est pas (ou plus)
 function dcProfile_(id, user) {
   const r = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/members/' + id, { bot: true });
   if (r.code === 404 && r.json && (r.json.code === 10007 || r.json.code === 10013)) return null;
-  if (r.code === 401 || r.code === 403 || r.code === 404) throw new Error('discord_setup'); // bot absent du serveur ou token faux
+  if (r.code === 401) throw new Error('discord_bot');                     // token du bot refuse
+  if (r.code === 403 || r.code === 404) throw new Error('discord_guild');  // bot absent du serveur KRGG
   if (r.code !== 200 || !r.json) throw new Error('discord_down');
   const m = r.json, us = m.user || user || {};
   return {
