@@ -392,7 +392,10 @@ function summary(st, l) {
 function builder(st) {
   const T = SK.towns(), sent = !!st.id && st.state !== 'draft';
   if (st.type === 'move') { if (!st.from) st.from = (T[0] || {}).scope || ''; if (!st.to) st.to = (T.find(x => x.scope !== st.from) || {}).scope || ''; }
-  const items = pickable(st.type), B = { cat: '', q: '', dirty: false };
+  // déplacer : objets à 0 dans la ville de départ cachés, sauf si l'interrupteur est sur on (réglage gardé)
+  let z0 = false;
+  try { z0 = localStorage.getItem('krgg.tdZero') === '1'; } catch (e) { z0 = false; }
+  const items = pickable(st.type), B = { cat: '', q: '', dirty: false, zero: z0 };
   const opts = v => T.map(x => `<option value="${esc(x.scope)}"${x.scope === v ? ' selected' : ''}>${esc(x.town)} (${esc(x.hex)})</option>`).join('');
   const short = st.type === 'move' && T.length < 2;
   const m = modal(`${mhead(te(st.id ? 'td.editT' : 'td.newT', { t: t('td.type.' + st.type) }), 'data-bx')}
@@ -406,7 +409,7 @@ function builder(st) {
     </form>
     <section class="td-sel"><h4>${te('td.lines')} <small id="tdn"></small></h4><div id="tdl"></div></section>
     <section class="td-pick"><p class="note">${te(st.type === 'farm' ? 'td.pickFarm' : 'td.pickT')}</p>
-      ${st.type === 'farm' ? '' : `<div class="td-pt"><div class="sk-cats" id="tdc" role="group" aria-label="${te('sk.cats')}"></div><div class="sk-find">${SV.search}<input type="search" id="tdq" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off" spellcheck="false"></div></div>`}
+      ${st.type === 'farm' ? '' : `<div class="td-pt"><div class="sk-cats" id="tdc" role="group" aria-label="${te('sk.cats')}"></div><div class="sk-find">${SV.search}<input type="search" id="tdq" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off" spellcheck="false"></div>${st.type === 'move' ? `<label class="td-sw td-zsw" title="${te('td.zeroT')}"><span><b>${te('td.zero')}</b><small id="tdz"></small></span><input type="checkbox" role="switch" id="tdzero"${B.zero ? ' checked' : ''}></label>` : ''}</div>`}
       <div class="sk-grid td-g2" id="tdg"></div></section>
     <div class="macts td-bx"><button type="button" class="btn ghost" data-bx>${te('confirm.cancel')}</button>
       ${sent ? `<button type="button" class="btn brass" id="tdsave">${te('td.save')}</button>` : `<button type="button" class="btn ghost" id="tdsave">${te('td.saveDraft')}</button><button type="button" class="btn brass" id="tdsend">${SV.send}<span>${te('td.send')}</span></button>`}</div>`, 'td-b', true);
@@ -418,11 +421,15 @@ function builder(st) {
       return `<li><button type="button" class="td-lc" data-ek="${esc(l.key)}">${SK.itemIcon(o)}<span><b>${esc(SK.itemName(o))}</b><small>${esc(summary(st, l))}</small></span></button><button type="button" class="icon-btn" data-rk="${esc(l.key)}" aria-label="${te('td.remove')}" title="${te('td.remove')}">${SV.close}</button></li>`; }).join('')}</ul>` : `<p class="empty">${te('td.noLines')}</p>`;
   };
   const draw = () => {
-    const f = fold(B.q).trim(), cats = SK.CATS.filter(g => items.some(o => o.cat === g)), cat = cats.includes(B.cat) ? B.cat : '';
+    // déplacer : sans l'interrupteur, seulement les objets en stock au départ (et ceux déjà dans la liste)
+    const zeros = st.type === 'move' ? items.filter(o => !stockOf(st, o.key) && !st.lines.some(l => l.key === o.key)) : [];
+    const shown = st.type === 'move' && !B.zero ? items.filter(o => !zeros.includes(o)) : items;
+    const zc = $('#tdz', m.w); if (zc) zc.textContent = `(${nf(zeros.length)})`;
+    const f = fold(B.q).trim(), cats = SK.CATS.filter(g => shown.some(o => o.cat === g)), cat = cats.includes(B.cat) ? B.cat : '';
     const tabs = $('#tdc', m.w);
     if (tabs) tabs.innerHTML = [['', SV.all, t('sk.cat.all')], ...cats.map(g => [g, SK.catIcon(g), SK.catLabel(g)])].map(([g, ic, label]) =>
       `<button type="button" data-cat="${g}" class="${g === cat ? 'on' : ''}" aria-pressed="${g === cat}" aria-label="${esc(label)}" title="${esc(label)}">${ic}</button>`).join('') + `<span class="sk-catn">${esc(cat ? SK.catLabel(cat) : t('sk.cat.all'))}</span>`;
-    const list = items.filter(o => (!cat || o.cat === cat) && (!f || SK.itemRank(o, f) >= 0)).sort((a, b) => f ? SK.itemRank(a, f) - SK.itemRank(b, f) || a.ord - b.ord : a.ord - b.ord);
+    const list = shown.filter(o => (!cat || o.cat === cat) && (!f || SK.itemRank(o, f) >= 0)).sort((a, b) => f ? SK.itemRank(a, f) - SK.itemRank(b, f) || a.ord - b.ord : a.ord - b.ord);
     $('#tdg', m.w).innerHTML = list.map(o => {
       const n = stockOf(st, o.key), gaps = gapsOf(st, o.key), inL = st.lines.some(l => l.key === o.key);
       const tip = [st.type === 'move' ? t('td.atStart', { n: nf(n) }) : t('td.inStock', { n: nf(n) }), ...gaps.map(g => t('td.gapL', { w: SK.scopeName(g.scope, true), n: nf(g.n), v: nf(g.have), m: nf(g.miss) }))].join(' · ');
@@ -443,6 +450,8 @@ function builder(st) {
     }
   });
   const q = $('#tdq', m.w); if (q) q.addEventListener('input', () => { B.q = q.value; draw(); });
+  const zs = $('#tdzero', m.w);
+  if (zs) zs.addEventListener('change', () => { B.zero = zs.checked; try { localStorage.setItem('krgg.tdZero', B.zero ? '1' : '0'); } catch (e) { /* réglage non gardé */ } draw(); });
   F.addEventListener('input', () => { B.dirty = true; });
   F.addEventListener('submit', e => e.preventDefault());
   F.addEventListener('change', e => { if (e.target.name in { from: 1, to: 1, place: 1 }) { st[e.target.name] = e.target.value; draw(); } });

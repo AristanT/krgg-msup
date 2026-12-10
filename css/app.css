@@ -1458,6 +1458,9 @@ svg.fill{fill:currentColor;stroke:none}
 .td-pt{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
 .td-pt .sk-cats{flex:1 1 auto;padding:0;border:0}
 .td-pt .sk-find{flex:0 1 260px}
+.td-pt .td-zsw{flex:none;gap:10px;padding:5px 6px 5px 14px;border-radius:999px}
+.td-zsw b{font-size:13px;white-space:nowrap}
+.td-zsw small{margin-left:4px}
 .sk-grid.td-g2{padding:2px;max-height:min(44vh,420px);overflow:auto}
 .sk-s.td-it.in{box-shadow:inset 0 0 0 2px var(--accent)}
 .sk-s.td-it.gap{box-shadow:inset 0 0 0 2px #f5c518}
