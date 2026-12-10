@@ -2023,14 +2023,14 @@ function renderAdmin() {
       ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div class="rq-id">${avatarHTML(u, 'lg')}<div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : ''}${rankHTML(u.rank)}</div></div>
         <dl class="rq-facts"><div><dt>${te('admin.onServer')}</dt><dd>${u.joined ? `${esc(since(u.joined))} <small>${esc(fday(u.joined))}</small>` : '-'}</dd></div><div><dt>${te('admin.dAccount')}</dt><dd>${u.dcreated ? `${esc(since(u.dcreated))} <small>${esc(fday(u.dcreated))}</small>` : '-'}</dd></div><div><dt>${te('admin.asked2')}</dt><dd>${esc(fdate(u.createdAt))}</dd></div></dl>
         ${u.roles && u.roles.length ? `<div class="rq-roles" aria-label="${te('admin.roles')}">${u.roles.map(r => `<span class="rchip"><i style="background:${rcol(r.c)}"></i>${esc(r.n)}</span>`).join('')}</div>` : ''}
-        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
+        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(ukey(u))}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
     </div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.members')}</h3>
       <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th></tr></thead><tbody>
       ${others.map(u => { const self = !!u.self, lock = self || u.owner;
-        // admin : donné par le rôle Discord (admin, modo, GM, officier), pas modifiable ici
-        const role = u.role === 'admin' ? `<span class="tag" title="${te('admin.adminAuto')}">${te('role.admin')}</span>`
-          : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
+        // admin d'office par un rôle Discord (admin, modo, GM, officier) : se change sur Discord ; sinon admin, membre ou bloqué au choix
+        const role = u.auto ? `<span class="tag" title="${te('admin.adminAuto')}">${te('role.admin')}</span>`
+          : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
         return `<tr><td><div class="mrow">${avatarHTML(u)}<span><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}${u.discord === false ? ` <span class="tag old">${te('admin.oldGoogle')}</span>` : ''}${rankHTML(u.rank)}</span></div></td>
         <td>${role}</td><td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td></tr>`; }).join('')}
       </tbody></table></div></section>

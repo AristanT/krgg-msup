@@ -194,13 +194,16 @@ function getUser_(email) {
 // email : cle du compte, d:<identifiant Discord> (anciens comptes Google : adresse e-mail, a supprimer a la main)
 function userObj_(r, row) {
   const email = String(r[0]).toLowerCase();
-  // le proprietaire de l'appli reste toujours admin
-  const role = email && email === owner_() ? 'admin' : ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending';
   let roles = [];
   try { roles = JSON.parse(String(r[8] || '[]')); } catch (e) { roles = []; }
+  if (!Array.isArray(roles)) roles = [];
+  // role de l'appli : proprietaire toujours admin ; bloque ; admin d'office par un role Discord (admin, modo, GM, officier) ;
+  // sinon le role choisi dans Admin (admin a la main, membre, en attente)
+  const stored = ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending';
+  const role = email && email === owner_() ? 'admin' : stored === 'blocked' ? 'blocked' : dcAdmin_(roles.map(String)) ? 'admin' : stored;
   return {
     row: row, email: email, pseudo: String(r[1] || ''), role: role, createdAt: ms_(r[3]), lastSeen: ms_(r[4]),
-    username: String(r[5] || ''), avatar: String(r[6] || ''), roles: Array.isArray(roles) ? roles.map(String) : [],
+    username: String(r[5] || ''), avatar: String(r[6] || ''), roles: roles.map(String),
     joined: ms_(r[9]), dcreated: ms_(r[10]), sync: ms_(r[11])
   };
 }
@@ -389,7 +392,10 @@ function dcAdmin_(roles) {
 // enregistre le profil Discord ; role de l'appli : admin d'office avec un role admin / modo / GM / officier, sinon membre une fois valide
 function dcApply_(u, pr) {
   const sh = sheet_('Utilisateurs'), raw = String(sh.getRange(u.row, 3).getValue());
-  let role = raw === 'blocked' ? 'blocked' : dcAdmin_(pr.roles) ? 'admin' : raw === 'member' || raw === 'admin' ? 'member' : 'pending';
+  // le role choisi dans Admin est garde (admin a la main compris) ; un admin d'office par Discord est inscrit membre :
+  // s'il perd ce role Discord, il reste membre sans repasser par la validation
+  let role = ROLES.indexOf(raw) >= 0 ? raw : 'pending';
+  if (role === 'pending' && dcAdmin_(pr.roles)) role = 'member';
   if (u.email === owner_()) role = 'admin';
   const rk = dcRank_(pr.roles);
   sh.getRange(u.row, 2, 1, 2).setValues([[safe_(pr.name || pr.username || '?'), role]]);
@@ -455,9 +461,9 @@ function target_(req) {
   return null;
 }
 
-// valider (membre) ou bloquer ; admin : donne d'office par les roles Discord
+// valider (membre ou admin), changer le role ou bloquer ; les admins d'office par un role Discord se gerent sur Discord
 function setRole_(u, req) {
-  if (['member', 'blocked'].indexOf(req.role) < 0) throw new Error('invalid_text');
+  if (['member', 'admin', 'blocked'].indexOf(req.role) < 0) throw new Error('invalid_text');
   return locked_(function () {
     const t = target_(req);
     if (!t) throw new Error('not_found');

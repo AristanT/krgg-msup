@@ -112,7 +112,7 @@ const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'w
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 // admin : donné par les rôles Discord dans la démo comme dans le script
-const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0], discord: true, ...dc(u), auto: u.role === 'admin' });
+const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0], discord: true, ...dc(u), auto: ['gm', 'off'].includes((DEMO_DC[u.pseudo] || [])[2]) });
 function log(s, action, before, added) { M.hist.push([Date.now(), me().pseudo, s.id, s.name, action, before, s.msup, s.conso, added, M.war.n]); }
 function num(v, min, max) { const n = Number(String(v).replace(',', '.')); if (!isFinite(n) || n < min || n > max) throw new ApiError('invalid_number'); return n; }
 function str(v, min, max) { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new ApiError('invalid_text'); return s; }
@@ -379,11 +379,11 @@ async function mock(a, p) {
     case 'delete': { const s = own(find(p.id)); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users.map(aview); break;
     case 'setRole': {
-      if (!['member', 'blocked'].includes(p.role)) throw new ApiError('invalid_text');
+      if (!['member', 'admin', 'blocked'].includes(p.role)) throw new ApiError('invalid_text');
       const u = M.users.find(x => uid(x) === p.id); if (!u) throw new ApiError('not_found');
       if (u === me()) throw new ApiError('self');
       if (u === M.users[0]) throw new ApiError('owner');
-      if (u.role === 'admin') throw new ApiError('auto_admin');
+      if (aview(u).auto) throw new ApiError('auto_admin');
       u.role = p.role; out = aview(u); break;
     }
     case 'warStart': {
