@@ -259,7 +259,8 @@ function pileOf(p) {
     hs: r ? r.id.replace(/Hex$/, '').toLowerCase() : norm(p.hex) || 'x', hexName: r ? r.name : p.hex, ts: norm(p.town) || norm(p.hex) || 'x', townName: p.town || p.hex };
 }
 function shape(d) {
-  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {} };
+  // old : script Google pas encore mis à jour (objectifs globaux seulement, pas de type de stockpile)
+  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {}, old: !Array.isArray(d.goals) };
   DATA = D; setGoals(d.goals);
   return D;
 }
@@ -1024,6 +1025,7 @@ function goalDialog(key, scope) {
   F.s.addEventListener('change', here);
   const send = async n => {
     const s = F.s.value, goals = editing() && s !== scope ? [{ key: sel.key, scope, n: 0 }, { key: sel.key, scope: s, n }] : [{ key: sel.key, scope: s, n }];
+    if (DATA.old && s) { ctx.toast(t('err.unknown_action'), 'err'); return; }
     try { setGoals(await call('stockGoal', goals.length > 1 ? { goals } : goals[0])); m.close(); ctx.toast(t('sk.goalSaved')); render(); if (ctx.onData) ctx.onData(); }
     catch (x) { ctx.toast(errText(x), 'err'); }
   };
@@ -1050,6 +1052,7 @@ function editDialog(id) {
   ($('input[name=role]:checked', F) || F.code).focus();
   F.addEventListener('submit', async e => {
     e.preventDefault();
+    if (DATA.old && F.role.value) { ctx.toast(t('err.unknown_action'), 'err'); return; }
     try { upsertPile(await call('stockEdit', { id, role: F.role.value, code: F.code.value.trim(), note: F.note.value.trim() })); m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData(); }
     catch (x) { ctx.toast(errText(x), 'err'); }
   });
