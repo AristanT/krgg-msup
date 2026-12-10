@@ -17,6 +17,7 @@ const SV = {
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
   arrow: '<svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
@@ -36,6 +37,10 @@ let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoB
 let ui = null;               // page affichée : { el }
 let DATA = null, DP = null;  // todolists, chargement en cours
 let MK = null, CL = null;    // Factory, MPF et raffinerie (couts.json) ; catalogue des objets (stock.json)
+const OPEN = new Set();      // objets dépliés (todolist|objet) : gardés quand la page est redessinée
+// icônes des usines, les mêmes que sur la carte
+const FI = { mpf: 'MassProductionFactory', fac: 'Factory' };
+const fimg = k => `<img class="td-fi" src="img/api/${FI[k]}.png" alt="" aria-hidden="true">`;
 
 /* ---------- outils ---------- */
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -96,7 +101,7 @@ export function load(force = false) {
   return DP;
 }
 export const age = () => DATA ? Date.now() - DATA.t : Infinity;
-export function reset() { DATA = null; DP = null; }
+export function reset() { DATA = null; DP = null; OPEN.clear(); }
 const target = (x, l) => x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0;
 const done = (x, l) => (x.done && x.done[l.key]) || 0;
 const left = (x, l) => Math.max(0, target(x, l) - done(x, l));
@@ -179,10 +184,11 @@ function card(x) {
     ${acts.length ? `<footer class="td-cf">${acts.join('')}</footer>` : ''}</article>`;
 }
 const can = x => x.state !== 'draft';
-function head(x, l, o, tags) {
-  const tg = target(x, l), d = done(x, l);
-  return `<div class="td-lh">${SK.itemIcon(o)}<span class="td-ln"><b>${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}</span><span class="td-lq">${nf(Math.min(d, tg))}<small>/ ${nf(tg)}</small></span></div>
-    <div class="td-lb"><i style="width:${(tg ? Math.min(1, d / tg) * 100 : 0).toFixed(1)}%"></i></div>`;
+function head(x, l, o, tags, body) {
+  const tg = target(x, l), d = done(x, l), k = x.id + '|' + l.key, on = OPEN.has(k), id = `tdx-${x.id}-${x.lines.indexOf(l)}`;
+  return `<button type="button" class="td-lh" data-tx="${esc(k)}" aria-expanded="${on}" aria-controls="${esc(id)}">${SK.itemIcon(o)}<span class="td-ln"><b>${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}</span><span class="td-lq">${nf(Math.min(d, tg))}<small>/ ${nf(tg)}</small></span>${SV.chev}</button>
+    <div class="td-lb"><i style="width:${(tg ? Math.min(1, d / tg) * 100 : 0).toFixed(1)}%"></i></div>
+    <div class="td-lx" id="${esc(id)}"${on ? '' : ' hidden'}>${body}</div>`;
 }
 // formulaire de validation : un nombre (caisses lancées, déplacées, ressource ramenée)
 const form = (x, l, ph) => `<form class="td-f" data-v="${esc(x.id)}" data-l="${esc(l.key)}"><input inputmode="numeric" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off"><button class="td-v">${te('td.validate')}</button></form>`;
@@ -194,7 +200,7 @@ function vals(x, l, unit = '') {
 }
 function lineCraft(x, l) {
   const o = SK.item(l.key), d = done(x, l), rest = left(x, l);
-  const tags = `${l.urgent ? `<span class="td-tag u">${te('td.urgent')}</span>` : ''}${l.mpf ? '<span class="td-tag">MPF</span>' : ''}${l.fac ? '<span class="td-tag">Factory</span>' : ''}${l.mpf && big(o) ? `<span class="td-tag lt">${te('td.perCrate', { n: MK.per(o.code) })}</span>` : ''}`;
+  const tags = `${l.urgent ? `<span class="td-tag u">${te('td.urgent')}</span>` : ''}${l.mpf ? `<span class="td-tag">${fimg('mpf')}MPF</span>` : ''}${l.fac ? `<span class="td-tag">${fimg('fac')}Factory</span>` : ''}${l.mpf && big(o) ? `<span class="td-tag lt">${te('td.perCrate', { n: MK.per(o.code) })}</span>` : ''}`;
   let body = '';
   if (l.mpf !== l.fac) {
     // une seule usine : une ligne par commande (9 caisses en MPF, 4 en Factory), à valider quand elle est lancée
@@ -203,23 +209,22 @@ function lineCraft(x, l) {
     body = `<ol class="td-qs">${q.map((n, i) => {
       const got = Math.max(0, Math.min(n, d - start)); start += n;
       const ok = got >= n;
-      return `<li class="td-qi${ok ? ' ok' : ''}"><span>${te(l.mpf ? 'td.qMpf' : 'td.qFac', { i: i + 1 })}</span><b>${esc(qty(o, n))}</b>${ok ? `<em>${SV.check}</em>` : can(x) ? `<button type="button" class="td-v" data-v="${esc(x.id)}" data-l="${esc(l.key)}" data-q="${n - got}">${te('td.validate')}${got ? ' ' + nf(n - got) : ''}</button>` : ''}</li>`;
+      const lbl = `${t('td.validate')} · ${t(l.mpf ? 'td.qMpf' : 'td.qFac', { i: i + 1 })}${got ? ' · ' + qty(o, n - got) : ''}`;
+      return `<li class="td-qi${ok ? ' ok' : ''}"><span>${te(l.mpf ? 'td.qMpf' : 'td.qFac', { i: i + 1 })}</span><b>${esc(qty(o, n))}</b>${ok ? `<em>${SV.check}</em>` : can(x) ? `<button type="button" class="td-v td-vi" data-v="${esc(x.id)}" data-l="${esc(l.key)}" data-q="${n - got}" title="${esc(lbl)}" aria-label="${esc(lbl)}">${fimg(l.mpf ? 'mpf' : 'fac')}${got ? `<span>${nf(n - got)}</span>` : ''}</button>` : ''}</li>`;
     }).join('')}</ol>`;
   } else body = `<p class="td-both">${te('td.bothT', { m: orders(split(l.n, mpfMax(o), MK.rules.min)), f: orders(chunks(l.n, FAC)) })}</p>`;
-  return `<li class="td-l${l.urgent && rest ? ' urg' : ''}${rest ? '' : ' full'}">${head(x, l, o, tags)}${body}
-    ${can(x) && rest ? form(x, l, t(l.mpf !== l.fac ? 'td.otherN' : 'td.cratesStarted')) : ''}${vals(x, l)}</li>`;
+  return `<li class="td-l${l.urgent && rest ? ' urg' : ''}${rest ? '' : ' full'}">${head(x, l, o, tags, `${body}${can(x) && rest ? form(x, l, t(l.mpf !== l.fac ? 'td.otherN' : 'td.cratesStarted')) : ''}${vals(x, l)}`)}</li>`;
 }
 function lineMove(x, l) {
   const o = SK.item(l.key), rest = left(x, l);
   const tags = o.crate ? `<span class="td-tag lt">${te('td.contOf', { n: nf1(l.n / CONTAINER) })}</span>` : '';
-  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags)}${can(x) && rest ? form(x, l, t(o.crate ? 'td.movedN' : 'td.movedU')) : ''}${vals(x, l)}</li>`;
+  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags, `${can(x) && rest ? form(x, l, t(o.crate ? 'td.movedN' : 'td.movedU')) : ''}${vals(x, l)}`)}</li>`;
 }
 function lineFarm(x, l) {
   const o = SK.item(l.key), [res] = refOf(o), raw = target(x, l), rest = left(x, l), fb = raw / FLATBED;
   const tags = `<span class="td-tag">${esc(TAG[l.key] || '')}</span><span class="td-tag lt">${te('td.farmLine', { n: nf(l.n), tag: TAG[l.key] || '', c: nf(farmCrates(o, l.n)) })}</span>`;
-  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags)}
-    <p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
-    ${can(x) && rest ? `${form(x, l, t('td.broughtN', { r: resName(res) }))}<button type="button" class="td-v td-fb" data-fb="${esc(x.id)}" data-l="${esc(l.key)}">${te('td.flatbed', { n: nf(FLATBED) })}</button>` : ''}${vals(x, l)}</li>`;
+  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags, `<p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
+    ${can(x) && rest ? `${form(x, l, t('td.broughtN', { r: resName(res) }))}<button type="button" class="td-v td-fb" data-fb="${esc(x.id)}" data-l="${esc(l.key)}">${te('td.flatbed', { n: nf(FLATBED) })}</button>` : ''}${vals(x, l)}`)}</li>`;
 }
 
 /* ---------- interactions ---------- */
@@ -227,13 +232,21 @@ function onClick(e) {
   if (!ui) return;
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.u) undo(d.u, b);
+  if (d.tx) toggle(b);
+  else if (d.u) undo(d.u, b);
   else if (d.fb) validate(d.fb, d.l, FLATBED, b);
   else if (d.v && d.q) validate(d.v, d.l, +d.q, b);
   else if (d.te) edit(d.te);
   else if (d.td) remove(d.td);
   else if (d.ts) send(d.ts, b);
   else if (d.tc) costs(d.tc, b);
+}
+// déplier ou replier un objet sans redessiner la page
+function toggle(b) {
+  const k = b.dataset.tx, on = !OPEN.has(k), body = document.getElementById(b.getAttribute('aria-controls'));
+  if (on) OPEN.add(k); else OPEN.delete(k);
+  b.setAttribute('aria-expanded', String(on));
+  if (body) body.hidden = !on;
 }
 function onSubmit(e) {
   const f = e.target.closest('.td-f'); if (!f || !ui) return;
