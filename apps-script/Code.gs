@@ -548,14 +548,21 @@ function warEnd_() {
   });
 }
 
-/* ---------- Discord : message des MSUP, mis a jour par un webhook ----------
-   1. Apps Script > Parametres du projet > Proprietes du script :
+/* ---------- Discord : un message par hexagone (carte + liste par sous-region), mis a jour par un webhook ----------
+   Installation (une fois) :
+   1. Apps Script > Services (+) > Google Slides API > Ajouter : dessine les cartes. Sans ce service, les messages partent sans carte.
+   2. Parametres du projet > Proprietes du script :
       DISCORD_WEBHOOK = adresse du webhook du salon (secrete : jamais sur GitHub)
       DISCORD_EMOJIS  = codes des emojis du serveur, <:krgg_tunnel:123...> etc. (facultatif)
-   2. Lancer discordSetup() une fois depuis l'editeur. discordStop() arrete les mises a jour. */
+   3. Lancer discordSetup() depuis l'editeur. discordStop() arrete les mises a jour.
+   Cartes : dessinees dans la presentation Google Slides DISCORD_SLIDES (creee automatiquement en 16:9 si elle manque),
+   sur les fonds img/discord/hex (outils/images_hex_discord.py). Sous-regions : lieu « Major » le plus proche (API Foxhole). */
 const DISCORD_EVERY_MIN = 5; // 1, 5, 10, 15 ou 30
 const DISCORD_SITE = 'https://aristant.github.io/krgg-msup/';
-const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite', noHex: 'Hors hexagone' };
+const DISCORD_WAR_API = 'https://war-service-live.foxholeservices.com/api';
+const DISCORD_SLIDES = '1M-hrxARlM4N8aiByBsZzs7O1F5QokemsXfVVn666Y3w'; // « KRGG HOME - cartes Discord », au format des hexagones (Drive d'Ari)
+const DISCORD_V = 2; // format des messages : changer ce nombre fait tout reposter
+const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite', noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte' };
 const DISCORD_DOT = { red: '🔴', orange: '🟡', green: '🟢', dark: '🟢', empty: '⚫' }; // remplaces par les emojis krgg_red, krgg_orange... s'ils existent
 const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0x45e07f, dark: 0x1f7a43, empty: 0x6b6560 };
 
@@ -564,7 +571,7 @@ function discordSetup() {
   discordStop();
   ScriptApp.newTrigger('discordSync').timeBased().everyMinutes(DISCORD_EVERY_MIN).create();
   discordSync(true);
-  Logger.log('OK - message Discord a jour, puis toutes les ' + DISCORD_EVERY_MIN + ' min');
+  Logger.log('OK - messages Discord a jour, puis toutes les ' + DISCORD_EVERY_MIN + ' min' + (typeof Slides === 'undefined' ? ' (sans carte : ajouter le service Google Slides API)' : ''));
 }
 
 function discordStop() {
@@ -573,29 +580,35 @@ function discordStop() {
   });
 }
 
-/* Appelee par le declencheur : ne touche a Discord que si le message change (saisie, changement d'etat). */
+/* Appelee par le declencheur : ne touche a Discord que pour les messages qui changent. */
 function discordSync(e) {
   const force = e === true;
   const hook = discordHook_();
   const lock = LockService.getDocumentLock() || LockService.getScriptLock();
   if (!lock.tryLock(10000)) return;
+  const p = PropertiesService.getScriptProperties();
+  let st = null;
+  try { st = JSON.parse(p.getProperty('DISCORD_STATE') || 'null'); } catch (x) { st = null; }
+  if (!st || st.w !== hook.id) st = { w: hook.id };
   try {
-    const p = PropertiesService.getScriptProperties();
-    const msgs = discordBuild_(Date.now());
-    const sig = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(msgs), Utilities.Charset.UTF_8));
-    let st = null;
-    try { st = JSON.parse(p.getProperty('DISCORD_STATE') || 'null'); } catch (x) { st = null; }
-    if (!st || st.w !== hook.id || !Array.isArray(st.ids)) st = { w: hook.id, ids: [], h: '' };
-    if (!force && st.h === sig && st.ids.length === msgs.length) return;
-    try {
-      discordSend_(hook, msgs, st);
-      st.h = sig;
-    } finally {
-      p.setProperty('DISCORD_STATE', JSON.stringify(st));
-    }
+    if (st.v !== DISCORD_V) discordReset_(hook, st);
+    discordSend_(hook, discordBuild_(Date.now()), st, force);
   } finally {
+    p.setProperty('DISCORD_STATE', JSON.stringify(st));
     lock.releaseLock();
   }
+}
+
+// ancien format (ou version changee) : on supprime les anciens messages avant de reposter
+function discordReset_(hook, st) {
+  (st.ids || []).concat((st.msgs || []).map(function (m) { return m.id; })).forEach(function (id) {
+    discordCall_('delete', hook.url + '/messages/' + id);
+  });
+  delete st.ids;
+  delete st.h;
+  st.v = DISCORD_V;
+  st.msgs = [];
+  st.maps = st.maps || {};
 }
 
 function discordHook_() {
@@ -622,71 +635,87 @@ function discordHours_(s, now) {
   return s.msup / s.conso - (now - s.updatedAt) / 36e5;
 }
 
-/* Un champ par hexagone (ordre alphabetique), structures de la plus urgente a la moins urgente.
-   Limites Discord : 1024 caracteres par champ, 25 champs et 6000 caracteres par message. */
+/* Messages voulus, dans l'ordre : un en-tete, puis un par hexagone (ordre alphabetique, « Hors hexagone » a la fin).
+   Dans un hexagone : sous-regions par ordre alphabetique, puis de la structure la plus urgente a la moins urgente.
+   Limite Discord : 4000 caracteres de texte par message, au-dela l'hexagone continue dans un message « suite ». */
 function discordBuild_(now) {
   const em = discordEmojis_();
-  const dot = function (k) { return em[k] || DISCORD_DOT[k]; };
   const w = war_();
-  const title = DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '');
-  const url = DISCORD_SITE + '#/carte';
+  const meta = discordMeta_();
+  const slides = typeof Slides !== 'undefined';
   const items = structures_().map(function (s) {
     const h = discordHours_(s, now);
     return { s: s, h: h, st: h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : 'dark' };
   });
-  if (!items.length) return [{ embeds: [{ title: title, url: url, color: 0xfd8c26, description: DISCORD_TXT.none }] }];
-
-  const n = { red: 0, orange: 0, green: 0, dark: 0, empty: 0 };
   let last = 0;
-  items.forEach(function (x) { n[x.st]++; if (x.s.updatedAt > last) last = x.s.updatedAt; });
-  const decayed = items.some(function (x) { return x.st === 'empty' && x.s.updatedAt; });
-  const worst = ['red', 'orange', 'green', 'dark'].filter(function (k) { return n[k]; })[0];
-  const color = DISCORD_COLOR[decayed ? 'red' : worst || 'empty'];
-  const parts = [];
-  ['red', 'orange', 'green', 'dark', 'empty'].forEach(function (k) {
-    if (!n[k]) return;
-    const d = dot(k), prev = parts[parts.length - 1];
-    if (prev && prev.d === d) prev.c += n[k]; else parts.push({ d: d, c: n[k] });
-  });
-  const desc = parts.map(function (o) { return o.d + ' ' + o.c; }).join('   ');
+  items.forEach(function (x) { if (x.s.updatedAt > last) last = x.s.updatedAt; });
+  const out = [{
+    key: 'head', color: items.length ? discordColor_(items) : 0xfd8c26, map: null,
+    text: '## ' + DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '') + '\n' +
+      (items.length ? discordCount_(items, em) : DISCORD_TXT.none) + '\n-# [' + DISCORD_TXT.map + '](' + DISCORD_SITE + '#/carte)' +
+      (last ? ' · ' + DISCORD_TXT.last + ' <t:' + Math.round(last / 1000) + ':R>' : '')
+  }];
 
   const groups = {};
   items.forEach(function (x) { const r = x.s.region || DISCORD_TXT.noHex; (groups[r] = groups[r] || []).push(x); });
   const rank = function (x) { return !x.s.updatedAt ? 3 : x.h === Infinity ? 2 : x.h <= 0 ? 0 : 1; };
-  const hexes = Object.keys(groups).sort(function (a, b) {
+  Object.keys(groups).sort(function (a, b) {
     return (a === DISCORD_TXT.noHex) - (b === DISCORD_TXT.noHex) || a.localeCompare(b, 'fr');
-  });
-  const fields = [];
-  hexes.forEach(function (r) {
-    groups[r].sort(function (a, b) {
-      return rank(a) - rank(b) || (rank(a) <= 1 ? a.h - b.h : 0) || a.s.name.localeCompare(b.s.name, 'fr');
+  }).forEach(function (name) {
+    const list = groups[name];
+    const reg = meta && meta.byName[name];
+    const majors = reg ? discordMajors_(reg, meta) : [];
+    list.forEach(function (x) { x.sub = discordSub_(x.s, majors); });
+    list.sort(function (a, b) {
+      return (a.sub === '') - (b.sub === '') || a.sub.localeCompare(b.sub, 'fr') || rank(a) - rank(b) ||
+        (rank(a) <= 1 ? a.h - b.h : 0) || a.s.name.localeCompare(b.s.name, 'fr');
     });
-    let val = '', part = 0;
-    groups[r].forEach(function (x) {
-      const line = discordLine_(x, em);
-      if (val && val.length + 1 + line.length > 1024) { fields.push({ name: part++ ? r + ' (' + DISCORD_TXT.more + ')' : r, value: val }); val = ''; }
-      val += (val ? '\n' : '') + line;
+    const lines = [];
+    let sub = null;
+    list.forEach(function (x) {
+      if (majors.length && x.sub !== sub) { sub = x.sub; lines.push('### ' + (sub ? discordEsc_(sub) : DISCORD_TXT.noSub)); }
+      lines.push(discordLine_(x, em));
     });
-    if (val) fields.push({ name: part ? r + ' (' + DISCORD_TXT.more + ')' : r, value: val });
+    const map = reg && slides ? {
+      id: reg.id, cx: reg.cx, cy: reg.cy, hexW: meta.hexW, hexH: meta.hexH, majors: majors,
+      pins: list.map(function (x) { return { t: x.s.type, n: x.s.name, c: x.st, x: Math.round(x.s.x), y: Math.round(x.s.y) }; })
+    } : null;
+    const color = discordColor_(list);
+    const title = '## ' + discordEsc_(name);
+    let text = title, part = 0;
+    const push = function () { out.push({ key: name + ':' + part, color: color, text: text, map: part ? null : map, alt: name }); part++; };
+    lines.forEach(function (l) {
+      if (text.length + 1 + l.length > 3900) { push(); text = title + ' (' + DISCORD_TXT.more + ')'; }
+      text += '\n' + l;
+    });
+    push();
   });
+  out.forEach(function (m) {
+    m.sig = m.map ? discordHash_(JSON.stringify([m.map.id, m.map.majors, m.map.pins])) : '';
+    if (m.map) m.map.sig = m.sig;
+    m.h = discordHash_(JSON.stringify([m.key, m.color, m.text, m.sig]));
+  });
+  return out;
+}
 
-  const msgs = [];
-  let cur = null, size = 0;
-  const open = function () {
-    cur = { color: color, fields: [] };
-    size = 0;
-    if (!msgs.length) { cur.title = title; cur.url = url; cur.description = desc; size = title.length + desc.length; }
-    msgs.push({ embeds: [cur] });
-  };
-  open();
-  fields.forEach(function (f) {
-    const k = f.name.length + f.value.length;
-    if (cur.fields.length >= 25 || size + k > 5500) open();
-    cur.fields.push(f);
-    size += k;
+// couleur de la barre : pire etat (une structure vide compte comme rouge)
+function discordColor_(list) {
+  const has = {};
+  list.forEach(function (x) { has[x.st === 'empty' && x.s.updatedAt ? 'red' : x.st] = true; });
+  return DISCORD_COLOR[['red', 'orange', 'green', 'dark'].filter(function (k) { return has[k]; })[0] || 'empty'];
+}
+
+// « 🔴 2   🟡 1   🟢 5 » : pastilles identiques fusionnees
+function discordCount_(items, em) {
+  const n = { red: 0, orange: 0, green: 0, dark: 0, empty: 0 };
+  items.forEach(function (x) { n[x.st]++; });
+  const parts = [];
+  ['red', 'orange', 'green', 'dark', 'empty'].forEach(function (k) {
+    if (!n[k]) return;
+    const d = em[k] || DISCORD_DOT[k], prev = parts[parts.length - 1];
+    if (prev && prev.d === d) prev.c += n[k]; else parts.push({ d: d, c: n[k] });
   });
-  if (last) { cur.footer = { text: DISCORD_TXT.last }; cur.timestamp = new Date(last).toISOString(); }
-  return msgs;
+  return parts.map(function (o) { return o.d + ' ' + o.c; }).join('   ');
 }
 
 // pastille, icone, nom, puis le compte a rebours Discord <t:...:R> (heure locale et langue de chaque joueur)
@@ -705,34 +734,129 @@ function discordLine_(x, em) {
 }
 
 function discordEsc_(v) {
-  return String(v).replace(/\s+/g, ' ').trim().replace(/[\\*_~`|<>\[\]]/g, '\\$&');
+  return String(v).replace(/\s+/g, ' ').trim().replace(/[\\*_~`|<>\[\]#]/g, '\\$&');
 }
 
-/* Modifie les messages deja postes ; un message supprime a la main : tout est reposte pour garder l'ordre. */
-function discordSend_(hook, msgs, st) {
-  const body = function (m, post) {
-    const b = { embeds: m.embeds, allowed_mentions: { parse: [] } };
-    if (post) { b.username = 'KRGG HOME'; b.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
-    return b;
-  };
+function discordHash_(s) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8));
+}
+
+/* ---- Donnees de carte : data/map.json du site et noms de lieux de l'API Foxhole, gardes une semaine ---- */
+let DISCORD_C_ = null;
+function discordCache_() {
+  if (!DISCORD_C_) {
+    try { DISCORD_C_ = JSON.parse(PropertiesService.getScriptProperties().getProperty('DISCORD_CACHE') || 'null'); } catch (x) { DISCORD_C_ = null; }
+    if (!DISCORD_C_ || typeof DISCORD_C_ !== 'object') DISCORD_C_ = {};
+    DISCORD_C_.subs = DISCORD_C_.subs || {};
+  }
+  return DISCORD_C_;
+}
+
+function discordCacheSave_() {
+  const c = discordCache_();
+  const old = Object.keys(c.subs).sort(function (a, b) { return c.subs[a].at - c.subs[b].at; });
+  let s = JSON.stringify(c);
+  while (s.length > 8500 && old.length) { delete c.subs[old.shift()]; s = JSON.stringify(c); }
+  PropertiesService.getScriptProperties().setProperty('DISCORD_CACHE', s);
+}
+
+function discordMeta_() {
+  const c = discordCache_();
+  if (!c.map || Date.now() - (c.mapAt || 0) > 7 * 864e5) {
+    try {
+      const m = JSON.parse(UrlFetchApp.fetch(DISCORD_SITE + 'data/map.json').getContentText());
+      const api = {};
+      try {
+        JSON.parse(UrlFetchApp.fetch(DISCORD_WAR_API + '/worldconquest/maps').getContentText()).forEach(function (n) {
+          api[String(n).toLowerCase().replace(/hex$/, '')] = n;
+        });
+      } catch (err) { console.warn('API Foxhole (liste des cartes) : ' + err); }
+      c.map = { w: m.hexW, h: m.hexH, r: m.regions.map(function (r) {
+        return [r.id, r.name, r.cx, r.cy, api[r.id.toLowerCase().replace(/hex$/, '')] || r.id];
+      }) };
+      c.mapAt = Date.now();
+      discordCacheSave_();
+    } catch (err) {
+      console.warn('data/map.json : ' + err);
+      if (!c.map) return null;
+    }
+  }
+  const by = {};
+  c.map.r.forEach(function (r) { by[r[1]] = { id: r[0], name: r[1], cx: r[2], cy: r[3], api: r[4] }; });
+  return { hexW: c.map.w, hexH: c.map.h, byName: by };
+}
+
+// lieux « Major » de l'hexagone, en coordonnees de la carte (zoom 7)
+function discordMajors_(reg, meta) {
+  const c = discordCache_();
+  const e = c.subs[reg.id];
+  if (!e || Date.now() - e.at > 7 * 864e5) {
+    try {
+      const d = JSON.parse(UrlFetchApp.fetch(DISCORD_WAR_API + '/worldconquest/maps/' + reg.api + '/static').getContentText());
+      c.subs[reg.id] = { at: Date.now(), m: (d.mapTextItems || []).filter(function (x) { return x.mapMarkerType === 'Major' && x.text; }).map(function (x) {
+        return [String(x.text).trim().slice(0, 40), Math.round(reg.cx - meta.hexW / 2 + x.x * meta.hexW), Math.round(reg.cy - meta.hexH / 2 + x.y * meta.hexH)];
+      }) };
+    } catch (err) {
+      console.warn('API Foxhole ' + reg.api + ' : ' + err);
+      if (e) e.at = Date.now() - 6 * 864e5; // nouvel essai dans un jour
+      else c.subs[reg.id] = { at: Date.now() - 7 * 864e5 + 18e5, m: [] }; // nouvel essai dans 30 min
+    }
+    discordCacheSave_();
+  }
+  return c.subs[reg.id].m.map(function (a) { return { t: a[0], x: a[1], y: a[2] }; });
+}
+
+function discordSub_(s, majors) {
+  let best = '', bd = Infinity;
+  majors.forEach(function (m) {
+    const d = (m.x - s.x) * (m.x - s.x) + (m.y - s.y) * (m.y - s.y);
+    if (d < bd) { bd = d; best = m.t; }
+  });
+  return best;
+}
+
+/* ---- Envoi : messages modifies sur place ; un message supprime a la main fait tout reposter pour garder l'ordre ---- */
+function discordSend_(hook, msgs, st, force) {
   let lost = false;
-  for (let i = 0; i < st.ids.length && i < msgs.length; i++) {
-    if (!discordCall_('patch', hook.url + '/messages/' + st.ids[i], body(msgs[i]))) { lost = true; break; }
+  for (let i = 0; i < msgs.length && i < st.msgs.length; i++) {
+    if (!force && st.msgs[i].h === msgs[i].h) continue;
+    if (!discordPut_(hook, msgs[i], st, st.msgs[i].id)) { lost = true; break; }
+    st.msgs[i].h = msgs[i].sent;
   }
   if (lost) {
-    while (st.ids.length) { discordCall_('delete', hook.url + '/messages/' + st.ids[st.ids.length - 1]); st.ids.pop(); }
+    while (st.msgs.length) { discordCall_('delete', hook.url + '/messages/' + st.msgs[st.msgs.length - 1].id); st.msgs.pop(); }
   }
-  while (st.ids.length > msgs.length) { discordCall_('delete', hook.url + '/messages/' + st.ids[st.ids.length - 1]); st.ids.pop(); }
-  for (let i = st.ids.length; i < msgs.length; i++) {
-    const r = discordCall_('post', hook.url + '?wait=true', body(msgs[i], true));
+  while (st.msgs.length > msgs.length) { discordCall_('delete', hook.url + '/messages/' + st.msgs[st.msgs.length - 1].id); st.msgs.pop(); }
+  for (let i = st.msgs.length; i < msgs.length; i++) {
+    const r = discordPut_(hook, msgs[i], st, null);
     if (!r || !r.id) throw new Error('Webhook Discord introuvable : verifier DISCORD_WEBHOOK');
-    st.ids.push(r.id);
+    st.msgs.push({ id: r.id, h: msgs[i].sent });
   }
 }
 
-function discordCall_(method, url, body) {
+// un message = un cadre (container) : carte en haut, puis le texte
+function discordPut_(hook, m, st, id) {
+  let img = null;
+  if (m.map) {
+    try { img = discordImage_(m.map, st); } catch (err) { console.error('Carte ' + m.map.id + ' : ' + err); }
+  }
+  const kids = img ? [{ type: 12, items: [{ media: { url: 'attachment://' + img.getName() }, description: m.alt }] }] : [];
+  kids.push({ type: 10, content: m.text });
+  const body = { components: [{ type: 17, accent_color: m.color, components: kids }], allowed_mentions: { parse: [] } };
+  if (img) body.attachments = [{ id: 0, filename: img.getName() }];
+  else if (id) body.attachments = [];
+  if (!id) { body.flags = 32768; body.username = 'KRGG HOME'; body.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
+  const url = hook.url + (id ? '/messages/' + id + '?with_components=true' : '?wait=true&with_components=true');
+  const r = img ? discordCall_(id ? 'patch' : 'post', url, { payload_json: JSON.stringify(body), 'files[0]': img }, true)
+    : discordCall_(id ? 'patch' : 'post', url, body);
+  m.sent = !m.map || img ? m.h : m.h + ':sans-carte'; // carte ratee : nouvel essai au passage suivant
+  return r;
+}
+
+function discordCall_(method, url, body, multipart) {
   const opt = { method: method, muteHttpExceptions: true };
-  if (body) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(body); }
+  if (body && multipart) opt.payload = body;
+  else if (body) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(body); }
   for (let k = 0; k < 3; k++) {
     const r = UrlFetchApp.fetch(url, opt);
     const c = r.getResponseCode();
@@ -747,6 +871,83 @@ function discordCall_(method, url, body) {
     return c === 204 ? {} : JSON.parse(r.getContentText() || '{}');
   }
   throw new Error('Discord : trop de requetes, reessayer plus tard');
+}
+
+/* ---- Cartes : une diapositive par hexagone, redessinee seulement si les points changent, exportee en JPEG ---- */
+let DISCORD_P_ = null;
+function discordPres_(st) {
+  if (DISCORD_P_) return DISCORD_P_;
+  let p = null;
+  [DISCORD_SLIDES, st.pres].filter(function (v) { return v && v.indexOf('__') !== 0; }).forEach(function (pid) {
+    if (p) return;
+    try { p = Slides.Presentations.get(pid, { fields: 'presentationId,pageSize,slides.objectId' }); } catch (err) { console.warn('Slides ' + pid + ' : ' + err); }
+  });
+  if (!p) p = Slides.Presentations.create({ title: 'KRGG HOME - cartes Discord' });
+  if (st.pres !== p.presentationId) { st.pres = p.presentationId; st.maps = {}; }
+  const pt = function (d) { return d.unit === 'EMU' ? d.magnitude / 12700 : d.magnitude; };
+  DISCORD_P_ = { id: p.presentationId, w: pt(p.pageSize.width), h: pt(p.pageSize.height), slides: (p.slides || []).map(function (s) { return s.objectId; }) };
+  return DISCORD_P_;
+}
+
+function discordImage_(map, st) {
+  const P = discordPres_(st);
+  st.maps = st.maps || {};
+  let slot = st.maps[map.id];
+  if (!slot || slot.sig !== map.sig || P.slides.indexOf(slot.slide) < 0) {
+    const sid = 'hex' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+    const reqs = slot && P.slides.indexOf(slot.slide) >= 0 ? [{ deleteObject: { objectId: slot.slide } }] : [];
+    Slides.Presentations.batchUpdate({ requests: reqs.concat(discordSlide_(sid, map, P)) }, P.id);
+    if (slot) P.slides = P.slides.filter(function (s) { return s !== slot.slide; });
+    P.slides.push(sid);
+    slot = st.maps[map.id] = { sig: map.sig, slide: sid };
+  }
+  const t = Slides.Presentations.Pages.getThumbnail(P.id, slot.slide, { 'thumbnailProperties.thumbnailSize': 'LARGE' });
+  return UrlFetchApp.fetch(t.contentUrl).getBlob().getAs('image/jpeg').setName('carte-' + map.id + '.jpg');
+}
+
+// cadrage : l'hexagone entier + 6 %, au format de la page ; tailles prevues pour une page de 720 pt de large
+function discordSlide_(sid, map, P) {
+  const R = [];
+  let n = 0;
+  const oid = function () { return sid + '_' + (n++); };
+  const a = P.w / P.h;
+  const winH = map.hexH * Math.max(1.06, map.hexW * 1.06 / (map.hexH * a)), winW = winH * a;
+  const s = P.w / winW, k = P.w / 720;
+  const X = function (x) { return (x - map.cx + winW / 2) * s; }, Y = function (y) { return (y - map.cy + winH / 2) * s; };
+  const rgb = function (c) { return { red: (c >> 16 & 255) / 255, green: (c >> 8 & 255) / 255, blue: (c & 255) / 255 }; };
+  const el = function (w, h, x, y) {
+    return { pageObjectId: sid, size: { width: { magnitude: w, unit: 'PT' }, height: { magnitude: h, unit: 'PT' } }, transform: { scaleX: 1, scaleY: 1, translateX: x, translateY: y, unit: 'PT' } };
+  };
+  const shape = function (type, w, h, x, y) { const o = oid(); R.push({ createShape: { objectId: o, shapeType: type, elementProperties: el(w, h, x, y) } }); return o; };
+  const paint = function (o, color, alpha, line, weight) {
+    const sp = { shapeBackgroundFill: { solidFill: { color: { rgbColor: rgb(color) }, alpha: alpha } } };
+    const f = ['shapeBackgroundFill.solidFill.color', 'shapeBackgroundFill.solidFill.alpha'];
+    if (line === undefined) { sp.outline = { propertyState: 'NOT_RENDERED' }; f.push('outline.propertyState'); }
+    else { sp.outline = { outlineFill: { solidFill: { color: { rgbColor: rgb(line) } } }, weight: { magnitude: weight, unit: 'PT' } }; f.push('outline.outlineFill.solidFill.color', 'outline.weight'); }
+    R.push({ updateShapeProperties: { objectId: o, shapeProperties: sp, fields: f.join(',') } });
+  };
+  const label = function (text, cx, cy, size, fg, bg, alpha) {
+    const w = text.length * size * 0.6 + size * 1.6, h = size * 2;
+    paint(shape('ROUND_RECTANGLE', w, h, cx - w / 2, cy - h / 2), bg, alpha);
+    const o = shape('TEXT_BOX', 400 * k, h, cx - 200 * k, cy - h / 2);
+    R.push({ insertText: { objectId: o, text: text } });
+    R.push({ updateTextStyle: { objectId: o, textRange: { type: 'ALL' }, style: { fontFamily: 'Onest', bold: true, fontSize: { magnitude: size, unit: 'PT' }, foregroundColor: { opaqueColor: { rgbColor: rgb(fg) } } }, fields: 'fontFamily,bold,fontSize,foregroundColor' } });
+    R.push({ updateParagraphStyle: { objectId: o, textRange: { type: 'ALL' }, style: { alignment: 'CENTER' }, fields: 'alignment' } });
+    R.push({ updateShapeProperties: { objectId: o, shapeProperties: { contentAlignment: 'MIDDLE' }, fields: 'contentAlignment' } });
+  };
+  R.push({ createSlide: { objectId: sid, slideLayoutReference: { predefinedLayout: 'BLANK' } } });
+  R.push({ updatePageProperties: { objectId: sid, pageProperties: { pageBackgroundFill: { solidFill: { color: { rgbColor: rgb(0x1c1a18) } } } }, fields: 'pageBackgroundFill.solidFill.color' } });
+  const bh = map.hexH * 1.1, bw = bh * 16 / 9; // fond img/discord/hex : meme cadrage que outils/images_hex_discord.py
+  R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/hex/' + map.id + '.jpg', elementProperties: el(bw * s, bh * s, X(map.cx - bw / 2), Y(map.cy - bh / 2)) } });
+  map.majors.forEach(function (m) { label(m.t, X(m.x), Y(m.y), 8 * k, 0xfd8c26, 0x121110, 0.75); });
+  map.pins.forEach(function (p) {
+    const x = X(p.x), y = Y(p.y), r = 13 * k, ri = 10 * k, ic = 15 * k;
+    paint(shape('ELLIPSE', 2 * r, 2 * r, x - r, y - r), DISCORD_COLOR[p.c], 1, 0x1c1512, 1.4 * k);
+    paint(shape('ELLIPSE', 2 * ri, 2 * ri, x - ri, y - ri), 0xf3eee8, 1);
+    R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/krgg_' + p.t + '.png', elementProperties: el(ic, ic, x - ic / 2, y - ic / 2) } });
+    label(p.n.length > 26 ? p.n.slice(0, 25) + '…' : p.n, x, y + r + 10 * k, 9 * k, 0xffffff, 0x1c1512, 0.9);
+  });
+  return R;
 }
 
 /* ---------- Outils ---------- */
