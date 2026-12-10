@@ -5,6 +5,7 @@ const CLIENT_ID = '561176652663-381m3emr36a8so4usunrovid3suel5jm.apps.googleuser
 const SESSION_DAYS = 30;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const LINKS = ['townhall', 'relic', 'safehouse']; // batiments de la carte de guerre suivis par les membres
+const MAKE = ['tunnel', 'bunker', 'encampment']; // structures qu'un membre pose a la main sur la carte
 const ROLES = ['admin', 'member', 'pending', 'blocked'];
 const HEAD = {
   Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'portee', 'cle_api'],
@@ -70,16 +71,17 @@ function route_(req) {
   if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('s_' + req.session); return true; }
   if (a === 'setPseudo' && !req.email && !req.id) return setPseudo_(u, u, req.pseudo);
   if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
-  if (a === 'list') return list_();
+  if (a === 'list') return list_(u);
   if (a === 'update') return update_(u, req);
   if (a === 'link') return link_(u, req);
   if (a === 'history') return { now: Date.now(), war: war_(), rows: history_() };
+  // structures posees a la main : chaque membre en pose et gere les siennes, un admin les gere toutes (own_)
+  if (a === 'create') return create_(u, req);
+  if (a === 'edit') return edit_(u, req);
+  if (a === 'move') return move_(u, req);
+  if (a === 'delete') return delete_(u, req);
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
-    case 'create': return create_(u, req);
-    case 'edit': return edit_(u, req);
-    case 'move': return move_(u, req);
-    case 'delete': return delete_(u, req);
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
     case 'setRole': return setRole_(u, req);
     case 'setPseudo': return adminUser_(setPseudo_(u, target_(req), req.pseudo, true), u);
@@ -243,8 +245,11 @@ function who_(v) {
 }
 
 /* ---------- Structures ---------- */
-function list_() {
-  return { now: Date.now(), war: war_(), structures: structures_().map(strPub_), recent: recent_(15), points: points_().map(strPub_) };
+function list_(u) {
+  return {
+    now: Date.now(), war: war_(), structures: structures_().map(function (s) { return strPub_(s, u); }), recent: recent_(15),
+    points: points_().map(function (p) { return strPub_(p); })
+  };
 }
 
 function structures_() {
@@ -260,10 +265,22 @@ function strObj_(r, row) {
   };
 }
 
-function strPub_(s) {
+// u : compte qui demande, ajoute mine (structure qu'il peut modifier, deplacer et supprimer sans etre admin)
+function strPub_(s, u) {
   const o = {};
   Object.keys(s).forEach(function (k) { if (k !== 'row') o[k] = k === 'updatedBy' || k === 'createdBy' ? who_(s[k]) : s[k]; });
+  if (u) o.mine = mine_(u, s);
   return o;
+}
+
+/* Structure posee a la main par ce compte : cree_par garde son e-mail (affiche avec son pseudo actuel). */
+function mine_(u, s) {
+  return !s.apiKey && String(s.createdBy).toLowerCase() === u.email;
+}
+
+function own_(u, s) {
+  if (u.role !== 'admin' && !mine_(u, s)) throw new Error('forbidden');
+  return s;
 }
 
 function findStr_(id) {
@@ -316,7 +333,7 @@ function apply_(u, s, v) {
   s.updatedBy = u.pseudo || u.email;
   writeStr_(s);
   log_(u, s, v.hasM ? 'stock' : 'conso', known ? before : '', added);
-  return strPub_(s);
+  return strPub_(s, u);
 }
 
 /* Premiere saisie d'un membre sur un hotel de ville, une relique ou une safe house de la carte de guerre :
@@ -349,7 +366,7 @@ function link_(u, req) {
 }
 
 function create_(u, req) {
-  if (TYPES.indexOf(req.type) < 0) throw new Error('invalid_type');
+  if ((u.role === 'admin' ? TYPES : MAKE).indexOf(req.type) < 0) throw new Error('invalid_type');
   const name = str_(req.name, 1, 60);
   const note = str_(req.note, 0, 500);
   const region = str_(req.region, 0, 60);
@@ -359,21 +376,21 @@ function create_(u, req) {
     const now = Date.now();
     const s = {
       id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: note,
-      region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.pseudo || u.email,
+      region: region, x: x, y: y, msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: u.email,
       range: req.type === 'tunnel' ? range_(req.range) : null, apiKey: ''
     };
     sheet_('Structures').appendRow(strRow_(s));
     log_(u, s, 'create', '', '');
-    return strPub_(s);
+    return strPub_(s, u);
   });
 }
 
 function edit_(u, req) {
   const name = str_(req.name, 1, 60);
   const note = str_(req.note, 0, 500);
-  const type = req.type && TYPES.indexOf(req.type) >= 0 ? req.type : null;
+  const type = req.type && (u.role === 'admin' ? TYPES : MAKE).indexOf(req.type) >= 0 ? req.type : null;
   return locked_(function () {
-    const s = findStr_(req.id);
+    const s = own_(u, findStr_(req.id));
     s.name = name;
     s.note = note;
     if (type && !s.apiKey) s.type = type;
@@ -381,7 +398,7 @@ function edit_(u, req) {
     if (s.type !== 'tunnel') s.range = null;
     writeStr_(s);
     log_(u, s, 'edit', '', '');
-    return strPub_(s);
+    return strPub_(s, u);
   });
 }
 
@@ -390,20 +407,20 @@ function move_(u, req) {
   const y = Math.round(num_(req.y, 0, 1e6));
   const region = str_(req.region, 0, 60);
   return locked_(function () {
-    const s = findStr_(req.id);
+    const s = own_(u, findStr_(req.id));
     if (s.apiKey) throw new Error('forbidden');
     s.x = x;
     s.y = y;
     s.region = region;
     writeStr_(s);
     log_(u, s, 'move', '', '');
-    return strPub_(s);
+    return strPub_(s, u);
   });
 }
 
 function delete_(u, req) {
   return locked_(function () {
-    const s = findStr_(req.id);
+    const s = own_(u, findStr_(req.id));
     sheet_('Structures').deleteRow(s.row);
     log_(u, s, 'delete', '', '');
     return true;

@@ -25,6 +25,8 @@ export async function call(action, p = {}) {
 const KEY = 'krgg.demo.v3';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
+const MAKE = ['tunnel', 'bunker', 'encampment'];
+const DEMO_MEMBER = new URLSearchParams(location.search).get('demo') === 'member'; // ?demo=member : vue d'un membre
 
 export function initMock(meta) {
   try { M = JSON.parse(localStorage.getItem(KEY)); } catch (e) { M = null; }
@@ -83,7 +85,12 @@ function save() { localStorage.setItem(KEY, JSON.stringify(M)); }
 const wait = v => new Promise(r => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 120));
 const est = (s, now) => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
 const find = id => { const s = M.structures.find(x => x.id === id); if (!s) throw new ApiError('not_found'); return s; };
-const me = () => M.users[0];
+const me = () => M.users[DEMO_MEMBER ? 2 : 0];
+const admin = () => me().role === 'admin';
+// comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
+const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
+const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new ApiError('forbidden'); return s; };
+const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0] });
@@ -108,13 +115,14 @@ function apply(s, v, now) {
 
 async function mock(a, p) {
   const now = Date.now();
+  if ((ADMIN.includes(a) || (a === 'setPseudo' && p.id)) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
     case 'me': out = me(); break;
     case 'logout': out = true; break;
-    case 'list': out = { now, war: M.war, structures: M.structures, recent: M.hist.slice(-15).reverse(), points: M.points }; break;
+    case 'list': out = { now, war: M.war, structures: M.structures.map(pub), recent: M.hist.slice(-15).reverse(), points: M.points }; break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
-    case 'update': out = apply(find(p.id), vals(p), now); break;
+    case 'update': out = pub(apply(find(p.id), vals(p), now)); break;
     case 'link': {
       if (!LINKS.includes(p.type)) throw new ApiError('invalid_type');
       const v = vals(p);
@@ -126,19 +134,19 @@ async function mock(a, p) {
           msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: me().pseudo, range: null, apiKey: key };
         M.structures.push(s); log(s, 'create', null, null);
       }
-      out = apply(s, v, now); break;
+      out = pub(apply(s, v, now)); break;
     }
     case 'create': {
-      if (!TYPES.includes(p.type)) throw new ApiError('invalid_type');
+      if (!(admin() ? TYPES : MAKE).includes(p.type)) throw new ApiError('invalid_type');
       const s = { id: 'D' + now.toString(36), type: p.type, name: str(p.name, 1, 60), note: str(p.note, 0, 500), region: p.region || '',
         x: Math.round(p.x), y: Math.round(p.y), msup: 0, conso: 0, updatedAt: 0, updatedBy: '', createdAt: now, createdBy: me().pseudo,
-        range: p.type === 'tunnel' ? (p.range === undefined || p.range === '' ? 100 : Math.round(num(p.range, 0, 100))) : null };
-      M.structures.push(s); log(s, 'create', null, null); out = s; break;
+        range: p.type === 'tunnel' ? (p.range === undefined || p.range === '' ? 100 : Math.round(num(p.range, 0, 100))) : null, apiKey: '', by: me().email };
+      M.structures.push(s); log(s, 'create', null, null); out = pub(s); break;
     }
     case 'edit': {
-      const s = find(p.id); s.name = str(p.name, 1, 60); s.note = str(p.note, 0, 500); if (TYPES.includes(p.type)) s.type = p.type;
+      const s = own(find(p.id)); s.name = str(p.name, 1, 60); s.note = str(p.note, 0, 500); if ((admin() ? TYPES : MAKE).includes(p.type) && !s.apiKey) s.type = p.type;
       s.range = s.type === 'tunnel' ? (p.range === undefined ? (s.range ?? 100) : Math.round(num(p.range, 0, 100))) : null;
-      log(s, 'edit', null, null); out = s; break;
+      log(s, 'edit', null, null); out = pub(s); break;
     }
     case 'pointCreate': {
       if (p.kind === 'api' && M.points.some(x => x.apiKey === p.apiKey)) throw new ApiError('duplicate');
@@ -154,8 +162,8 @@ async function mock(a, p) {
       out = q; break;
     }
     case 'pointDelete': M.points = M.points.filter(x => x.id !== p.id); out = true; break;
-    case 'move': { const s = find(p.id); if (s.apiKey) throw new ApiError('forbidden'); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = s; break; }
-    case 'delete': { const s = find(p.id); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
+    case 'move': { const s = own(find(p.id)); if (s.apiKey) throw new ApiError('forbidden'); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = pub(s); break; }
+    case 'delete': { const s = own(find(p.id)); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users.map(aview); break;
     case 'setRole': {
       const u = M.users.find(x => uid(x) === p.id); if (!u) throw new ApiError('not_found');

@@ -78,6 +78,8 @@ const now = () => Date.now() + S.offset;
 const nf = v => new Intl.NumberFormat(locale()).format(Math.round(v));
 const nf1 = v => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v);
 const isAdmin = () => S.user && S.user.role === 'admin';
+// structure : un admin les gère toutes, un membre celles qu'il a posées (mine, calculé par le script)
+const canManage = s => isAdmin() || !!(s && s.mine);
 const byId = id => S.structures.find(s => s.id === id);
 const fdate = ms => new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(ms);
 const fday = ms => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
@@ -486,12 +488,12 @@ function pageMap() {
   if (S.query.point) { const p = S.points.find(x => x.id === S.query.point); if (p) focusPoint(p); }
   if (S.go) { const g = S.go; S.go = null; goTo(g); }
 }
-// boutons d'ajout (admins), dans la barre du haut quand la carte est ouverte
+// boutons d'ajout dans la barre du haut quand la carte est ouverte : structure pour tous, réserve MSUP pour les admins
 function renderActs() {
   const box = $('#tbacts'); if (!box) return;
   const b = (id, icon, k, cls = '') => `<button class="btn ${cls}" id="${id}" title="${te(k)}" aria-label="${te(k)}">${icon}<span>${te(k)}</span></button>`;
-  box.innerHTML = S.page === 'map' && isAdmin()
-    ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button><button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>`
+  box.innerHTML = S.page === 'map'
+    ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button>${isAdmin() ? `<button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>` : ''}`
     : S.page === 'bunker' ? b('bknew', I.plus, 'bk.new', 'brass') + b('bkplans', I.folder, 'bk.plans') + b('bkshare', I.link, 'bk.share') + b('bkimg', I.image, 'bk.image')
     : '';
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
@@ -767,7 +769,7 @@ function openCard(id) {
   keepVisible(ll(s.x, s.y));
   $('#cclose').addEventListener('click', closeCard);
   $('#cform').addEventListener('submit', e => saveCard(e, id));
-  if (isAdmin()) {
+  if (canManage(s)) {
     $('#cedit').addEventListener('click', () => editCard(id));
     if ($('#cmove')) $('#cmove').addEventListener('click', () => startMove(id));
     $('#cdel').addEventListener('click', () => removeStructure(id));
@@ -777,7 +779,8 @@ function cardHTML(s) {
   const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null;
   const meta = it ? (W.nameOf(it.t, lang()) === t('type.' + s.type) ? '' : W.nameOf(it.t, lang()) + t('sep')) + teamName(it.team) : '';
   return `${cardHead(te('type.' + s.type), esc(s.name), esc(s.region + t('sep') + t('card.rangeShort', { m: rangeOf(s) })),
-      `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`, (meta ? `<p class="cmeta">${esc(meta)}</p>` : '') + (s.note ? `<p class="cnote">${esc(s.note)}</p>` : ''))}
+      `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`, (meta ? `<p class="cmeta">${esc(meta)}</p>` : '') + (s.note ? `<p class="cnote">${esc(s.note)}</p>` : '')
+      + (s.createdAt ? `<p class="cmeta">${te('res.by', { who: s.createdBy || '?', d: fday(s.createdAt) })}</p>` : ''))}
     <div class="cblock s-${st}" data-sc="${esc(s.id)}"><p class="lbl">${te('card.left')}</p>
       <p class="cleft" data-left="${esc(s.id)}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
       <p class="cwhen" data-when="${esc(s.id)}">${esc(whenText(s))}</p></div>
@@ -790,7 +793,7 @@ function cardHTML(s) {
       <p class="ferr" id="ferr" role="alert"></p>
       ${okBtn(te('card.save'))}
     </form>
-    ${isAdmin() ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" id="cmove">${te('card.move')}</button>`}<button class="btn danger" id="cdel">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}`;
+    ${canManage(s) ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" id="cmove">${te('card.move')}</button>`}<button class="btn danger" id="cdel">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}`;
 }
 function refreshCard() {
   if (!S.card || S.card.k !== 'structure' || !$('#card') || $('#card').hidden || !$('#cform')) return;
