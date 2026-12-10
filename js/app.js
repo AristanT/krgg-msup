@@ -233,7 +233,7 @@ function discordGo(prompt = 'none') {
   const a = new Uint8Array(16); crypto.getRandomValues(a);
   const st = [...a].map(b => b.toString(16).padStart(2, '0')).join('');
   try { sessionStorage.setItem(OAUTH, JSON.stringify({ s: st, h: location.hash || '', p: prompt })); } catch (e) { /* stockage bloqué : la vérification échouera */ }
-  location.href = 'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: CONFIG.DISCORD_ID, response_type: 'code', redirect_uri: CONFIG.REDIRECT, scope: 'identify', state: st, prompt });
+  location.href = 'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: CONFIG.DISCORD_ID, response_type: 'code', redirect_uri: CONFIG.REDIRECT, scope: 'identify guilds.members.read', state: st, prompt });
 }
 // retour de Discord : ?code=…&state=… (ou ?error=…), puis l'adresse redevient propre
 async function discordBack(qs) {

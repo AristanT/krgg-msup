@@ -1,8 +1,10 @@
 /* KRGG HOME - API (Google Apps Script)
    A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu).
-   Connexion par Discord : proprietes du script DISCORD_CLIENT_SECRET et DISCORD_BOT_TOKEN (jamais dans le repo). */
+   Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles), jamais dans le repo. */
 
-/* ---------- Discord : application « KRGG HOME » (connexion) et son bot sans droits (grades, photo, presence sur le serveur) ---------- */
+/* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
+   (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
+   Le bot, facultatif, ne sert qu'aux noms et couleurs des roles. ---------- */
 const DC_CLIENT_ID = '1580670637133795526';
 const DC_GUILD = '815567975603109909';                      // serveur Discord KRGG
 const DC_OWNER = '882630896421863524';                      // proprietaire de l'appli : toujours admin
@@ -16,6 +18,7 @@ const DC_RANKS = [
 ];
 // admins de l'appli d'office : admin, modo, Foxhole GM, Officer FOX
 const DC_ADMINS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];
+const DC_NAMES = { '1063679626884436050': 'Admin', '1447590668083003493': 'Modo' }; // noms de secours (le reste : DC_RANKS)
 const DC_SYNC = 30 * 6e4;                                   // profil Discord relu au plus toutes les 30 min
 const SESSION_DAYS = 30;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
@@ -111,23 +114,21 @@ function route_(req) {
 }
 
 /* ---------- Connexion / sessions ---------- */
-// le site renvoie le code donne par Discord : jeton (une fois) -> compte Discord -> fiche de membre du serveur KRGG (bot)
+// le site renvoie le code donne par Discord : jeton de la personne -> compte Discord -> fiche de membre du serveur KRGG
 function login_(req) {
   const code = str_(req.code, 6, 200);
-  const P = PropertiesService.getScriptProperties();
-  const secret = String(P.getProperty('DISCORD_CLIENT_SECRET') || '').trim();
-  if (!secret || !String(P.getProperty('DISCORD_BOT_TOKEN') || '').trim()) throw new Error('discord_props');
+  const secret = dcSecret_();
+  if (!secret) throw new Error('discord_props');
   const tk = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + secret, form: { grant_type: 'authorization_code', code: code, redirect_uri: DC_REDIRECT } });
   if (!tk.code || tk.code >= 500 || tk.code === 429) throw new Error('discord_down');
   if (tk.code !== 200 || !tk.json || !tk.json.access_token) throw new Error('auth');
-  const me = dcFetch_(DC_API + '/users/@me', { bearer: tk.json.access_token });
-  if (!me.code || me.code >= 500 || me.code === 429) throw new Error('discord_down');
-  if (me.code !== 200 || !me.json || !me.json.id) throw new Error('auth');
-  const id = String(me.json.id), own = id === DC_OWNER;
-  let pr = dcProfile_(id, me.json);
+  const rd = dcRead_(tk.json.access_token);
+  const id = String(rd.me.id), own = id === DC_OWNER;
+  let pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
   if (!pr && !own) throw new Error('not_member');
   if (!own && !dcAllowed_(pr.roles)) throw new Error('no_role');
-  if (!pr) pr = dcBasic_(me.json);
+  if (!pr) pr = dcBasic_(rd.me);
+  dcTokSave_(id, tk.json);
   return locked_(function () {
     const key = 'd:' + id;
     let u = getUser_(key);
@@ -140,7 +141,7 @@ function login_(req) {
     if (u.role === 'blocked') throw new Error('blocked');
     purgeSessions_();
     const sid = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-    P.setProperty('s_' + sid, JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 }));
+    PropertiesService.getScriptProperties().setProperty('s_' + sid, JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 }));
     return { session: sid, user: pub_(u) };
   });
 }
@@ -214,7 +215,7 @@ function adminUser_(t, me) {
   const R = dcRoles_();
   const roles = t.roles.map(function (id) {
     const g = R[id], k = DC_RANKS.filter(function (x) { return x[0] === id; })[0];
-    return g ? { n: g.n, c: g.c, p: g.p } : k ? { n: k[1], c: '', p: 0 } : null;
+    return g ? { n: g.n, c: g.c, p: g.p } : k ? { n: k[1], c: '', p: 50 - DC_RANKS.indexOf(k) } : DC_NAMES[id] ? { n: DC_NAMES[id], c: '', p: 60 } : null;
   }).filter(Boolean).sort(function (a, b) { return b.p - a.p; }).map(function (x) { return { n: x.n, c: x.c }; });
   return {
     id: uid_(t.email), pseudo: t.pseudo, role: t.role, createdAt: t.createdAt, lastSeen: t.lastSeen, self: t.email === me.email, owner: t.email === owner_(),
@@ -235,7 +236,7 @@ function usersHead_() {
   }
 }
 
-/* ---------- Discord : profil du membre lu par le bot ---------- */
+/* ---------- Discord : appels a l'API, fiche de membre, jetons ---------- */
 function dcFetch_(url, o) {
   const h = { 'User-Agent': 'DiscordBot (https://aristant.github.io/krgg-msup, 1.0)' };
   if (o.bot) h.Authorization = 'Bot ' + String(PropertiesService.getScriptProperties().getProperty('DISCORD_BOT_TOKEN') || '').trim();
@@ -259,39 +260,76 @@ function discordTest() {
   const all = PropertiesService.getScriptProperties().getProperties();
   const sec = String(all.DISCORD_CLIENT_SECRET || '').trim(), tok = String(all.DISCORD_BOT_TOKEN || '').trim();
   const say = function (ok, txt) { Logger.log((ok ? 'OK - ' : 'PROBLEME - ') + txt); return ok; };
-  Logger.log('Proprietes du script (hors sessions) : ' + Object.keys(all).filter(function (k) { return k.indexOf('s_') !== 0; }).sort().join(', '));
-  say(!!sec, 'DISCORD_CLIENT_SECRET ' + (sec ? 'present' : 'absent : ajoute-le avec ce nom exact (portail Discord > OAuth2 > Reset Secret)'));
-  say(!!tok, 'DISCORD_BOT_TOKEN ' + (tok ? 'present' : 'absent : ajoute-le avec ce nom exact (portail Discord > Bot > Reset Token)'));
-  if (sec) {
-    const c = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + sec, form: { grant_type: 'client_credentials', scope: 'identify' } });
-    say(c.code !== 401, 'Client Secret ' + (c.code === 200 ? 'accepte par Discord' : c.code === 401 ? 'refuse : refais Reset Secret (OAuth2) et recolle-le dans DISCORD_CLIENT_SECRET' : 'reponse ' + c.code + ' ' + c.text));
+  Logger.log('Proprietes du script (hors sessions et jetons) : ' + Object.keys(all).filter(function (k) { return k.indexOf('s_') !== 0 && k.indexOf('dt_') !== 0; }).sort().join(', '));
+  if (!say(!!sec, 'DISCORD_CLIENT_SECRET ' + (sec ? 'present' : 'absent : ajoute-le avec ce nom exact (portail Discord > OAuth2 > Reset Secret)'))) return;
+  // jeton du proprietaire de l'application : meme lecture de la fiche que pendant la connexion
+  let c = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + sec, form: { grant_type: 'client_credentials', scope: 'identify guilds.members.read' } });
+  let full = true;
+  if (c.code === 400) { full = false; c = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + sec, form: { grant_type: 'client_credentials', scope: 'identify' } }); }
+  if (!say(c.code === 200, 'Client Secret ' + (c.code === 200 ? 'accepte par Discord' : c.code === 401 ? 'refuse : refais Reset Secret (OAuth2) et recolle-le dans DISCORD_CLIENT_SECRET' : 'reponse ' + c.code + ' ' + c.text))) return;
+  if (full) {
+    let rd = null, err = '';
+    try { rd = dcRead_(c.json.access_token); } catch (e) { err = e.message; }
+    if (err) say(false, 'Lecture de ta fiche sur le serveur : ' + err + (err === 'discord_blocked' ? ' (Discord bloque les appels du script Google)' : ''));
+    else if (say(!!rd.m, 'Ta fiche sur le serveur KRGG ' + (rd.m ? 'lue : ' + (rd.m.nick || rd.me.global_name || rd.me.username) + ', ' + (rd.m.roles || []).length + ' roles' : 'introuvable : le compte proprietaire de l\'application n\'est pas sur le serveur'))) {
+      const rk = dcRank_((rd.m.roles || []).map(String));
+      Logger.log('Grade affiche : ' + (rk ? rk.n : 'aucun (admin d\'office quand meme)'));
+    }
+  } else Logger.log('Info - lecture de la fiche non testable ici : essaie la connexion sur le site');
+  if (!tok) Logger.log('Info - pas de bot (facultatif) : noms des grades par defaut, sans couleur');
+  else {
+    const r = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true });
+    Logger.log((r.code === 200 ? 'OK - ' : 'Info - ') + 'Noms et couleurs des roles par le bot : ' + (r.code === 200 ? r.json.length + ' roles' : 'indisponibles (' + r.code + '), noms par defaut utilises'));
   }
-  if (!tok) return;
-  const b = dcFetch_(DC_API + '/users/@me', { bot: true });
-  if (!say(b.code === 200, 'Token du bot ' + (b.code === 200 ? 'accepte : bot ' + b.json.username : 'refuse (' + b.code + ') : refais Reset Token (Bot) et recolle-le dans DISCORD_BOT_TOKEN, sans espace ni « Bot » devant'))) return;
-  const g = dcFetch_(DC_API + '/users/@me/guilds', { bot: true });
-  const list = g.code === 200 && Array.isArray(g.json) ? g.json : [];
-  Logger.log('Serveurs ou est le bot : ' + (list.length ? list.map(function (x) { return x.name + ' (' + x.id + ')'; }).join(', ') : 'aucun'));
-  if (!say(list.some(function (x) { return String(x.id) === DC_GUILD; }), 'Bot sur le serveur KRGG (' + DC_GUILD + ')' + (list.length ? '' : ' : ajoute-le avec https://discord.com/oauth2/authorize?client_id=' + DC_CLIENT_ID + '&scope=bot&permissions=0'))) return;
-  const m = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/members/' + DC_OWNER, { bot: true });
-  if (!say(m.code === 200, 'Fiche du proprietaire sur le serveur ' + (m.code === 200 ? 'lue : ' + (m.json.nick || (m.json.user && m.json.user.username)) + ', ' + (m.json.roles || []).length + ' roles' : 'illisible (' + m.code + ') ' + m.text))) return;
-  const rk = dcRank_((m.json.roles || []).map(String));
-  Logger.log('Grade affiche pour le proprietaire : ' + (rk ? rk.n : 'aucun (admin d\'office quand meme)'));
-  Logger.log('Tout est pret : reconnecte-toi sur le site.');
+  CacheService.getScriptCache().remove('dc_roles');
+  Logger.log('Fin du test : si tout est OK, reconnecte-toi sur le site.');
 }
 
-// fiche de la personne sur le serveur KRGG ; null si elle n'y est pas (ou plus)
-function dcProfile_(id, user) {
-  const r = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/members/' + id, { bot: true });
-  if (r.code === 404 && r.json && (r.json.code === 10007 || r.json.code === 10013)) return null;
-  if (r.code === 401) throw new Error('discord_bot');                     // token du bot refuse
-  if (r.code === 403 || r.code === 404) throw new Error('discord_guild');  // bot absent du serveur KRGG
+const dcSecret_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_CLIENT_SECRET') || '').trim();
+const dcBot_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_BOT_TOKEN') || '').trim();
+
+// reponse de Discord : Discord absent, jeton refuse (se reconnecter), ou bloque (40333)
+function dcCheck_(r) {
+  if (!r.code || r.code >= 500 || r.code === 429) throw new Error('discord_down');
+  if (r.code === 403 && r.json && r.json.code === 40333) throw new Error('discord_blocked');
+  if (r.code === 401 || r.code === 403) throw new Error('auth');
   if (r.code !== 200 || !r.json) throw new Error('discord_down');
-  const m = r.json, us = m.user || user || {};
+}
+
+// compte Discord et fiche de membre du serveur KRGG (m : null si la personne n'y est pas, ou plus)
+function dcRead_(token) {
+  const me = dcFetch_(DC_API + '/users/@me', { bearer: token });
+  dcCheck_(me);
+  const m = dcFetch_(DC_API + '/users/@me/guilds/' + DC_GUILD + '/member', { bearer: token });
+  if (m.code === 404) return { me: me.json, m: null };
+  dcCheck_(m);
+  return { me: me.json, m: m.json };
+}
+
+function dcProfile_(id, user, m) {
+  const us = m.user || user || {};
   return {
     name: String(m.nick || us.global_name || us.username || '').slice(0, 32), username: String(us.username || ''),
     avatar: dcAvatar_(id, us, m), roles: (m.roles || []).map(String), joined: m.joined_at ? Date.parse(m.joined_at) || 0 : 0, created: dcSnow_(id)
   };
+}
+
+// jeton Discord de la personne, garde dans les proprietes du script (dt_<id>) pour relire sa fiche ; renouvele avant expiration
+function dcTokSave_(id, j) {
+  PropertiesService.getScriptProperties().setProperty('dt_' + id, JSON.stringify({ a: j.access_token, r: j.refresh_token || '', x: Date.now() + (Number(j.expires_in) || 604800) * 1000 }));
+}
+function dcTok_(id) {
+  const P = PropertiesService.getScriptProperties(), raw = P.getProperty('dt_' + id);
+  let t = null;
+  try { t = JSON.parse(raw || 'null'); } catch (e) { t = null; }
+  if (!t) return null;
+  if (t.x - Date.now() > 36e5) return t.a;
+  if (!t.r) return null;
+  const r = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + dcSecret_(), form: { grant_type: 'refresh_token', refresh_token: t.r } });
+  if (!r.code || r.code >= 500 || r.code === 429) throw new Error('discord_down');
+  if (r.code !== 200 || !r.json || !r.json.access_token) { P.deleteProperty('dt_' + id); return null; }
+  dcTokSave_(id, r.json);
+  return r.json.access_token;
 }
 
 function dcBasic_(us) {
@@ -317,15 +355,16 @@ function dcRoles_() {
   if (DC_ROLES_) return DC_ROLES_;
   const c = CacheService.getScriptCache(), hit = c.get('dc_roles');
   if (hit) { try { DC_ROLES_ = JSON.parse(hit); return DC_ROLES_; } catch (e) { DC_ROLES_ = null; } }
-  const r = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true });
   const m = {};
+  const r = dcBot_() ? dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true }) : { code: 0 };
   if (r.code === 200 && Array.isArray(r.json)) {
     r.json.forEach(function (x) {
       const col = Number((x.colors && x.colors.primary_color) || x.color || 0);
       m[String(x.id)] = { n: String(x.name), c: col ? '#' + ('00000' + col.toString(16)).slice(-6) : '', p: Number(x.position) || 0 };
     });
-    c.put('dc_roles', JSON.stringify(m), 21600);
   }
+  // sans bot (ou bot bloque) : noms par defaut, nouvel essai dans 1 h
+  c.put('dc_roles', JSON.stringify(m), Object.keys(m).length ? 21600 : 3600);
   DC_ROLES_ = m;
   return m;
 }
@@ -362,14 +401,24 @@ function dcApply_(u, pr) {
 // profil relu au plus toutes les 30 min : grade et photo a jour ; acces retire si la personne quitte le serveur ou perd son grade
 function dcFresh_(u) {
   if (Date.now() - u.sync < DC_SYNC) return u;
-  const own = u.email === owner_();
-  let pr;
-  try { pr = dcProfile_(u.email.slice(2)); }
-  catch (e) {
-    // Discord ou le bot ne repondent pas : on garde l'acces, nouvel essai dans 5 min
+  const id = u.email.slice(2), own = u.email === owner_(), P = PropertiesService.getScriptProperties();
+  let rd;
+  try {
+    const tok = dcTok_(id);
+    if (!tok) throw new Error('auth');
+    rd = dcRead_(tok);
+  } catch (e) {
+    if (e.message === 'auth') {
+      // plus de jeton valable : il faut se reconnecter avec Discord (un clic)
+      P.deleteProperty('dt_' + id);
+      killSessions_(u.email);
+      throw e;
+    }
+    // Discord ne repond pas ou bloque : on garde l'acces, nouvel essai dans 5 min
     sheet_('Utilisateurs').getRange(u.row, 12).setValue(new Date(Date.now() - DC_SYNC + 5 * 6e4));
     return u;
   }
+  const pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
   if (!own && (!pr || !dcAllowed_(pr.roles))) {
     locked_(function () {
       const sh = sheet_('Utilisateurs');
@@ -377,11 +426,11 @@ function dcFresh_(u) {
       if (pr) sh.getRange(u.row, 9).setValue(JSON.stringify(pr.roles));
       sh.getRange(u.row, 12).setValue(new Date());
       killSessions_(u.email);
+      P.deleteProperty('dt_' + id);
     });
     throw new Error(pr ? 'no_role' : 'not_member');
   }
-  if (!pr) { sheet_('Utilisateurs').getRange(u.row, 12).setValue(new Date()); return u; }
-  return locked_(function () { return dcApply_(u, pr); });
+  return locked_(function () { return dcApply_(u, pr || dcBasic_(rd.me)); });
 }
 
 let SALT_ = null;
