@@ -86,6 +86,16 @@ function index() {
   if (!D.batiments.some(b => b.id === ST.b)) ST.b = 'Factory';
 }
 
+// ligne de commande du calculateur pour produire n objets du stock (clé Code ou Code:c, q unités par caisse), ou null
+export async function orderFor(key, n, q) {
+  await load();
+  const crate = key.endsWith(':c'), c = crate ? key.slice(0, -2) : key, all = [...R.values()].filter(r => r.c === c);
+  const r = crate ? all.find(x => x.u === 'crate' && !x.mpf) || all.find(x => x.u === 'crate') || all.find(x => x.u === 'out') : all.find(x => x.u === 'veh' || x.u === 'struct');
+  if (!r || n <= 0) return null;
+  const big = r.g === 'Vehicles' || r.g === 'Structures';
+  return [r.k, r.u === 'out' ? n * (q || 1) : r.mpf && big ? Math.ceil(n / (r.per || 1)) : n];
+}
+
 /* ---------- calculs ---------- */
 // commandes MPF : au plus « max » caisses, au moins « min » (la dernière prend des caisses à l'avant-dernière)
 export function split(n, max, min) {

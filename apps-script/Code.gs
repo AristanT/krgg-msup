@@ -572,15 +572,16 @@ function warEnd_() {
    son identifiant va dans la propriete du script STOCK_SHEET_ID). Onglets :
      Stockpiles : un stockpile par ligne, contenu actuel en JSON (lu par l'app)
      Journal    : une ligne par saisie, avec les objets qui ont change (avant, apres)
-     Objectifs  : minimum de caisses voulu pour le stock global, par objet
+     Objectifs  : minimum de caisses voulu par objet : partout, dans un hexagone (H:nom) ou une ville (V:hexagone|ville)
      puis un onglet par stockpile : une ligne par objet deja vu, une colonne par saisie (la plus recente a gauche).
    Une saisie = l'export du jeu colle dans l'app : il remplace tout le contenu du stockpile. */
 const STOCK_ROLES = ['admin']; // apres la beta : ['admin', 'member']
 const STOCK_HEAD = {
-  Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies'],
+  Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu'],
   Journal: ['date', 'date_jeu', 'stockpile_id', 'stockpile', 'email', 'pseudo', 'action', 'objets', 'caisses', 'changements', 'guerre'],
-  Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par']
+  Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee']
 };
+const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type de stockpile : Front, Midline, Backline, zone de farm
 const STOCK_FIXED = 4; // colonnes fixes d'un onglet de stockpile : ordre, cle, objet, categorie
 const STOCK_KEEP = 200; // saisies gardees en colonnes dans l'onglet d'un stockpile (le journal garde tout)
 const STOCK_BAT = { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à Avions' };
@@ -612,6 +613,7 @@ function stockSs_() {
   return STOCK_SS_;
 }
 
+const STOCK_CHECKED_ = {};
 function stockSheet_(n) {
   const ss = stockSs_();
   let sh = ss.getSheetByName(n);
@@ -620,7 +622,11 @@ function stockSheet_(n) {
     sh.appendRow(STOCK_HEAD[n]);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, STOCK_HEAD[n].length).setFontWeight('bold');
+  } else if (!STOCK_CHECKED_[n] && sh.getLastColumn() < STOCK_HEAD[n].length) {
+    // colonnes ajoutees par une mise a jour : on complete la ligne d'en-tete, sans toucher aux donnees
+    sh.getRange(1, 1, 1, STOCK_HEAD[n].length).setValues([STOCK_HEAD[n]]).setFontWeight('bold');
   }
+  STOCK_CHECKED_[n] = true;
   return sh;
 }
 
@@ -651,7 +657,8 @@ function stockPiles_() {
     return {
       row: i + 2, id: String(r[0]), key: String(r[1]), hex: String(r[2]), town: String(r[3]), type: String(r[4]), name: String(r[5]),
       code: String(r[6]), note: String(r[7]), x: Number(r[8]) || 0, y: Number(r[9]) || 0, at: ms_(r[10]), savedAt: ms_(r[11]),
-      by: String(r[12] || ''), createdAt: ms_(r[13]), createdBy: String(r[14] || ''), tab: String(r[15]), items: items, saves: Number(r[17]) || 0
+      by: String(r[12] || ''), createdAt: ms_(r[13]), createdBy: String(r[14] || ''), tab: String(r[15]), items: items, saves: Number(r[17]) || 0,
+      role: STOCK_ROLE.indexOf(String(r[18] || '')) > 0 ? String(r[18]) : '', place: String(r[19] || '')
     };
   }).filter(function (p) { return p.id; });
 }
@@ -659,22 +666,67 @@ function stockPiles_() {
 function stockRow_(p) {
   return [p.id, p.key, safe_(p.hex), safe_(p.town), safe_(p.type), safe_(p.name), safe_(p.code), safe_(p.note), p.x, p.y,
     p.at ? new Date(p.at) : '', p.savedAt ? new Date(p.savedAt) : '', safe_(p.by), p.createdAt ? new Date(p.createdAt) : '',
-    safe_(p.createdBy), p.tab, JSON.stringify(p.items), p.saves];
+    safe_(p.createdBy), p.tab, JSON.stringify(p.items), p.saves, p.role || '', safe_(p.place || '')];
 }
 
 function stockPub_(p) {
   return { id: p.id, hex: p.hex, town: p.town, type: p.type, name: p.name, code: p.code, note: p.note, x: p.x, y: p.y,
-    at: p.at, savedAt: p.savedAt, by: who_(p.by), createdAt: p.createdAt, items: p.items, saves: p.saves };
+    at: p.at, savedAt: p.savedAt, by: who_(p.by), createdAt: p.createdAt, items: p.items, saves: p.saves, role: p.role || '', place: p.place || '' };
 }
 
+// objectifs : [{ key, scope, n }] ; scope vide = tous les stockpiles, H:hexagone, V:hexagone|ville
 function stockGoals_() {
-  const out = {};
-  stockRows_('Objectifs').forEach(function (r) { if (r[0] && Number(r[1]) > 0) out[String(r[0])] = Number(r[1]); });
-  return out;
+  return stockRows_('Objectifs').filter(function (r) { return r[0] && Number(r[1]) > 0; })
+    .map(function (r) { return { key: String(r[0]), scope: String(r[4] || ''), n: Number(r[1]) }; });
 }
 
 function stockList_(u) {
-  return { now: Date.now(), war: war_(), piles: stockPiles_().map(stockPub_), goals: stockGoals_(), admin: u.role === 'admin' };
+  let piles = stockPiles_();
+  if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
+  return { now: Date.now(), war: war_(), piles: piles.map(stockPub_), goals: stockGoals_(), admin: u.role === 'admin' };
+}
+
+/* Ville d'un stockpile : lieu « Major » le plus proche (API Foxhole, comme les messages Discord).
+   L'export du jeu donne le lieu le plus proche, parfois un lieu-dit : il est garde dans la colonne lieu. */
+function stockRegion_(meta, hex) {
+  if (!meta) return null;
+  if (meta.byName[hex]) return meta.byName[hex];
+  const n = stockNorm_(hex);
+  const k = Object.keys(meta.byName).filter(function (name) { return stockNorm_(name) === n; })[0];
+  return k ? meta.byName[k] : null;
+}
+function stockTown_(hex, x, y) {
+  try {
+    const meta = discordMeta_();
+    const reg = stockRegion_(meta, hex);
+    if (!reg) return '';
+    const majors = discordMajors_(reg, meta);
+    if (!majors.length) return '';
+    return discordSub_({ x: reg.cx - meta.hexW / 2 + x * meta.hexW, y: reg.cy - meta.hexH / 2 + y * meta.hexH }, majors);
+  } catch (err) {
+    console.warn('Stockpiles, ville : ' + err);
+    return '';
+  }
+}
+
+// stockpiles enregistres avant la colonne lieu : ville recalculee une fois (nouvel essai plus tard si l'API ne repond pas)
+function stockMigrate_() {
+  return locked_(function () {
+    const all = stockPiles_();
+    const sh = stockSheet_('Stockpiles');
+    const ss = stockSs_();
+    all.forEach(function (p) {
+      if (p.place) return;
+      const t = stockTown_(p.hex, p.x, p.y);
+      const meta = t ? null : discordMeta_();
+      if (!t && !(meta && !stockRegion_(meta, p.hex))) return; // API Foxhole muette : nouvel essai plus tard
+      p.place = p.town || t || p.hex;
+      p.town = t || p.town || p.hex;
+      stockRetab_(ss, p);
+      sh.getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
+    });
+    return all;
+  });
 }
 
 function stockNorm_(s) {
@@ -699,8 +751,11 @@ function stockItems_(o) {
   return out;
 }
 
+function stockTabBase_(p) {
+  return [p.town || p.hex, STOCK_BAT[p.type] || p.type, p.name].join(' · ').replace(/[\[\]\*\?\/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+}
 function stockTabName_(ss, p) {
-  const base = [p.town || p.hex, STOCK_BAT[p.type] || p.type, p.name].join(' · ').replace(/[\[\]\*\?\/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+  const base = stockTabBase_(p);
   let name = base, k = 2;
   while (ss.getSheetByName(name) || STOCK_HEAD[name]) name = base + ' (' + (k++) + ')';
   return name;
@@ -708,6 +763,14 @@ function stockTabName_(ss, p) {
 
 /* req.piles : [{ hex, town, type, name, x, y, at, items: {cle: caisses}, meta: {cle: [ordre, objet, categorie]} }]
    Chaque stockpile est traite a part : le resultat dit, pour chacun, s'il est enregistre ou pourquoi il ne l'est pas. */
+// onglet renomme quand la ville du stockpile change (ville « Major » au lieu du lieu-dit de l'export)
+function stockRetab_(ss, p) {
+  const sh = p.tab ? ss.getSheetByName(p.tab) : null;
+  if (!sh || p.tab.indexOf(stockTabBase_(p)) === 0) return;
+  p.tab = stockTabName_(ss, p);
+  sh.setName(p.tab);
+}
+
 function stockSave_(u, req) {
   const list = Array.isArray(req.piles) ? req.piles : [];
   if (!list.length || list.length > 20) throw new Error('invalid_text');
@@ -719,18 +782,23 @@ function stockSave_(u, req) {
     return list.map(function (q) {
       try {
         const v = {
-          hex: str_(q.hex, 1, 60), town: str_(q.town, 0, 60), type: str_(q.type, 1, 60), name: str_(q.name, 1, 60),
+          hex: str_(q.hex, 1, 60), town: str_(q.town, 0, 60), place: str_(q.place || q.town, 0, 60), type: str_(q.type, 1, 60), name: str_(q.name, 1, 60),
           x: num_(q.x, 0, 1), y: num_(q.y, 0, 1), at: Math.round(num_(q.at, 0, 1e14)), items: stockItems_(q.items)
         };
+        const town = stockTown_(v.hex, v.x, v.y);
         if (v.at > now + 6e5 || v.at < now - 30 * 864e5) v.at = now; // heure de l'export illisible : heure de la saisie
         const key = stockKey_(v.hex, v.x, v.y, v.name);
         let p = all.filter(function (o) { return o.key === key; })[0];
         if (p && v.at < p.at - 6e4) return { ok: false, error: 'stock_old', id: p.id };
         const fresh = !p;
         if (fresh) {
-          p = { id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), key: key, hex: v.hex, town: v.town, type: v.type,
-            name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, createdBy: u.email, tab: '', items: {}, saves: 0 };
+          p = { id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), key: key, hex: v.hex, town: town || v.town || v.place, type: v.type,
+            name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, createdBy: u.email, tab: '', items: {}, saves: 0, role: '', place: v.place || town || v.hex };
           p.tab = stockTabName_(ss, p);
+        } else {
+          p.town = town || p.town; // API Foxhole muette : la ville deja connue reste
+          p.place = v.place || p.place || p.town;
+          stockRetab_(ss, p);
         }
         const changes = {};
         Object.keys(p.items).concat(Object.keys(v.items)).forEach(function (k) {
@@ -800,14 +868,17 @@ function stockFind_(id) {
   throw new Error('not_found');
 }
 
-// code d'acces (stockpile reserve) et note : toute personne qui a acces aux stockpiles
+// type, code d'acces (stockpile reserve) et note : toute personne qui a acces aux stockpiles
 function stockEdit_(u, req) {
   const code = str_(req.code, 0, 20);
   const note = str_(req.note, 0, 200);
+  const role = String(req.role || '');
+  if (STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
   return locked_(function () {
     const p = stockFind_(req.id);
     p.code = code;
     p.note = note;
+    p.role = role;
     stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
     return stockPub_(p);
   });
@@ -825,26 +896,30 @@ function stockDelete_(u, req) {
   });
 }
 
-// objectifs du stock global : { key, n } (n = 0 retire l'objectif) ou { goals: { cle: n } }
+// portee d'un objectif : vide (tous les stockpiles), H:hexagone ou V:hexagone|ville
+function stockScope_(s) {
+  s = String(s === undefined || s === null ? '' : s).trim();
+  if (s && !/^H:[^|]{1,60}$/.test(s) && !/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new Error('invalid_text');
+  return s;
+}
+
+// objectifs : { key, scope, n } (n = 0 retire l'objectif) ou { goals: [{ key, scope, n }] }
 function stockGoal_(u, req) {
-  const set = {};
-  if (req.goals && typeof req.goals === 'object') Object.keys(req.goals).forEach(function (k) { set[k] = req.goals[k]; });
-  else set[str_(req.key, 1, 80)] = req.n;
-  const keys = Object.keys(set);
-  if (!keys.length || keys.length > 500) throw new Error('invalid_text');
-  keys.forEach(function (k) { if (k.length < 1 || k.length > 80) throw new Error('invalid_text'); set[k] = Math.round(num_(set[k], 0, 1e6)); });
+  const list = Array.isArray(req.goals) ? req.goals : [{ key: req.key, scope: req.scope, n: req.n }];
+  if (!list.length || list.length > 500) throw new Error('invalid_text');
+  const set = list.map(function (g) { return { key: str_(g.key, 1, 80), scope: stockScope_(g.scope), n: Math.round(num_(g.n, 0, 1e6)) }; });
   return locked_(function () {
     const sh = stockSheet_('Objectifs');
     const rows = stockRows_('Objectifs');
-    const del = [];
-    keys.forEach(function (k) {
+    const del = {};
+    set.forEach(function (g) {
       let i = -1;
-      for (let j = 0; j < rows.length; j++) if (String(rows[j][0]) === k) { i = j; break; }
-      if (i >= 0 && !set[k]) del.push(i + 2);
-      else if (i >= 0) sh.getRange(i + 2, 2, 1, 3).setValues([[set[k], new Date(), safe_(u.pseudo)]]);
-      else if (set[k]) { sh.appendRow([safe_(k), set[k], new Date(), safe_(u.pseudo)]); rows.push([k, set[k]]); }
+      for (let j = 0; j < rows.length; j++) if (String(rows[j][0]) === g.key && String(rows[j][4] || '') === g.scope && !del[j + 2]) { i = j; break; }
+      if (i >= 0 && !g.n) del[i + 2] = true;
+      else if (i >= 0) sh.getRange(i + 2, 2, 1, 4).setValues([[g.n, new Date(), safe_(u.pseudo), g.scope]]);
+      else if (g.n) { sh.appendRow([safe_(g.key), g.n, new Date(), safe_(u.pseudo), g.scope]); rows.push([g.key, g.n, '', '', g.scope]); }
     });
-    del.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+    Object.keys(del).map(Number).sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
     return stockGoals_();
   });
 }

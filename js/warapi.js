@@ -118,6 +118,19 @@ export async function placeName(it) {
   return pick && pick.text ? String(pick.text).trim().slice(0, 60) : null;
 }
 
+// ville (lieu « Major ») la plus proche d'un point de l'hexagone, comme le script Google pour les stockpiles
+export async function majorName(map, nx, ny, meta) {
+  if (!statics[map]) statics[map] = getJSON(`${WAR_API}/worldconquest/maps/${map}/static`).then(d => (d && d.mapTextItems) || []).catch(() => { delete statics[map]; return []; });
+  const list = await statics[map];
+  let best = null, bd = Infinity;
+  for (const x of list) {
+    if (x.mapMarkerType !== 'Major' || !x.text) continue;
+    const d = ((x.x - nx) * meta.hexW) ** 2 + ((x.y - ny) * meta.hexH) ** 2;
+    if (d < bd) { bd = d; best = x; }
+  }
+  return best ? String(best.text).trim().slice(0, 40) : null;
+}
+
 // noms de lieux de toute la carte (villes, lieux-dits) pour la recherche ; gardés une semaine pour une même guerre
 const PLACES = 'krgg.places.v1';
 export async function loadPlaces(meta) {

@@ -26,7 +26,7 @@ const S = {
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
-  bk: null, stock: { hex: '', town: '' }, navHex: ''
+  bk: null, stock: { view: '', hex: '', town: '' }, navHex: ''
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -69,7 +69,8 @@ const I = {
   links: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/></svg>',
   stock: '<svg viewBox="0 0 24 24"><path d="M3 10 12 5l9 5"/><path d="M5 9.5V20h14V9.5"/><rect x="8" y="13" width="4" height="4" rx=".6"/><rect x="12" y="13" width="4" height="4" rx=".6"/><rect x="10" y="9.5" width="4" height="3.5" rx=".6"/></svg>',
   hexs: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
-  dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>'
+  dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>',
+  todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
 const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
@@ -335,20 +336,21 @@ function shell() {
   bindSearch();
   warChip(); syncLabel(); stockNav();
 }
-// sous-menu Stockpile all : hexagones, villes de l'hexagone ouvert, pastille si une saisie est périmée
+// sous-menu Stockpile all : todolist, statistiques, hexagones, villes de l'hexagone ouvert (types de stockpile, pastille si une saisie est périmée)
 function stockNav() {
   const box = $('#nstock'); if (!box) return;
-  const F = ['', ' f1', ' f2'];
-  box.innerHTML = SK.tree().map(h => {
+  const F = ['', ' f1', ' f2'], n = SK.todoCount();
+  box.innerHTML = `<a href="#/stock/todo" data-p="stock" data-r="stock/todo" class="nchild" title="${te('sk.todo')}">${I.todo}<span>${te('sk.todo')}</span>${n ? `<em class="ncount" aria-label="${te('sk.nTasks', { n })}">${n}</em>` : ''}</a>
+    <a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
     const open = S.navHex === h.slug;
     return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild" title="${esc(h.name)}">${I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
       <button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button></div>
-      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
+      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span>${tw.roles.length ? `<span class="nrls">${tw.roles.map(SK.roleIcon).join('')}</span>` : ''}<i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
   }).join('');
   markNav();
 }
 function markNav() {
-  const r = S.page === 'stock' ? ['stock', S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
+  const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
   $$('.nav a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
   $$('.nav .ngrp').forEach(g => g.classList.toggle('in', !!g.querySelector('a.on')));
 }
@@ -392,7 +394,8 @@ function route() {
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn())) { location.hash = '#/accueil'; return; }
   leaveMap(); leaveBunker(); CO.unmount(); SK.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
-  S.stock = page === 'stock' ? { hex: seg[1] || '', town: seg[2] || '' } : { hex: '', town: '' };
+  const sv = page === 'stock' && (seg[1] === 'todo' || seg[1] === 'stats') ? seg[1] : '';   // todolist et statistiques des stockpiles
+  S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;

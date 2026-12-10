@@ -1,12 +1,17 @@
-// Stockpiles (bêta, admins seulement) : exports du jeu collés, vue façon inventaire du jeu, objectifs du stock global.
-// Catalogue : data/stock.json et img/stock.png, extraits des fichiers du jeu par outils/extraire_stock.py.
+// Stockpiles (bêta, admins seulement) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, todolist, statistiques.
+// Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
 import { t, lang, locale } from './i18n.js';
 import { call } from './api.js';
+import { majorName } from './warapi.js';
+import { orderFor } from './couts.js';
 
 const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, rouge après 24 h
-const PREF_KEY = 'krgg.stock';     // catégorie choisie et objets vides affichés, gardés dans le navigateur
+const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, matériau et période des statistiques, gardés dans le navigateur
 const CATS = ['SmallArms', 'HeavyArms', 'HeavyAmmo', 'Utility', 'Medical', 'Supplies', 'Uniforms', 'Parts', 'Vehicles', 'Structures'];
 const BAT_IMG = { StorageFacility: 'StorageFacility', Seaport: 'Seaport', AircraftDepot: 'AircraftDepot' };
+const ROLES = ['front', 'mid', 'back', 'farm'];   // type de stockpile ; couleurs dans app.css : rouge, orange, bleu, vert
+const MATS = [['Cloth:c', 'bmat'], ['Explosive:c', 'emat'], ['HeavyExplosive:c', 'hemat'], ['Wood:c', 'rmat']];
+const PERIODS = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5, war: 0 };
 // en-tête de l'export : « Hexagone - Ville - Bâtiment - Nom - X: 0.47 Y: 0.34,AAAA.MM.JJ-HH.MM.SS » (heure UTC)
 const HEAD = /^(.*?)\s*-\s*X:\s*(-?\d+(?:[.,]\d+)?)\s*Y:\s*(-?\d+(?:[.,]\d+)?)\s*,\s*(\d{4})\.(\d{1,2})\.(\d{1,2})-(\d{1,2})\.(\d{1,2})\.(\d{1,2})\s*$/;
 const SV = {
@@ -18,19 +23,39 @@ const SV = {
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
-  arrow: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>',
   close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
-  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>'
+  hex: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/></svg>',
+  hammer: '<svg viewBox="0 0 24 24"><path d="m4 20 9.5-9.5"/><path d="M12 6.5 15.5 3 21 8.5 17.5 12z"/></svg>',
+  inbox: '<svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
+  outbox: '<svg viewBox="0 0 24 24"><path d="M12 14V4M8 8l4-4 4 4"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
+  calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
+  none: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" stroke-dasharray="2.6 2.6"/></svg>',
+  // « Tout » : neuf carrés en 3 x 3
+  all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
+};
+// icônes des types de stockpile : épées croisées, bouclier coupé au milieu, donjon, pioche
+const RI = {
+  front: '<svg viewBox="0 0 24 24"><path d="M14 17 3.5 6.5v-3h3L17 14M12.5 18.5l6-6M15.5 15.5l4 4M19 21l2-2M10 17 20.5 6.5v-3h-3L7 14M11.5 18.5l-6-6M8.5 15.5l-4 4M5 21l-2-2"/></svg>',
+  mid: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6z"/><path d="M5.3 12h13.4"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M5 21V10h2.5V7H10v3h4V7h2.5v3H19v11z"/><path d="M10 21v-3.5a2 2 0 0 1 4 0V21"/></svg>',
+  farm: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5 16.7 7.3"/><path d="M10 4.3Q18.3 5.7 19.7 14"/></svg>'
 };
 
 let CAT = null, CP = null;   // catalogue, chargement en cours
 let DATA = null, DP = null;  // stockpiles et objectifs, chargement en cours
 let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, meta, onData
 let ui = null;               // page affichée : { el, route }
+let VER = 0, PLAN = null;    // version des données (todolist recalculée quand elle change)
+let JR = null, JP = null;    // journal des saisies pour les statistiques, chargement en cours
+let PV = null;               // aperçu de la fenêtre « Ajouter au stock » à redessiner
 const HIST = new Map();      // dernières saisies par stockpile : id -> { at, rows }
-const PANELS = new Map();    // grilles affichées : id -> { items, goals, all }
-const PREF = Object.assign({ cat: '', empty: false }, readPref());
+const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act }
+const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
+const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
+const PREF = Object.assign({ cat: '', empty: false, mat: MATS[0][0], per: '7d' }, readPref());
 
 function readPref() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
 function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch (e) { /* stockage refusé */ } }
@@ -39,12 +64,14 @@ function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF))
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const te = (k, v) => esc(t(k, v));
 const nf = v => new Intl.NumberFormat(locale()).format(Math.round(v));
+const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + nf(Math.abs(n));
 const li = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
 const norm = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const now = () => Date.now() + (DATA ? DATA.off : 0);
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function ago(ms) {
   const sec = Math.round((ms - now()) / 1000), a = Math.abs(sec), r = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
   if (a < 45) return r.format(0, 'second');
@@ -96,12 +123,64 @@ function entry(key) {
 }
 const nm = o => o.n[li()] || o.n[0];
 const catLabel = g => t('sk.cat.' + g);
+const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
+const qty = (o, n) => o.crate ? t(n === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(n) }) : '×' + nf(n);
 function icon(o, cls = '') {
   if (!o || o.i < 0) return `<span class="sk-i none ${cls}" aria-hidden="true"></span>`;
   return `<span class="sk-i ${cls}" style="--c:${o.i % CAT.cols};--r:${Math.floor(o.i / CAT.cols)};--n:${CAT.cols}" aria-hidden="true"></span>`;
 }
+const catIcon = g => g ? `<i class="sk-ci c-${g}" aria-hidden="true"></i>` : '';
 const batName = code => { const n = CAT.batNames[code]; return n ? (n[li()] || n[0]) : code; };
 const batImg = code => BAT_IMG[code] ? `<img src="img/api/${BAT_IMG[code]}.png" alt="">` : `<span class="sk-bat0">${SV.crate}</span>`;
+// classement pour l'autocomplétion : début du nom, début d'un mot, puis n'importe où (dans les trois langues)
+function rank(o, f) {
+  const n = fold(nm(o));
+  return n.startsWith(f) ? 0 : n.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(f)) ? 1 : n.includes(f) ? 2 : o.n.some(x => fold(x).includes(f)) ? 3 : -1;
+}
+// met en gras la partie tapée
+function mark(name, q) {
+  const f = fold(q).trim(), n = fold(name), i = f && n.length === name.length ? n.indexOf(f) : -1;
+  return i < 0 ? esc(name) : esc(name.slice(0, i)) + '<mark>' + esc(name.slice(i, i + f.length)) + '</mark>' + esc(name.slice(i + f.length));
+}
+
+/* ---------- types de stockpile ---------- */
+const roleOk = r => ROLES.includes(r);
+// petite icône colorée (menu, listes)
+export const roleIcon = r => roleOk(r) ? `<i class="sk-rl r-${r}" role="img" aria-label="${te('sk.role.' + r)}" title="${te('sk.role.' + r)}">${RI[r]}</i>` : '';
+const roleTag = r => roleOk(r) ? `<span class="sk-role r-${r}">${RI[r]}<b>${te('sk.role.' + r)}</b></span>` : '';
+
+/* ---------- objectifs : partout, dans un hexagone ou dans une ville ---------- */
+// portée : '' = tous les stockpiles, 'H:hexagone', 'V:hexagone|ville' (noms tels qu'enregistrés)
+function sc(s) {
+  s = String(s || '');
+  if (!s) return { t: 'G' };
+  const v = s.slice(2), i = v.indexOf('|');
+  return s[0] === 'H' ? { t: 'H', hex: v } : { t: 'V', hex: v.slice(0, i), town: v.slice(i + 1) };
+}
+function inScope(p, s) { const x = sc(s); return x.t === 'G' || (norm(p.hex) === norm(x.hex) && (x.t === 'H' || norm(p.town) === norm(x.town))); }
+const hexScope = p => 'H:' + p.hex, townScope = p => 'V:' + p.hex + '|' + p.town;
+function stockIn(s, key) { let n = 0; for (const p of DATA.piles) if (inScope(p, s)) n += p.items.get(key) || 0; return n; }
+const goalsAt = s => new Map(DATA.goals.filter(g => g.scope === s).map(g => [g.key, g.n]));
+function scopeName(s, short) {
+  const x = sc(s);
+  if (x.t === 'G') return t(short ? 'sk.scopeAll' : 'sk.scope.all');
+  const r = regionOf(x.hex), h = r ? r.name : x.hex;
+  if (x.t === 'H') return short ? h : t('sk.scope.hex', { h });
+  return short ? x.town : `${x.town} · ${h}`;
+}
+const scopeChip = s => { const x = sc(s); return `<span class="sk-sc">${x.t === 'G' ? SV.globe : x.t === 'H' ? SV.hex : SV.pin}${esc(scopeName(s, true))}</span>`; };
+// portée de la page affichée : tout, l'hexagone ou la ville
+function routeScope() {
+  const r = ui ? ui.route : {};
+  if (!r.hex || !DATA) return '';
+  const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
+  return p ? (r.town ? townScope(p) : hexScope(p)) : '';
+}
+function setGoals(g) {
+  const list = Array.isArray(g) ? g : Object.entries(g || {}).map(([key, n]) => ({ key, scope: '', n }));   // ancien script : objectifs globaux
+  DATA.goals = list.map(x => ({ key: String(x.key), scope: String(x.scope || ''), n: Number(x.n) || 0 })).filter(x => x.n > 0);
+  VER++;
+}
 
 /* ---------- lecture de l'export collé ---------- */
 // texte collé -> un bloc par stockpile : { head, items: Map(clé -> nombre), unknown, neg, rows }
@@ -164,28 +243,31 @@ export function init(c) { ctx = c; }
 export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
-  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); DP = null; return DATA; })
+  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); VER++; DP = null; return DATA; })
     .catch(e => { DP = null; throw e; });
   return DP;
 }
 export const loaded = () => !!DATA;
-export function reset() { DATA = null; DP = null; HIST.clear(); }
+export function reset() { DATA = null; DP = null; JR = null; JP = null; PLAN = null; HIST.clear(); }
 function regionOf(name) {
   const f = fold(name);
   return ctx && ctx.meta ? ctx.meta.regions.find(r => fold(r.name) === f) : null;
 }
 function pileOf(p) {
   const r = regionOf(p.hex);
-  return { ...p, items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])), hs: r ? r.id.replace(/Hex$/, '').toLowerCase() : norm(p.hex) || 'x',
-    hexName: r ? r.name : p.hex, ts: norm(p.town) || norm(p.hex) || 'x', townName: p.town || p.hex };
+  return { ...p, role: roleOk(p.role) ? p.role : '', items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])),
+    hs: r ? r.id.replace(/Hex$/, '').toLowerCase() : norm(p.hex) || 'x', hexName: r ? r.name : p.hex, ts: norm(p.town) || norm(p.hex) || 'x', townName: p.town || p.hex };
 }
 function shape(d) {
-  return { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: new Map(Object.entries(d.goals || {}).map(([k, v]) => [k, Number(v)])), admin: !!d.admin, war: d.war || {} };
+  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {} };
+  DATA = D; setGoals(d.goals);
+  return D;
 }
 function upsertPile(p) {
   const q = pileOf(p), i = DATA.piles.findIndex(x => x.id === q.id);
   if (i >= 0) DATA.piles[i] = q; else DATA.piles.push(q);
   HIST.delete(q.id);
+  VER++;
 }
 function sum(piles) {
   const m = new Map();
@@ -196,36 +278,45 @@ function crates(items) { let n = 0; for (const [k, v] of items) if (entry(k).cra
 const sortPiles = a => [...a].sort((x, y) => x.hexName.localeCompare(y.hexName, locale()) || x.townName.localeCompare(y.townName, locale()) ||
   (x.type || '').localeCompare(y.type || '') || (x.name === 'Public' ? -1 : y.name === 'Public' ? 1 : x.name.localeCompare(y.name, locale())));
 
-// menu : hexagones puis villes, avec la pire fraîcheur de leurs stockpiles
+// menu : hexagones puis villes, avec la pire fraîcheur et les types de leurs stockpiles
 export function tree() {
   if (!DATA) return [];
   const hx = new Map();
   for (const p of sortPiles(DATA.piles)) {
-    const h = hx.get(p.hs) || { slug: p.hs, name: p.hexName, towns: new Map(), n: 0, f: 0 };
-    const tw = h.towns.get(p.ts) || { slug: p.ts, name: p.townName, n: 0, f: 0 };
+    const h = hx.get(p.hs) || { slug: p.hs, name: p.hexName, hex: p.hex, towns: new Map(), n: 0, f: 0 };
+    const tw = h.towns.get(p.ts) || { slug: p.ts, name: p.townName, town: p.town, n: 0, f: 0, roles: [] };
     tw.n++; h.n++;
+    if (p.role && !tw.roles.includes(p.role)) tw.roles.push(p.role);
     tw.f = Math.max(tw.f, FRANK[fresh(p)]); h.f = Math.max(h.f, tw.f);
     h.towns.set(p.ts, tw); hx.set(p.hs, h);
   }
-  return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()] }));
+  return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()].map(tw => ({ ...tw, roles: ROLES.filter(r => tw.roles.includes(r)) })) }));
 }
 export function title(r) {
+  if (r.view === 'todo') return t('sk.todo');
+  if (r.view === 'stats') return t('sk.statsT');
   if (!DATA || !r.hex) return t('nav.stock');
   const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
   return p ? (r.town ? p.townName : p.hexName) : t('nav.stock');
 }
+// nombre de tâches de la todolist (menu)
+export function todoCount() { if (!DATA || !CAT) return 0; const P = plan(); return P.nCraft + P.nMove; }
 
 /* ---------- page ---------- */
 export function mount(el, route) {
   ui = { el, route };
-  PANELS.clear();
+  PANELS.clear(); CHARTS.clear();
   el.innerHTML = `<div class="wrap sk" id="sk">${DATA ? '' : '<p class="loading">…</p>'}</div>`;
-  if (!el.dataset.skb) { el.dataset.skb = '1'; el.addEventListener('click', onClick); el.addEventListener('input', onInput); }
+  if (!el.dataset.skb) {
+    el.dataset.skb = '1';
+    el.addEventListener('click', onClick); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey);
+    el.addEventListener('pointerdown', onDown); el.addEventListener('focusout', onOut);
+  }
   if (ctx.bindTips) ctx.bindTips($('#sk', el));
   if (DATA) render();
   refresh();
 }
-export function unmount() { ui = null; PANELS.clear(); }
+export function unmount() { ui = null; PANELS.clear(); CHARTS.clear(); }
 export function refresh(force = true) {
   return load(force).then(() => { if (ui) render(); if (ctx.onData) ctx.onData(); })
     .catch(x => { if (ui && !DATA) { const box = $('#sk', ui.el); if (box) box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('nav.stock')}</h3><p class="note">${esc(errText(x))}</p></section>`; } else if (ui) ctx.toast(errText(x), 'err'); });
@@ -239,8 +330,12 @@ export function tick() {
 function render() {
   if (!ui) return;
   const box = $('#sk', ui.el); if (!box) return;
-  PANELS.clear();
+  const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.dataset.q;
+  const keep = new Map([...PANELS].map(([id, P]) => [id, [P.q, P.only]]));
+  PANELS.clear(); CHARTS.clear();
   const r = ui.route;
+  if (r.view === 'todo') { box.innerHTML = pageTodo(); return; }
+  if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
   const piles = DATA.piles.filter(p => (!r.hex || p.hs === r.hex) && (!r.town || p.ts === r.town));
   if (r.hex && !piles.length) {
     box.innerHTML = `${ctx.demoBar()}${beta()}<section class="box"><h3>${te('sk.noneHere')}</h3><p class="note">${te('sk.noneHereT')}</p><a class="btn ghost" href="#/stock">${te('sk.back')}</a></section>`;
@@ -249,35 +344,38 @@ function render() {
   if (r.town) box.innerHTML = pageTown(piles);
   else if (r.hex) box.innerHTML = pageHex(piles);
   else box.innerHTML = pageAll(piles);
-  PANELS.forEach((_, id) => grid(id));
+  PANELS.forEach((P, id) => {
+    const k = keep.get(id), inp = k && k[0] && $(`[data-q="${CSS.escape(id)}"]`, box);
+    if (inp) { [P.q, P.only] = k; inp.value = P.q; }
+    grid(id);
+  });
   if (r.town) piles.forEach(p => history(p));
+  if (focus) { const inp = $(`[data-q="${CSS.escape(focus)}"]`, box); if (inp) inp.focus(); }
 }
 const beta = () => `<p class="sk-beta"><b>${te('sk.beta')}</b>${te('sk.betaT')}</p>`;
+const kp = (label, val, sub, cls = '') => `<div class="kp ${cls}"><span>${label}</span><b>${val}</b><em>${sub}</em></div>`;
 
-function kpis(piles, all) {
+function kpis(piles, goals) {
   const items = sum(piles), last = Math.max(0, ...piles.map(p => p.at));
   const stale = piles.filter(p => fresh(p) !== 'ok').length;
-  const kp = (label, val, sub, cls = '') => `<div class="kp ${cls}"><span>${label}</span><b>${val}</b><em>${sub}</em></div>`;
   const out = [
     kp(te('sk.kPiles'), nf(piles.length), te('sk.kPilesSub', { h: nf(new Set(piles.map(p => p.hs)).size), v: nf(new Set(piles.map(p => p.hs + '/' + p.ts)).size) })),
     kp(te('sk.kCrates'), nf(crates(items)), te('sk.kCratesSub', { n: nf([...items.values()].filter(v => v > 0).length) })),
     kp(te('sk.kLast'), last ? `<span data-ago="${last}">${esc(ago(last))}</span>` : '-', last ? esc(fdate(last)) : te('sk.never'), 'txt'),
     kp(te('sk.kStale'), nf(stale), te('sk.kStaleSub'), stale ? 'warn' : '')
   ];
-  if (all) {
-    const g = [...DATA.goals.entries()];
-    const ok = g.filter(([k, v]) => (items.get(k) || 0) >= v).length;
-    out.push(kp(te('sk.kGoals'), g.length ? `${nf(ok)}<small>/ ${nf(g.length)}</small>` : '-', g.length ? te('sk.kGoalsSub', { n: nf(g.length - ok) }) : te('sk.kGoalsNone'), g.length && ok < g.length ? 'warn' : ''));
+  if (goals) {
+    const ok = goals.filter(g => stockIn(g.scope, g.key) >= g.n).length;
+    out.push(kp(te('sk.kGoals'), goals.length ? `${nf(ok)}<small>/ ${nf(goals.length)}</small>` : '-', goals.length ? te('sk.kGoalsSub', { n: nf(goals.length - ok) }) : te('sk.kGoalsNone'), goals.length && ok < goals.length ? 'warn' : ''));
   }
   return `<div class="kpis sk-kpis">${out.join('')}</div>`;
 }
 
 function pageAll(piles) {
-  const items = sum(piles);
-  const hexes = tree();
-  return `${ctx.demoBar()}${beta()}${kpis(piles, true)}
-    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: true, all: false })}
-    ${goalsBox(items)}
+  const items = sum(piles), hexes = tree();
+  return `${ctx.demoBar()}${beta()}${kpis(piles, DATA.goals)}
+    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), where: true })}
+    ${goalsBox(DATA.goals, '', te('sk.goals'), te('sk.goalsT'))}
     <section class="box sk-list"><h3>${te('sk.piles')}<small>${te('sk.pilesT')}</small></h3>
       ${hexes.length ? hexes.map(h => `<div class="sk-hex"><h4><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(h.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: h.n })}</small></h4>
         <div class="sk-cards">${sortPiles(piles.filter(p => p.hs === h.slug)).map(card).join('')}</div></div>`).join('') : empty()}
@@ -287,17 +385,23 @@ function pageAll(piles) {
 const empty = () => `<div class="sk-empty"><p>${te('sk.empty')}</p><button class="btn brass" data-act="add">${SV.plus}<span>${te('sk.add')}</span></button></div>`;
 
 function pageHex(piles) {
-  const towns = tree().find(h => h.slug === ui.route.hex);
-  return `${ctx.demoBar()}${beta()}${crumbs()}${kpis(piles)}
-    ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(piles[0].hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: false })}
+  const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
+  const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
+  return `${ctx.demoBar()}${beta()}${crumbs()}${kpis(piles, gl)}
+    ${todoHere('H:' + p0.hs)}
+    ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(p0.hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
+    ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
-      ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a><small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
+      ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a>${tw.roles.map(roleIcon).join('')}<small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
         <div class="sk-cards">${sortPiles(piles.filter(p => p.ts === tw.slug)).map(card).join('')}</div></div>`).join('')}
     </section>`;
 }
 
 function pageTown(piles) {
+  const p0 = piles[0], gl = DATA.goals.filter(g => sc(g.scope).t === 'V' && inScope(p0, g.scope));
   return `${ctx.demoBar()}${beta()}${crumbs()}
+    ${todoHere('V:' + p0.hs + '/' + p0.ts)}
+    ${gl.length || DATA.admin ? goalsBox(gl, townScope(p0), te('sk.goalsTown', { t: esc(p0.townName) }), te('sk.goalsTownT'), true) : ''}
     ${sortPiles(piles).map(p => `<section class="sk-pile" id="pile-${esc(p.id)}">
       ${inv('p' + p.id, p.items, { pile: p, all: PREF.empty })}
       <div class="box sk-hist"><h3>${te('sk.history')}<small>${te('sk.saves', { n: nf(p.saves || 1) })}</small></h3><div id="hist-${esc(p.id)}"><p class="empty">…</p></div></div>
@@ -308,28 +412,29 @@ function crumbs() {
   return `<nav class="sk-crumbs" aria-label="${te('sk.crumbs')}"><a href="#/stock">${te('nav.stock')}</a><span>›</span>${r.town ? `<a href="#/stock/${esc(r.hex)}">${esc(p.hexName)}</a><span>›</span><b>${esc(DATA.piles.find(x => x.hs === r.hex && x.ts === r.town).townName)}</b>` : `<b>${esc(p.hexName)}</b>`}</nav>`;
 }
 
-// carte d'un stockpile dans les listes : bâtiment, nom, fraîcheur, code, gros objets
+// carte d'un stockpile dans les listes : bâtiment, type, nom, fraîcheur, code, gros objets
 function card(p) {
   const f = fresh(p), top = [...p.items.entries()].filter(([k]) => !k.startsWith('?')).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  return `<a class="sk-card" href="#/stock/${esc(p.hs)}/${esc(p.ts)}">
-    <span class="sk-bat">${batImg(p.type)}</span>
-    <span class="sk-ct"><b>${esc(p.townName)}</b><small>${esc(batName(p.type))} · ${esc(p.name)}</small></span>
+  return `<a class="sk-card${p.role ? ' r-' + p.role : ''}" href="#/stock/${esc(p.hs)}/${esc(p.ts)}">
+    <span class="sk-bat">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
+    <span class="sk-ct"><b>${esc(p.townName)}</b><small>${p.role ? te('sk.role.' + p.role) + ' · ' : ''}${esc(batName(p.type))} · ${esc(p.name)}</small></span>
     <span class="sk-fr ${FCLS[f]}" data-fr="${esc(p.id)}"><i></i><span data-ago="${p.at}">${esc(ago(p.at))}</span></span>
     <span class="sk-top">${top.map(([k, v]) => `<span title="${esc(nm(entry(k)))}">${icon(entry(k))}<b>${nf(v)}</b></span>`).join('') || `<em>${te('sk.emptyPile')}</em>`}</span>
     <span class="sk-cm">${te('sk.cratesN', { n: nf(crates(p.items)) })}${p.code ? ` · ${te('sk.code')} <b>${esc(p.code)}</b>` : ''}</span></a>`;
 }
 
 /* ---------- inventaire façon jeu ---------- */
-// opts : { title, sub, pile, goals, all } ; la grille est remplie par grid(id)
+// opts : { title, sub, pile, goals (Map clé -> objectif), all (objets à 0), where (tooltips : où est l'objet) } ; grille remplie par grid(id)
 function inv(id, items, opts) {
-  PANELS.set(id, { items, goals: !!opts.goals, all: !!opts.all, q: '' });
-  const p = opts.pile;
-  const has = k => items.get(k) > 0 || (opts.goals && DATA.goals.has(k));
-  const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : [...items.keys(), ...(opts.goals ? DATA.goals.keys() : [])].some(k => entry(k).cat === g && has(k)));
-  if (PREF.cat && !cats.includes(PREF.cat)) PREF.cat = '';
+  const goals = opts.goals && opts.goals.size ? opts.goals : null, p = opts.pile;
+  const keys = [...items.keys(), ...(goals ? goals.keys() : [])];
+  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k))) && (!g || entry(k).cat === g))).size;
+  const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : nb(g) > 0);
+  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1 });
+  const cur = cats.includes(PREF.cat) ? PREF.cat : '';
   const headHTML = p ? `<header class="sk-ph">
-      <span class="sk-bat big">${batImg(p.type)}</span>
-      <div class="sk-pt"><p>${esc(p.hexName)} · ${esc(batName(p.type))}</p><h3>${esc(p.townName)} <span class="sk-name">${esc(p.name)}</span></h3>
+      <span class="sk-bat big">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
+      <div class="sk-pt"><p>${roleTag(p.role)}<span>${esc(p.hexName)} · ${esc(batName(p.type))}</span></p><h3>${esc(p.townName)} <span class="sk-name">${esc(p.name)}</span></h3>
         <div class="sk-meta"><span class="sk-fr ${FCLS[fresh(p)]}" data-fr="${esc(p.id)}"><i></i>${te('sk.updated')} <span data-ago="${p.at}">${esc(ago(p.at))}</span></span>
         <span>${te('sk.by', { who: esc(p.by || '?') })}</span><span>${esc(fdate(p.at))}</span>
         ${p.code ? `<button class="sk-code" data-act="copy" data-v="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : ''}
@@ -337,30 +442,36 @@ function inv(id, items, opts) {
       <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
         ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
     </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p></div></header>`;
-  return `<section class="sk-inv" data-panel="${esc(id)}">${headHTML}
-    <div class="sk-tools"><label class="sk-find">${SV.search}<input type="search" data-q="${esc(id)}" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off" spellcheck="false"></label>
+  const cb = (g, inner) => { const label = g ? catLabel(g) : t('sk.cat.all'), on = g === cur;
+    return `<button type="button" data-cat="${g}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(label)}" data-tv="${esc(label)}" data-tip="${te('sk.nItems', { n: nf(nb(g)) })}">${inner}</button>`; };
+  return `<section class="sk-inv${p && p.role ? ' r-' + p.role : ''}" data-panel="${esc(id)}">${headHTML}
+    <div class="sk-tools"><div class="sk-find">${SV.search}<input type="search" data-q="${esc(id)}" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug-${esc(id)}" autocomplete="off" spellcheck="false">
+        <div class="sk-sug" id="sug-${esc(id)}" role="listbox" aria-label="${te('sk.sug')}" hidden></div></div>
       ${p ? `<label class="sk-tog"><input type="checkbox" data-empty${PREF.empty ? ' checked' : ''}><span>${te('sk.showEmpty')}</span></label>` : ''}</div>
-    <div class="sk-cats" role="group" aria-label="${te('sk.cats')}"><button type="button" data-cat="" class="${PREF.cat ? '' : 'on'}" aria-pressed="${!PREF.cat}">${te('sk.cat.all')}</button>${cats.map(g => `<button type="button" data-cat="${g}" class="${PREF.cat === g ? 'on' : ''}" aria-pressed="${PREF.cat === g}">${esc(catLabel(g))}</button>`).join('')}</div>
+    <div class="sk-cats" role="group" aria-label="${te('sk.cats')}">${cb('', SV.all)}${cats.map(g => cb(g, catIcon(g))).join('')}<span class="sk-catn">${esc(cur ? catLabel(cur) : t('sk.cat.all'))}</span></div>
     <div class="sk-grid" id="grid-${esc(id)}"></div></section>`;
+}
+function panelKeys(P) {
+  const keys = new Set(P.all ? CAT.list.map(o => o.key) : []);
+  for (const [k, v] of P.items) if (v > 0) keys.add(k);
+  if (P.goals) for (const k of P.goals.keys()) keys.add(k);
+  return [...keys];
 }
 function grid(id) {
   const P = PANELS.get(id), el = ui && $('#grid-' + CSS.escape(id), ui.el);
   if (!P || !el) return;
-  const q = fold(P.q);
-  let keys = P.all ? CAT.list.map(o => o.key) : [];
-  for (const [k, v] of P.items) if (v > 0 && !keys.includes(k)) keys.push(k);
-  if (P.goals) for (const k of DATA.goals.keys()) if (!keys.includes(k)) keys.push(k);
-  keys = keys.map(entry).filter(o => (!PREF.cat || o.cat === PREF.cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => a.ord - b.ord);
-  const where = P.goals ? byPile() : null;
+  const q = fold(P.q).trim(), cat = P.cats.includes(PREF.cat) ? PREF.cat : '';
+  const keys = panelKeys(P).map(entry).filter(o => P.only ? o.key === P.only : (!cat || o.cat === cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => a.ord - b.ord);
+  const where = P.where ? byPile() : null;
   el.innerHTML = keys.length ? keys.map(o => {
-    const v = P.items.get(o.key) || 0, goal = P.goals ? DATA.goals.get(o.key) : 0;
+    const v = P.items.get(o.key) || 0, goal = P.goals ? P.goals.get(o.key) || 0 : 0;
     const r = goal ? v / goal : 0, gc = goal ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
     const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + te('sk.units', { n: nf(v * o.q) }) : '') : nf(v);
     const tip = goal ? `${unit} · ${te('sk.goalOf', { n: nf(goal) })}` : unit;
     const w = where && where.get(o.key);
     const det = w ? w.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => `${p.townName} ${p.name} : ${nf(n)}`).join(' · ') : '';
     return `<button type="button" class="sk-s${v ? '' : ' zero'} ${gc}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : ''))}" data-tv="${esc(tip)}" aria-label="${esc(nm(o) + ', ' + tip)}">
-      ${icon(o)}${o.crate && (o.cat === 'Vehicles' || o.cat === 'Structures') ? `<i class="sk-cr">${SV.crate}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
+      ${icon(o)}${o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
   }).join('') : `<p class="empty">${te(q ? 'sk.noMatch' : 'sk.emptyPile')}</p>`;
 }
 function byPile() {
@@ -368,19 +479,395 @@ function byPile() {
   for (const p of DATA.piles) for (const [k, v] of p.items) if (v > 0) { const a = m.get(k) || []; a.push([p, v]); m.set(k, a); }
   return m;
 }
+// catégorie choisie : boutons et grilles de tous les inventaires de la page
+function catSync() {
+  PANELS.forEach((P, id) => {
+    const sec = $(`[data-panel="${CSS.escape(id)}"]`, ui.el); if (!sec) return;
+    const cat = P.cats.includes(PREF.cat) ? PREF.cat : '';
+    $$('[data-cat]', sec).forEach(b => { const on = b.dataset.cat === cat; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const n = $('.sk-catn', sec); if (n) n.textContent = cat ? catLabel(cat) : t('sk.cat.all');
+    grid(id);
+  });
+}
 
-/* ---------- objectifs du stock global ---------- */
-function goalsBox(items) {
-  const g = [...DATA.goals.entries()].map(([k, n]) => ({ o: entry(k), n, v: items.get(k) || 0 })).sort((a, b) => a.v / a.n - b.v / b.n || a.o.ord - b.o.ord);
-  return `<section class="box sk-goals"><h3>${te('sk.goals')}${DATA.admin ? `<button class="btn ghost sm" data-act="goal">${SV.plus}<span>${te('sk.goalAdd')}</span></button>` : ''}</h3>
-    <p class="note">${te('sk.goalsT')}</p>
-    ${g.length ? `<div class="sk-gl">${g.map(x => {
-      const r = x.v / x.n, cls = r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low', miss = Math.max(0, x.n - x.v);
-      return `<div class="sk-gr ${cls}">${icon(x.o)}<span class="sk-gn"><b>${esc(nm(x.o))}</b><small>${esc(catLabel(x.o.cat))}</small></span>
-        <span class="sk-gb"><i><b style="width:${Math.min(100, r * 100).toFixed(1)}%"></b></i><small>${te('sk.goalLine', { v: nf(x.v), n: nf(x.n) })}</small></span>
+/* ---------- autocomplétion de la recherche d'objet ---------- */
+function sugCalc(id) {
+  const P = PANELS.get(id), f = fold(P.q).trim();
+  P.sug = f ? panelKeys(P).map(k => { const o = entry(k); return { o, s: rank(o, f), v: P.items.get(k) || 0 }; }).filter(x => x.s >= 0)
+    .sort((a, b) => a.s - b.s || (b.v > 0) - (a.v > 0) || nm(a.o).length - nm(b.o).length || a.o.ord - b.o.ord).slice(0, 8) : [];
+  P.act = -1;
+}
+function sugDraw(id) {
+  const P = PANELS.get(id), box = ui && $('#sug-' + CSS.escape(id), ui.el), inp = ui && $(`[data-q="${CSS.escape(id)}"]`, ui.el);
+  if (!P || !box || !inp) return;
+  const n = P.sug.length;
+  box.hidden = !n;
+  inp.setAttribute('aria-expanded', String(!!n));
+  box.innerHTML = P.sug.map((x, i) => `<div class="sk-so${i === P.act ? ' on' : ''}" role="option" id="so-${esc(id)}-${i}" aria-selected="${i === P.act}" data-so="${i}">${icon(x.o)}
+    <span><b>${mark(nm(x.o), P.q)}</b><small>${catIcon(x.o.cat)}${esc(catLabel(x.o.cat))}${x.o.crate && big(x.o) ? ' · ' + te('sk.inCrate') : ''}</small></span><em>${nf(x.v)}</em></div>`).join('');
+  if (P.act >= 0) { inp.setAttribute('aria-activedescendant', `so-${id}-${P.act}`); const o = $('.sk-so.on', box); if (o) o.scrollIntoView({ block: 'nearest' }); }
+  else inp.removeAttribute('aria-activedescendant');
+}
+function sugPick(id, i) {
+  const P = PANELS.get(id); if (!P || !P.sug[i]) return;
+  const o = P.sug[i].o, inp = $(`[data-q="${CSS.escape(id)}"]`, ui.el);
+  P.q = nm(o); P.only = o.key; P.sug = []; P.act = -1;
+  if (inp) inp.value = P.q;
+  sugDraw(id);
+  if (PREF.cat && o.cat !== PREF.cat) { PREF.cat = ''; savePref(); catSync(); } else grid(id);
+}
+
+/* ---------- objectifs ---------- */
+// list : objectifs affichés ; here : portée proposée pour en ajouter un
+function goalsBox(list, here, title, note, compact) {
+  const rows = list.map(g => ({ g, o: entry(g.key), v: stockIn(g.scope, g.key) })).sort((a, b) => a.v / a.g.n - b.v / b.g.n || a.o.ord - b.o.ord);
+  return `<section class="box sk-goals${compact ? ' compact' : ''}"><h3>${title}${DATA.admin ? `<button class="btn ghost sm" data-act="goal" data-s="${esc(here)}">${SV.plus}<span>${te('sk.goalAdd')}</span></button>` : ''}</h3>
+    <p class="note">${note}</p>
+    ${rows.length ? `<div class="sk-gl">${rows.map(x => {
+      const r = x.v / x.g.n, cls = r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low', miss = Math.max(0, x.g.n - x.v);
+      return `<div class="sk-gr ${cls}">${icon(x.o)}<span class="sk-gn"><b>${esc(nm(x.o))}</b><small>${scopeChip(x.g.scope)}</small></span>
+        <span class="sk-gb"><i><b style="width:${Math.min(100, r * 100).toFixed(1)}%"></b></i><small>${te('sk.goalLine', { v: nf(x.v), n: nf(x.g.n) })}</small></span>
         <span class="sk-gm">${miss ? te('sk.missing', { n: nf(miss) }) : te('sk.reached')}</span>
-        ${DATA.admin ? `<button class="icon-btn" data-act="goal" data-k="${esc(x.o.key)}" aria-label="${te('sk.goalEdit')}" title="${te('sk.goalEdit')}">${SV.pencil}</button>` : ''}</div>`;
-    }).join('')}</div>` : `<p class="empty">${te(DATA.admin ? 'sk.goalsNoneA' : 'sk.goalsNone')}</p>`}</section>`;
+        ${DATA.admin ? `<button class="icon-btn" data-act="goal" data-k="${esc(x.o.key)}" data-s="${esc(x.g.scope)}" aria-label="${te('sk.goalEdit')}" title="${te('sk.goalEdit')}">${SV.pencil}</button>` : ''}</div>`;
+    }).join('')}</div>` : `<p class="empty">${te(DATA.admin ? (here ? 'sk.goalsNoneHereA' : 'sk.goalsNoneA') : 'sk.goalsNone')}</p>`}</section>`;
+}
+
+/* ---------- todolist : produire ou déplacer pour atteindre les objectifs ---------- */
+// villes d'abord (prises dans l'hexagone, puis les hexagones les plus proches), puis hexagones, puis le stock global (production seulement) ;
+// on ne prend jamais sous l'objectif d'une ville ou d'un hexagone ; ce qui est prévu pour un lieu compte pour les objectifs plus larges
+function plan() {
+  if (PLAN && PLAN.ver === VER && PLAN.data === DATA) return PLAN;
+  const towns = new Map(), hexes = new Map();
+  for (const p of sortPiles(DATA.piles)) {
+    const id = p.hs + '/' + p.ts;
+    let tw = towns.get(id);
+    if (!tw) {
+      tw = { id, hs: p.hs, ts: p.ts, hex: p.hex, town: p.town, hexName: p.hexName, townName: p.townName, piles: [], items: new Map(), f: 0, roles: [] };
+      towns.set(id, tw);
+      if (!hexes.has(p.hs)) hexes.set(p.hs, { hs: p.hs, hex: p.hex, hexName: p.hexName, towns: [] });
+      hexes.get(p.hs).towns.push(tw);
+    }
+    tw.piles.push(p);
+    if (p.role && !tw.roles.includes(p.role)) tw.roles.push(p.role);
+    for (const [k, v] of p.items) if (v > 0) tw.items.set(k, (tw.items.get(k) || 0) + v);
+    tw.f = Math.max(tw.f, FRANK[fresh(p)]);
+  }
+  const townOf = s => { const x = sc(s); return [...towns.values()].find(tw => norm(tw.hex) === norm(x.hex) && norm(tw.town) === norm(x.town)) || null; };
+  const hexOf = s => { const x = sc(s); return [...hexes.values()].find(h => norm(h.hex) === norm(x.hex)) || null; };
+  const dist = (a, b) => { const p = regionOf(a), q = regionOf(b); return p && q ? Math.hypot(p.cx - q.cx, p.cy - q.cy) : 1e9; };
+  const places = new Map();
+  const place = (id, make) => { if (!places.has(id)) places.set(id, { id, craft: [], in: [], out: [], ...make() }); return places.get(id); };
+  const townPlace = tw => place('V:' + tw.id, () => ({ kind: 'V', name: tw.townName, hexName: tw.hexName, link: `#/stock/${tw.hs}/${tw.ts}`, roles: ROLES.filter(r => tw.roles.includes(r)), sort: [tw.hexName, 1, tw.townName] }));
+  const hexPlace = h => place('H:' + h.hs, () => ({ kind: 'H', name: h.hexName, link: `#/stock/${h.hs}`, sort: [h.hexName, 0, ''] }));
+  const out = { places: [], nCraft: 0, craftN: 0, nMove: 0, moveN: 0, miss: 0, ver: VER, data: DATA };
+  for (const k of [...new Set(DATA.goals.map(g => g.key))]) {
+    const o = entry(k);
+    const st = new Map([...towns.values()].map(tw => [tw.id, tw.items.get(k) || 0]));   // stock simulé par ville
+    const left = new Map(DATA.piles.map(p => [p.id, p.items.get(k) || 0]));           // reste par stockpile : où prendre
+    const extra = new Map(), prod = new Map();   // par hexagone : arrivé sans ville précise ; production prévue
+    const vg = new Map(), hg = new Map();
+    let gg = 0;
+    for (const g of DATA.goals.filter(x => x.key === k)) {
+      const x = sc(g.scope), tw = x.t === 'V' ? townOf(g.scope) : null, h = x.t === 'H' ? hexOf(g.scope) : null;
+      if (x.t === 'G') gg = g.n;
+      else if (tw) vg.set(tw.id, g.n);
+      else if (h) hg.set(h.hs, g.n);
+      else {   // plus aucun stockpile à cet endroit : tout est à produire
+        place('X:' + g.scope, () => ({ kind: 'X', name: scopeName(g.scope, true), link: '', sort: ['\uffff', 0, g.scope] })).craft.push({ o, n: g.n, goal: g.n, have: 0 });
+        out.miss++; out.nCraft++; out.craftN += g.n;
+      }
+    }
+    const hexQty = hs => hexes.get(hs).towns.reduce((a, tw) => a + st.get(tw.id), 0) + (extra.get(hs) || 0);
+    const vSum = hs => hexes.get(hs).towns.reduce((a, tw) => a + (vg.get(tw.id) || 0), 0);
+    const townFree = tw => Math.max(0, st.get(tw.id) - (vg.get(tw.id) || 0));
+    const hexFree = hs => Math.max(0, hexQty(hs) - Math.max(hg.get(hs) || 0, vSum(hs)));
+    const take = (need, destTw, destHs) => {
+      const dh = hexes.get(destHs).hex;
+      const cands = [...towns.values()].filter(tw => tw !== destTw && (destTw || tw.hs !== destHs) && townFree(tw) > 0)
+        .sort((a, b) => (a.hs !== destHs) - (b.hs !== destHs) || (a.f >= 2) - (b.f >= 2) || dist(a.hex, dh) - dist(b.hex, dh) || townFree(b) - townFree(a));
+      const moves = [];
+      for (const tw of cands) {
+        if (need <= 0) break;
+        const m = Math.min(need, townFree(tw), tw.hs === destHs ? Infinity : hexFree(tw.hs));
+        if (m <= 0) continue;
+        st.set(tw.id, st.get(tw.id) - m);
+        if (destTw) st.set(destTw.id, st.get(destTw.id) + m); else extra.set(destHs, (extra.get(destHs) || 0) + m);
+        const from = [];
+        let r = m;
+        for (const p of [...tw.piles].sort((a, b) => left.get(b.id) - left.get(a.id))) {
+          const x = Math.min(r, left.get(p.id));
+          if (x <= 0) continue;
+          left.set(p.id, left.get(p.id) - x); from.push([p, x]); r -= x;
+          if (!r) break;
+        }
+        moves.push({ tw, n: m, from });
+        need -= m;
+      }
+      return { moves, need };
+    };
+    const record = (P, moves) => moves.forEach(m => {
+      P.in.push({ o, n: m.n, from: m.tw, piles: m.from, stale: m.tw.f > 0 });
+      townPlace(m.tw).out.push({ o, n: m.n, to: P, piles: m.from, stale: m.tw.f > 0 });
+      out.nMove++; out.moveN += m.n;
+    });
+    for (const [id, n] of [...vg].sort((a, b) => (b[1] - st.get(b[0])) - (a[1] - st.get(a[0])))) {
+      const tw = towns.get(id), d = n - st.get(id);
+      if (d <= 0) continue;
+      out.miss++;
+      const P = townPlace(tw), r = take(d, tw, tw.hs);
+      record(P, r.moves);
+      if (r.need > 0) { P.craft.push({ o, n: r.need, goal: n, have: tw.items.get(k) || 0 }); st.set(id, st.get(id) + r.need); prod.set(tw.hs, (prod.get(tw.hs) || 0) + r.need); out.nCraft++; out.craftN += r.need; }
+    }
+    for (const [hs, n] of hg) {
+      const h = hexes.get(hs), real = h.towns.reduce((a, tw) => a + (tw.items.get(k) || 0), 0), d = n - hexQty(hs), planned = prod.get(hs) || 0;
+      if (real < n) out.miss++;
+      if (d <= 0) continue;
+      const P = hexPlace(h), r = take(d, null, hs);
+      record(P, r.moves);
+      if (r.need > 0) { P.craft.push({ o, n: r.need, goal: n, have: real, planned }); extra.set(hs, (extra.get(hs) || 0) + r.need); prod.set(hs, planned + r.need); out.nCraft++; out.craftN += r.need; }
+    }
+    if (gg) {
+      const real = [...towns.values()].reduce((a, tw) => a + (tw.items.get(k) || 0), 0), planned = [...prod.values()].reduce((a, b) => a + b, 0), d = gg - real - planned;
+      if (real < gg) out.miss++;
+      if (d > 0) { place('G', () => ({ kind: 'G', name: '', link: '#/stock', sort: ['', 0, ''] })).craft.push({ o, n: d, goal: gg, have: real, planned }); out.nCraft++; out.craftN += d; }
+    }
+  }
+  const byOrd = (a, b) => a.o.ord - b.o.ord;
+  out.places = [...places.values()].filter(P => P.craft.length || P.in.length || P.out.length)
+    .map(P => (P.craft.sort(byOrd), P.in.sort(byOrd), P.out.sort(byOrd), P))
+    .sort((a, b) => (b.kind === 'G') - (a.kind === 'G') || a.sort[0].localeCompare(b.sort[0], locale()) || a.sort[1] - b.sort[1] || a.sort[2].localeCompare(b.sort[2], locale()));
+  PLAN = out;
+  return out;
+}
+const placeLabel = P => P.kind === 'G' ? t('sk.tGlobal') : P.kind === 'H' ? t('sk.scope.hex', { h: P.name }) : P.kind === 'V' ? `${P.name} (${P.hexName})` : P.name;
+const pilesText = list => list.map(([p, n]) => `${p.name}${p.code ? ` (${t('sk.code')} ${p.code})` : ''} : ${nf(n)}`).join(', ');
+const calcBtn = P => P.craft.length ? `<button class="btn ghost sm" data-act="calc" data-pl="${esc(P.id)}" title="${te('sk.tCalcT')}">${SV.calc}<span>${te('sk.tCalc')}</span></button>` : '';
+function todoCard(P, here) {
+  const ic = P.kind === 'G' ? SV.globe : P.kind === 'H' ? SV.hex : P.kind === 'V' ? SV.pin : SV.warn;
+  const sub = P.kind === 'G' ? te('sk.tGlobalT') : P.kind === 'H' ? te('sk.tHexT') : P.kind === 'V' ? esc(P.hexName) : te('sk.tOrphan');
+  const row = (x, det) => `<li class="sk-tr">${icon(x.o)}<span class="sk-tn"><b>${esc(nm(x.o))}</b><small>${det}</small>${x.stale ? `<small class="sk-tw">${SV.warn}${te('sk.tStale')}</small>` : ''}</span><b class="sk-tq">${esc(qty(x.o, x.n))}</b></li>`;
+  const list = (k, ic2, rows) => rows.length ? `<h5>${ic2}${te(k)}</h5><ul>${rows.join('')}</ul>` : '';
+  return `<article class="sk-tc">${here ? '' : `<header><span class="sk-tci">${ic}</span><div><h4>${P.link ? `<a href="${esc(P.link)}">${esc(P.kind === 'G' ? t('sk.tGlobal') : P.name)}</a>` : esc(P.name)}</h4>
+      <small>${P.roles ? P.roles.map(roleIcon).join('') : ''}${sub}</small></div>${calcBtn(P)}</header>`}
+    ${list('sk.tCraft', SV.hammer, P.craft.map(x => row(x, te('sk.tGoal', { n: nf(x.goal), v: nf(x.have) }) + (x.planned ? ' · ' + te('sk.tPlanned', { n: nf(x.planned) }) : ''))))}
+    ${list('sk.tIn', SV.inbox, P.in.map(x => row(x, te('sk.tFrom', { p: `${x.from.townName} (${x.from.hexName})` }) + (x.piles.length ? ' · ' + esc(pilesText(x.piles)) : ''))))}
+    ${list('sk.tOut', SV.outbox, P.out.map(x => row(x, te('sk.tTo', { p: placeLabel(x.to) }) + (x.piles.length ? ' · ' + esc(pilesText(x.piles)) : ''))))}</article>`;
+}
+function todoHere(id) {
+  const P = plan().places.find(x => x.id === id);
+  return P ? `<section class="box sk-todo here"><h3>${te('sk.tHere')}<span class="sk-ha">${calcBtn(P)}<a class="btn ghost sm" href="#/stock/todo">${te('sk.tAll')}</a></span></h3>${todoCard(P, true)}</section>` : '';
+}
+function pageTodo() {
+  const P = plan(), g = DATA.goals.length;
+  return `${ctx.demoBar()}${beta()}
+    <div class="kpis sk-kpis">${kp(te('sk.kCraft'), nf(P.craftN), te('sk.kCraftSub', { n: nf(P.nCraft) }), P.nCraft ? 'warn' : '')}${kp(te('sk.kMove'), nf(P.moveN), te('sk.kMoveSub', { n: nf(P.nMove) }))}
+      ${kp(te('sk.kPlaces'), nf(P.places.length), te('sk.kPlacesSub'))}${kp(te('sk.kGoals'), g ? `${nf(g - P.miss)}<small>/ ${nf(g)}</small>` : '-', g ? te('sk.kGoalsSub', { n: nf(P.miss) }) : te('sk.kGoalsNone'), P.miss ? 'warn' : '')}</div>
+    <section class="box sk-todo"><h3>${te('sk.todo')}${P.nCraft ? `<button class="btn ghost sm" data-act="calc" data-pl="*" title="${te('sk.tCalcT')}">${SV.calc}<span>${te('sk.tCalcAll')}</span></button>` : ''}</h3>
+      <p class="note">${te('sk.todoT')}</p>
+      ${P.places.length ? `<div class="sk-tl">${P.places.map(x => todoCard(x)).join('')}</div>` : `<p class="empty">${te(g ? 'sk.todoNone' : 'sk.todoNoGoals')}</p>`}
+    </section>`;
+}
+// calculateur de coûts rempli avec les productions d'un lieu (ou de tous)
+async function calc(id, btn) {
+  const P = plan(), list = id === '*' ? P.places.flatMap(x => x.craft) : ((P.places.find(x => x.id === id) || {}).craft || []);
+  if (btn) btn.disabled = true;
+  const m = new Map();
+  for (const c of list) { const r = await orderFor(c.o.key, c.n, c.o.q).catch(() => null); if (r) m.set(r[0], (m.get(r[0]) || 0) + r[1]); }
+  if (btn) btn.disabled = false;
+  if (!m.size) { ctx.toast(t('sk.tNoCalc'), 'err'); return; }
+  location.hash = '#/couts?o=' + b64(JSON.stringify([...m]));
+}
+
+/* ---------- statistiques : bmat, emat, hemat, rmat ---------- */
+const tt = r => Number(r[1]) || Number(r[0]) || 0;   // heure de l'export du jeu, sinon de la saisie
+function journal() {
+  const key = DATA.piles.reduce((a, p) => Math.max(a, p.savedAt || 0), 0) + ':' + DATA.piles.length;
+  if (JR && JR.key === key && Date.now() - JR.at < 5 * 6e4) return Promise.resolve(JR);
+  if (!JP) JP = call('stockHistory', { limit: 5000 }).then(d => { JR = { key, at: Date.now(), rows: (d.rows || []).slice().sort((a, b) => tt(a) - tt(b)) }; JP = null; return JR; })
+    .catch(e => { JP = null; throw e; });
+  return JP;
+}
+function statsData() {
+  const before = JR;
+  journal().then(j => { if (j !== before && ui && ui.route.view === 'stats') render(); })
+    .catch(x => { if (ui && ui.route.view === 'stats' && !JR) { $$('.sk-wait', ui.el).forEach(el => { el.textContent = errText(x); }); } });
+}
+// stock d'un objet rejoué saisie par saisie : points { t, v, d, r }, valeur de chaque stockpile au début de la période
+function series(key, from) {
+  const rows = JR ? JR.rows : [], by = new Map(), cur = new Map(DATA.piles.map(p => [p.id, p.items.get(key) || 0]));
+  for (const r of rows) { if (!by.has(r[2])) by.set(r[2], []); by.get(r[2]).push(r); }
+  const val = new Map();
+  let v = 0;
+  for (const [id, n] of cur) if (!by.has(id)) { val.set(id, n); v += n; }
+  for (const [id, list] of by) {
+    const e = list.find(r => r[8] && r[8][key]);
+    const v0 = list[0][5] === 'creation' ? 0 : e ? Number(e[8][key][0]) || 0 : cur.get(id) || 0;
+    val.set(id, v0); v += v0;
+  }
+  const pts = [{ t: Math.min(rows.length ? tt(rows[0]) : from, from) - 1, v }];
+  let at = null;
+  for (const r of rows) {
+    const ti = tt(r);
+    if (!at && ti > from) at = new Map(val);
+    const id = r[2], old = val.get(id) || 0;
+    const nv = r[5] === 'suppression' ? 0 : r[8] && r[8][key] ? Number(r[8][key][1]) || 0 : old;
+    if (nv === old) continue;
+    val.set(id, nv); v += nv - old;
+    pts.push({ t: ti, v, d: nv - old, r });
+  }
+  if (!at) at = new Map(val);
+  const total = [...cur.values()].reduce((a, b) => a + b, 0);
+  if (total !== v) pts.push({ t: now() - 1000, v: total, d: total - v });   // journal incomplet : écart rattrapé à la fin
+  return { pts, at, total };
+}
+const valueAt = (pts, t0) => { let v = pts[0].v; for (const p of pts) { if (p.t > t0) break; v = p.v; } return v; };
+const clip = (pts, from, to) => [{ t: from, v: valueAt(pts, from) }, ...pts.filter(p => p.t > from && p.t < to), { t: to, v: valueAt(pts, to) }];
+function niceStep(max) { const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return Math.max(1, (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p); }
+const compact = v => new Intl.NumberFormat(locale(), v >= 10000 ? { notation: 'compact', maximumFractionDigits: 1 } : {}).format(v);
+function timeTicks(from, to) {
+  const span = to - from, out = [];
+  if (span <= 2 * 864e5) {
+    const h = span <= 864e5 ? 4 : 6, f = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }), d = new Date(from);
+    d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+    while (d.getHours() % h) d.setHours(d.getHours() + 1);
+    for (; d.getTime() <= to; d.setHours(d.getHours() + h)) out.push([d.getTime(), f.format(d)]);
+  } else {
+    const days = span / 864e5, every = days <= 10 ? 1 : days <= 21 ? 3 : days <= 45 ? 5 : 10, f = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' }), d = new Date(from);
+    d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
+    for (let i = 0; d.getTime() <= to; d.setDate(d.getDate() + 1), i++) if (i % every === 0) out.push([d.getTime(), f.format(d)]);
+  }
+  return out.filter(([x]) => (x - from) / span > 0.04 && (x - from) / span < 0.96);
+}
+// courbe en escalier : le stock reste le même jusqu'à la saisie suivante ; tracé SVG étiré, textes en HTML
+function chartHTML(id, pts, from, to, o, label) {
+  const max0 = Math.max(1, ...pts.map(p => p.v)), step = niceStep(max0), max = Math.ceil(max0 / step) * step;
+  const W = 1000, H = 300, X = x => (x - from) / (to - from || 1) * W, Y = v => H - v / max * H;
+  let d = `M0 ${Y(pts[0].v).toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
+  d += `H${W}`;
+  const ticks = []; for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
+  const last = pts[pts.length - 1];
+  CHARTS.set(id, { pts, from, to, max, o });
+  return `<div class="skc" id="${id}" tabindex="0" role="img" aria-label="${esc(label)}">
+    <div class="skc-y" aria-hidden="true">${ticks.map(v => `<span style="bottom:${(v / max * 100).toFixed(2)}%">${esc(compact(v))}</span>`).join('')}</div>
+    <div class="skc-p"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="skc-g" d="${ticks.map(v => `M0 ${Y(v).toFixed(1)}H${W}`).join('')}"/><path class="skc-a" d="${d}V${H}H0Z"/><path class="skc-l" d="${d}"/></svg>
+      <i class="skc-x" hidden></i><i class="skc-d" hidden></i></div>
+    <div class="skc-e" aria-hidden="true"><b style="bottom:${(last.v / max * 100).toFixed(2)}%">${esc(nf(last.v))}</b></div>
+    <div class="skc-t" aria-hidden="true">${timeTicks(from, to).map(([x, l]) => `<span style="left:${(X(x) / W * 100).toFixed(2)}%">${esc(l)}</span>`).join('')}</div></div>`;
+}
+function spark(pts, from, to) {
+  if (pts.length < 2) return '<span class="sk-sp"></span>';
+  const vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs);
+  const X = x => (x - from) / (to - from || 1) * 100, Y = v => hi === lo ? 15 : 27 - (v - lo) / (hi - lo) * 24;
+  let d = `M0 ${Y(pts[0].v).toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) d += `H${X(pts[i].t).toFixed(1)}V${Y(pts[i].v).toFixed(1)}`;
+  return `<span class="sk-sp" aria-hidden="true"><svg viewBox="0 0 100 30" preserveAspectRatio="none"><path d="${d}H100"/></svg><i style="top:${(Y(pts[pts.length - 1].v) / 30 * 100).toFixed(1)}%"></i></span>`;
+}
+function tip(x, y, b, s) {
+  const el = document.getElementById('vtip'); if (!el) return;
+  const B = document.createElement('b'), S = document.createElement('span');
+  B.textContent = b; S.textContent = s;
+  el.replaceChildren(B, S); el.hidden = false;
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x + 14)) + 'px'; el.style.top = Math.max(8, y - r.height - 12) + 'px';
+}
+const untip = () => { const el = document.getElementById('vtip'); if (el) el.hidden = true; };
+// stockpile d'une ligne du journal : nom actuel (ville, nom) s'il existe encore, sinon le libellé enregistré
+const rowLabel = r => { const p = DATA.piles.find(x => x.id === r[2]); return p ? `${p.townName} · ${p.name}` : String(r[3] || ''); };
+const ptText = p => fdate(p.t) + (p.r ? ` · ${rowLabel(p.r)} · ${p.r[4]} (${sign(p.d)})` : '');
+// réticule : suit la souris ou les flèches du clavier, s'arrête sur la saisie la plus proche
+function bindCharts(root) {
+  $$('.skc', root).forEach(el => {
+    const C = CHARTS.get(el.id); if (!C) return;
+    const plot = $('.skc-p', el), vx = $('.skc-x', el), dot = $('.skc-d', el);
+    const show = (i, cx, cy) => {
+      const p = C.pts[i], x = (p.t - C.from) / (C.to - C.from || 1) * 100, y = p.v / C.max * 100, r = plot.getBoundingClientRect();
+      C.i = i; vx.hidden = dot.hidden = false;
+      vx.style.left = dot.style.left = x + '%'; dot.style.bottom = y + '%';
+      tip(cx ?? r.left + r.width * x / 100, cy ?? r.bottom - r.height * y / 100, qty(C.o, p.v), ptText(p));
+    };
+    const hide = () => { vx.hidden = dot.hidden = true; untip(); };
+    plot.addEventListener('pointermove', e => {
+      const r = plot.getBoundingClientRect(), x = C.from + (e.clientX - r.left) / r.width * (C.to - C.from);
+      let i = 0, best = Infinity;
+      C.pts.forEach((p, j) => { const d = Math.abs(p.t - x); if (d < best) { best = d; i = j; } });
+      show(i, e.clientX, e.clientY);
+    });
+    plot.addEventListener('pointerleave', hide);
+    el.addEventListener('focus', () => show(C.i ?? C.pts.length - 1));
+    el.addEventListener('blur', hide);
+    el.addEventListener('keydown', e => {
+      const n = C.pts.length, k = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (k) { e.preventDefault(); show(Math.max(0, Math.min(n - 1, (C.i ?? n - 1) + k))); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); show(e.key === 'Home' ? 0 : n - 1); }
+    });
+  });
+}
+function pageStats() {
+  const T = now(), per = PERIODS[PREF.per] === undefined ? '7d' : PREF.per, rows = JR ? JR.rows : null;
+  const from = per === 'war' ? Math.min(T - 36e5, DATA.war.start || (rows && rows.length ? tt(rows[0]) : T - 7 * 864e5)) : T - PERIODS[per];
+  const k = MATS.some(m => m[0] === PREF.mat) ? PREF.mat : MATS[0][0], o = entry(k), S = rows ? series(k, from) : null, wait = `<p class="empty sk-wait">…</p>`;
+  const tiles = MATS.map(([key, tag]) => {
+    const m = entry(key), cur = DATA.piles.reduce((a, p) => a + (p.items.get(key) || 0), 0);
+    let delta = '', sp = '<span class="sk-sp"></span>';
+    if (rows) {
+      const pts = clip((key === k ? S : series(key, from)).pts, from, T), dv = cur - pts[0].v;
+      delta = `<span class="sk-mdv ${dv > 0 ? 'up' : dv < 0 ? 'dn' : ''}">${dv > 0 ? '▲' : dv < 0 ? '▼' : '='} ${esc(sign(dv))}</span>`;
+      sp = spark(pts, from, T);
+    }
+    return `<button type="button" class="sk-mt${key === k ? ' on' : ''}" data-mat="${key}" aria-pressed="${key === k}">
+      <span class="sk-mth">${icon(m)}<span><b>${esc(nm(m))}</b><small>${tag}</small></span></span>
+      <span class="sk-mv"><b>${nf(cur)}</b><small>${te('sk.cratesU')}</small></span>${sp}
+      <span class="sk-mu">${te('sk.units', { n: nf(cur * (m.q || 0)) })}</span>
+      <span class="sk-mf">${delta}<small>${te('sk.p.' + per)}</small></span></button>`;
+  }).join('');
+  const perBar = `<div class="sk-fbar" role="group" aria-label="${te('sk.period')}"><span>${te('sk.period')}</span>${Object.keys(PERIODS).map(p => `<button type="button" data-per="${p}" class="${p === per ? 'on' : ''}" aria-pressed="${p === per}">${te('sk.p.' + p)}</button>`).join('')}</div>`;
+  const name = nm(o);
+  let evo = wait, where = '', pilesT = wait, act = wait, who = wait, moves = wait;
+  // où sont les caisses maintenant : barres par ville
+  const tw = new Map();
+  for (const p of DATA.piles) { const v = p.items.get(k) || 0; if (!v) continue; const id = p.hs + '/' + p.ts, x = tw.get(id) || { name: p.townName, hex: p.hexName, v: 0 }; x.v += v; tw.set(id, x); }
+  const L = [...tw.values()].sort((a, b) => b.v - a.v), tot = L.reduce((a, x) => a + x.v, 0) || 1;
+  where = L.length ? `<div class="bars">${L.slice(0, 12).map(x => `<div class="bar" tabindex="0" data-tv="${esc(qty(o, x.v))}" data-tip="${esc(`${x.name} · ${x.hex} · ${Math.round(x.v / tot * 100)} %`)}"><span class="bl">${esc(x.name)}<small>${esc(x.hex)}</small></span><span class="bt"><i style="width:${(x.v / L[0].v * 100).toFixed(1)}%"></i></span><b>${nf(x.v)}</b></div>`).join('')}</div>` : `<p class="empty">${te('sk.nowhere')}</p>`;
+  if (rows) {
+    const pts = clip(S.pts, from, T), ev = S.pts.filter(p => p.r && p.t > from && p.t <= T);
+    evo = chartHTML('skc-evo', pts, from, T, o, t('sk.sEvo', { m: name }) + ' : ' + qty(o, S.total)) + (ev.length ? `<details class="sk-tv"><summary>${te('sk.sTable')}</summary><div class="tblw"><table class="tbl"><thead><tr><th>${te('sk.sWhen')}</th><th>${te('sk.xPile')}</th><th>${te('sk.xBy')}</th><th>${te('sk.sDeltaCol')}</th><th>${te('sk.xCrates')}</th></tr></thead><tbody>
+      ${ev.slice(-150).reverse().map(p => `<tr><td>${esc(fdate(p.t))}</td><td>${esc(rowLabel(p.r))}</td><td>${esc(p.r[4])}</td><td>${esc(sign(p.d))}</td><td>${nf(p.v)}</td></tr>`).join('')}</tbody></table></div></details>` : `<p class="note sk-flat">${te('sk.sFlat')}</p>`);
+    // par stockpile : stock actuel et variation sur la période
+    const pr = DATA.piles.map(p => ({ p, v: p.items.get(k) || 0, d: (p.items.get(k) || 0) - (S.at.has(p.id) ? S.at.get(p.id) : 0) })).filter(x => x.v || x.d).sort((a, b) => b.v - a.v || b.d - a.d);
+    pilesT = pr.length ? `<div class="tblw"><table class="tbl"><thead><tr><th>${te('sk.xPile')}</th><th>${te('sk.xHex')}</th><th>${te('sk.xCrates')}</th><th>${te('sk.sDeltaCol')}</th><th>${te('sk.cLast')}</th></tr></thead><tbody>
+      ${pr.map(x => `<tr><td><a class="sk-pl2" href="#/stock/${esc(x.p.hs)}/${esc(x.p.ts)}">${roleIcon(x.p.role)}<span>${esc(x.p.townName)} · ${esc(x.p.name)}</span></a></td><td>${esc(x.p.hexName)}</td><td>${nf(x.v)}</td>
+        <td><span class="sk-mdv ${x.d > 0 ? 'up' : x.d < 0 ? 'dn' : ''}">${esc(sign(x.d))}</span></td><td><span class="sk-fr ${FCLS[fresh(x.p)]}" data-fr="${esc(x.p.id)}"><i></i><span data-ago="${x.p.at}">${esc(ago(x.p.at))}</span></span></td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${te('sk.nowhere')}</p>`;
+    // saisies sur la période : par heure (24 h) ou par jour
+    const saves = rows.filter(r => (r[5] === 'creation' || r[5] === 'saisie') && Number(r[0]) > from);
+    const hourly = per === '24h', B = hourly ? 24 : Math.min(60, Math.max(1, Math.ceil((T - from) / 864e5))), d0 = new Date(T);
+    if (hourly) d0.setMinutes(0, 0, 0); else d0.setHours(0, 0, 0, 0);
+    const size = hourly ? 36e5 : 864e5, start = d0.getTime() - (B - 1) * size, cnt = Array(B).fill(0);
+    saves.forEach(r => { const i = Math.floor((Number(r[0]) - start) / size); if (i >= 0 && i < B) cnt[i]++; });
+    const mx = Math.max(1, ...cnt), imax = cnt.indexOf(Math.max(...cnt));
+    const fl = new Intl.DateTimeFormat(locale(), hourly ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short' });
+    const fs = new Intl.DateTimeFormat(locale(), hourly ? { hour: '2-digit' } : { day: 'numeric' }), ev2 = B > 14 ? Math.ceil(B / 10) : 1;
+    act = saves.length ? `<div class="colchart">${cnt.map((n, i) => `<div tabindex="0" data-tip="${esc(fl.format(start + i * size))}" data-tv="${te('sk.saves', { n: nf(n) })}">${(i === imax || i === B - 1) && n ? `<b>${nf(n)}</b>` : ''}<i class="${n ? '' : 'zero'}" style="height:${n ? Math.max(3, n / mx * 100).toFixed(1) : 1}%"></i></div>`).join('')}</div>
+      <div class="colx">${cnt.map((_, i) => `<span>${(B - 1 - i) % (hourly ? 4 : ev2) ? '' : esc(fs.format(start + i * size))}</span>`).join('')}</div>` : `<p class="empty">${te('sk.sNoData')}</p>`;
+    // qui met à jour
+    const W = new Map();
+    saves.forEach(r => { const w = W.get(r[4]) || { n: 0, piles: new Set(), last: 0 }; w.n++; w.piles.add(r[2]); w.last = Math.max(w.last, Number(r[0])); W.set(r[4], w); });
+    who = W.size ? `<table class="stbl"><thead><tr><th>${te('sk.cWho')}</th><th>${te('sk.cSaves')}</th><th>${te('sk.piles')}</th><th>${te('sk.cLast')}</th></tr></thead><tbody>
+      ${[...W].sort((a, b) => b[1].n - a[1].n).slice(0, 10).map(([n, w]) => `<tr><td>${esc(n)}</td><td>${nf(w.n)}</td><td>${nf(w.piles.size)}</td><td>${esc(ago(w.last))}</td></tr>`).join('')}</tbody></table>` : `<p class="empty">${te('sk.sNoData')}</p>`;
+    // derniers mouvements du matériau
+    moves = ev.length ? `<ol class="sk-mvl">${ev.slice(-12).reverse().map(p => { const ch = p.r[8] && p.r[8][k];
+      return `<li><span class="sk-mvd ${p.d > 0 ? 'up' : 'dn'}">${p.d > 0 ? '▲' : '▼'} ${esc(sign(p.d))}</span><span><b>${esc(rowLabel(p.r))}</b><small>${esc(p.r[4])} · ${esc(fdate(p.t))}</small></span><span class="sk-mva">${ch ? `${nf(ch[0])} → ${nf(ch[1])}` : te('sk.act.' + p.r[5])}</span></li>`; }).join('')}</ol>` : `<p class="empty">${te('sk.sNoData')}</p>`;
+  }
+  return `${ctx.demoBar()}${beta()}<p class="note sk-intro">${te('sk.sT')}</p>
+    <div class="sk-mats" role="group" aria-label="${te('sk.sMats')}">${tiles}</div>${perBar}
+    <div class="stats sk-stats">
+      <section class="box span8"><h3>${te('sk.sEvo', { m: esc(name) })}</h3><p class="note">${te('sk.sEvoT', { m: esc(name) })}</p>${evo}</section>
+      <section class="box span4"><h3>${te('sk.sWhere', { m: esc(name) })}</h3><p class="note">${te('sk.sWhereT')}</p>${where}</section>
+      <section class="box"><h3>${te('sk.sPiles')}</h3><p class="note">${te('sk.sPilesT')}</p>${pilesT}</section>
+      <section class="box span7"><h3>${te('sk.sAct')}</h3><p class="note">${te('sk.sActT')}</p>${act}</section>
+      <section class="box span5"><h3>${te('sk.sWho')}</h3><p class="note">${te('sk.sWhoT')}</p>${who}</section>
+      <section class="box"><h3>${te('sk.sMoves', { m: esc(name) })}</h3><p class="note">${te('sk.sMovesT', { m: esc(name) })}</p>${moves}</section>
+    </div>`;
 }
 
 /* ---------- historique d'un stockpile ---------- */
@@ -404,22 +891,50 @@ function histHTML(rows) {
 
 /* ---------- interactions ---------- */
 function onInput(e) {
+  if (!ui) return;
   const q = e.target.closest('[data-q]');
-  if (q) { const P = PANELS.get(q.dataset.q); if (P) { P.q = q.value; grid(q.dataset.q); } return; }
+  if (q) { const id = q.dataset.q, P = PANELS.get(id); if (P) { P.q = q.value; P.only = ''; grid(id); sugCalc(id); sugDraw(id); } return; }
   if (e.target.matches('[data-empty]')) { PREF.empty = e.target.checked; savePref(); render(); }
 }
+function onKey(e) {
+  if (!ui) return;
+  const q = e.target.closest('[data-q]'); if (!q) return;
+  const id = q.dataset.q, P = PANELS.get(id); if (!P) return;
+  const n = P.sug.length;
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); P.act = e.key === 'ArrowDown' ? (P.act + 1) % n : (P.act <= 0 ? n - 1 : P.act - 1); sugDraw(id); }
+  else if (e.key === 'Enter' && n) { e.preventDefault(); sugPick(id, P.act >= 0 ? P.act : 0); }
+  else if (e.key === 'Escape' && n) { e.preventDefault(); P.sug = []; sugDraw(id); }
+}
+function onDown(e) {
+  if (!ui) return;
+  const so = e.target.closest('[data-so]');
+  if (so) { e.preventDefault(); sugPick(so.closest('.sk-sug').id.slice(4), +so.dataset.so); }
+}
+function onOut(e) {
+  if (!ui) return;
+  const q = e.target.closest && e.target.closest('[data-q]');
+  if (q) { const P = PANELS.get(q.dataset.q); if (P && P.sug.length) { P.sug = []; sugDraw(q.dataset.q); } }
+}
 function onClick(e) {
+  if (!ui) return;
   const c = e.target.closest('[data-cat]');
-  if (c) { PREF.cat = c.dataset.cat; savePref(); $$('[data-cat]', ui.el).forEach(b => { b.classList.toggle('on', b.dataset.cat === PREF.cat); b.setAttribute('aria-pressed', b.dataset.cat === PREF.cat); }); PANELS.forEach((_, id) => grid(id)); return; }
+  if (c) { PREF.cat = c.dataset.cat; savePref(); PANELS.forEach(P => { P.only = ''; }); catSync(); return; }
+  const m = e.target.closest('[data-mat]');
+  if (m) { PREF.mat = m.dataset.mat; savePref(); render(); return; }
+  const pe = e.target.closest('[data-per]');
+  if (pe) { PREF.per = pe.dataset.per; savePref(); render(); return; }
+  const f = e.target.closest('.sk-find');
+  if (f && !e.target.closest('input,.sk-sug')) { $('input', f).focus(); return; }
   const a = e.target.closest('[data-act]');
   if (a) {
     const act = a.dataset.act;
     if (act === 'add') openAdd();
     else if (act === 'export') exportXlsx(a);
-    else if (act === 'goal') goalDialog(a.dataset.k || '');
+    else if (act === 'goal') goalDialog(a.dataset.k || '', a.dataset.s ?? routeScope());
     else if (act === 'edit') editDialog(a.dataset.id);
     else if (act === 'del') removePile(a.dataset.id);
     else if (act === 'copy') copy(a.dataset.v);
+    else if (act === 'calc') calc(a.dataset.pl, a);
     return;
   }
   const s = e.target.closest('[data-k]');
@@ -433,7 +948,7 @@ function copy(v) {
 
 // fenêtre simple ; retourne { w, close }
 function modal(html, cls = '') {
-  const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
+  untip();
   const w = document.createElement('div');
   w.className = 'modal';
   w.innerHTML = `<div class="plate mbox sk-m ${cls}" role="dialog" aria-modal="true"><div class="in">${html}</div></div>`;
@@ -446,65 +961,96 @@ function modal(html, cls = '') {
 }
 const mhead = title => `<div class="sk-mh"><h3>${title}</h3><button class="icon-btn" data-close aria-label="${te('sk.close')}">${SV.close}</button></div>`;
 
-// où se trouve un objet, et son objectif
+// où se trouve un objet, et ses objectifs
 function itemDialog(key) {
   const o = entry(key), where = (byPile().get(key) || []).sort((a, b) => b[1] - a[1]);
-  const total = where.reduce((s, x) => s + x[1], 0), goal = DATA.goals.get(key) || 0;
+  const total = where.reduce((s, x) => s + x[1], 0), gl = DATA.goals.filter(g => g.key === key);
   const m = modal(`${mhead(esc(nm(o)))}
     <div class="sk-it">${icon(o, 'big')}<div><p>${esc(catLabel(o.cat))}${o.q && o.crate ? ' · ' + te('sk.perCrate', { n: nf(o.q) }) : ''}</p>
-      <b class="sk-tot">${o.crate ? te('sk.crates', { n: nf(total) }) : nf(total)}</b>${goal ? `<p>${te('sk.goalLine', { v: nf(total), n: nf(goal) })}</p>` : ''}</div></div>
-    ${where.length ? `<ul class="sk-wl">${where.map(([p, n]) => `<li><a href="#/stock/${esc(p.hs)}/${esc(p.ts)}" data-close><span>${esc(p.hexName)} › <b>${esc(p.townName)}</b> · ${esc(p.name)}</span><b>${nf(n)}</b></a></li>`).join('')}</ul>` : `<p class="empty">${te('sk.nowhere')}</p>`}
-    ${DATA.admin ? `<div class="macts"><button class="btn ghost" data-act2="goal">${SV.target}<span>${te(goal ? 'sk.goalEdit' : 'sk.goalSet')}</span></button></div>` : ''}`);
+      <b class="sk-tot">${o.crate ? te('sk.crates', { n: nf(total) }) : nf(total)}</b></div></div>
+    ${gl.length ? `<div class="sk-ig">${gl.map(g => `<p>${scopeChip(g.scope)}<span>${te('sk.goalLine', { v: nf(stockIn(g.scope, key)), n: nf(g.n) })}</span></p>`).join('')}</div>` : ''}
+    ${where.length ? `<ul class="sk-wl">${where.map(([p, n]) => `<li><a href="#/stock/${esc(p.hs)}/${esc(p.ts)}" data-close><span>${roleIcon(p.role)}${esc(p.hexName)} › <b>${esc(p.townName)}</b> · ${esc(p.name)}</span><b>${nf(n)}</b></a></li>`).join('')}</ul>` : `<p class="empty">${te('sk.nowhere')}</p>`}
+    ${DATA.admin ? `<div class="macts"><button class="btn ghost" data-act2="goal">${SV.target}<span>${te('sk.goalSet')}</span></button></div>` : ''}`);
   const g = $('[data-act2="goal"]', m.w);
-  if (g) g.addEventListener('click', () => { m.close(); goalDialog(key); });
+  if (g) g.addEventListener('click', () => { m.close(); goalDialog(key, routeScope()); });
 }
 
-// objectif : choix de l'objet (si besoin) puis nombre de caisses ; 0 retire l'objectif
-function goalDialog(key) {
+// objectif : objet (choisi si besoin), lieu, minimum ; 0 ou « Retirer » supprime l'objectif
+function goalDialog(key, scope) {
+  scope = scope || '';
   let sel = key ? entry(key) : null;
-  const m = modal(`${mhead(te(key ? 'sk.goalEdit' : 'sk.goalAdd'))}
-    <div class="sk-pick"${sel ? ' hidden' : ''}><label class="sk-find">${SV.search}<input type="search" id="gq" placeholder="${te('sk.find')}" autocomplete="off"></label><div class="sk-pl" id="gl"></div></div>
+  const editing = () => !!sel && DATA.goals.some(g => g.key === sel.key && g.scope === scope);
+  const opts = (() => {
+    const seen = new Set();
+    let h = `<option value="">${te('sk.scope.all')}</option>`;
+    for (const x of tree()) {
+      const hv = 'H:' + x.hex; seen.add(hv);
+      h += `<optgroup label="${esc(x.name)}"><option value="${esc(hv)}">${te('sk.scope.hex', { h: x.name })}</option>`;
+      for (const tw of x.towns) { const v = 'V:' + x.hex + '|' + tw.town; seen.add(v); h += `<option value="${esc(v)}">${esc(tw.name)}</option>`; }
+      h += '</optgroup>';
+    }
+    if (scope && !seen.has(scope)) h = `<option value="${esc(scope)}">${esc(scopeName(scope))}</option>` + h;
+    return h;
+  })();
+  const m = modal(`${mhead(te(key && DATA.goals.some(g => g.key === key && g.scope === scope) ? 'sk.goalEdit' : 'sk.goalAdd'))}
+    <div class="sk-pick"${sel ? ' hidden' : ''}><label class="sk-find">${SV.search}<input type="search" id="gq" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off"></label><div class="sk-pl" id="gl"></div></div>
     <form id="gf"${sel ? '' : ' hidden'}><div class="sk-it" id="gsel"></div>
+      <label class="field"><span>${te('sk.goalWhere')}</span><select name="s">${opts}</select></label>
       <label class="field"><span>${te('sk.goalN')}</span><input name="n" inputmode="numeric" required></label>
-      <div class="macts">${key ? `<button type="button" class="btn danger" id="gdel">${te('sk.goalDel')}</button>` : ''}<button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`, 'wide');
+      <p class="note" id="ghere"></p>
+      <div class="macts"><button type="button" class="btn danger" id="gdel" hidden>${te('sk.goalDel')}</button><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`, 'wide');
+  const F = $('#gf', m.w);
+  F.s.value = scope;
+  const here = () => {
+    const s = F.s.value, v = stockIn(s, sel.key), g = DATA.goals.find(x => x.key === sel.key && x.scope === s);
+    $('#ghere', m.w).textContent = t('sk.goalHere', { n: qty(sel, v) });
+    if (g) F.n.value = g.n;
+    $('#gdel', m.w).hidden = !editing();
+  };
   const list = () => {
-    const q = fold($('#gq', m.w).value);
-    const items = CAT.list.filter(o => o.crate || o.cat === 'Vehicles' || o.cat === 'Structures').filter(o => !q || o.n.some(n => fold(n).includes(q))).slice(0, 60);
-    $('#gl', m.w).innerHTML = items.map(o => `<button type="button" class="sk-po" data-pk="${esc(o.key)}">${icon(o)}<span><b>${esc(nm(o))}</b><small>${esc(catLabel(o.cat))}${o.crate && (o.cat === 'Vehicles' || o.cat === 'Structures') ? ' · ' + te('sk.inCrate') : ''}</small></span>${DATA.goals.has(o.key) ? `<em>${nf(DATA.goals.get(o.key))}</em>` : ''}</button>`).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
+    const f = fold($('#gq', m.w).value).trim();
+    const items = CAT.list.filter(o => o.crate || big(o)).map(o => ({ o, s: f ? rank(o, f) : 0 })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s || a.o.ord - b.o.ord).slice(0, 60);
+    $('#gl', m.w).innerHTML = items.map(({ o }) => { const n = DATA.goals.filter(g => g.key === o.key).length;
+      return `<button type="button" class="sk-po" data-pk="${esc(o.key)}">${icon(o)}<span><b>${f ? mark(nm(o), f) : esc(nm(o))}</b><small>${esc(catLabel(o.cat))}${o.crate && big(o) ? ' · ' + te('sk.inCrate') : ''}</small></span>${n ? `<em>${te(n > 1 ? 'sk.nGoals' : 'sk.nGoal', { n })}</em>` : ''}</button>`; }).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
   };
   const pick = o => {
     sel = o;
-    $('.sk-pick', m.w).hidden = true; $('#gf', m.w).hidden = false;
+    $('.sk-pick', m.w).hidden = true; F.hidden = false;
     $('#gsel', m.w).innerHTML = `${icon(o, 'big')}<div><b>${esc(nm(o))}</b><p>${esc(catLabel(o.cat))}</p></div>`;
-    const inp = $('#gf', m.w).n; inp.value = DATA.goals.get(o.key) || ''; inp.focus();
+    F.n.value = ''; here(); F.n.focus();
   };
   if (sel) pick(sel); else { list(); $('#gq', m.w).addEventListener('input', list); $('#gq', m.w).focus(); }
   $('#gl', m.w).addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (b) pick(entry(b.dataset.pk)); });
+  F.s.addEventListener('change', here);
   const send = async n => {
-    try { const g = await call('stockGoal', { key: sel.key, n }); DATA.goals = new Map(Object.entries(g).map(([k, v]) => [k, Number(v)])); m.close(); ctx.toast(t('sk.goalSaved')); render(); }
+    const s = F.s.value, goals = editing() && s !== scope ? [{ key: sel.key, scope, n: 0 }, { key: sel.key, scope: s, n }] : [{ key: sel.key, scope: s, n }];
+    try { setGoals(await call('stockGoal', goals.length > 1 ? { goals } : goals[0])); m.close(); ctx.toast(t('sk.goalSaved')); render(); if (ctx.onData) ctx.onData(); }
     catch (x) { ctx.toast(errText(x), 'err'); }
   };
-  $('#gf', m.w).addEventListener('submit', e => {
+  F.addEventListener('submit', e => {
     e.preventDefault();
-    const n = Math.round(Number(String(e.target.n.value).replace(/[\s  ]/g, '').replace(',', '.')));
+    const n = Math.round(Number(String(F.n.value).replace(/[\s  ]/g, '').replace(',', '.')));
     if (!Number.isFinite(n) || n < 0) { ctx.toast(t('err.invalid_number'), 'err'); return; }
     send(n);
   });
-  const d = $('#gdel', m.w);
-  if (d) d.addEventListener('click', () => send(0));
+  $('#gdel', m.w).addEventListener('click', () => { F.s.value = scope; send(0); });
 }
 
+// type, code d'accès et note d'un stockpile
 function editDialog(id) {
   const p = DATA.piles.find(x => x.id === id); if (!p) return;
   const m = modal(`${mhead(te('sk.editT', { s: esc(p.townName + ' · ' + p.name) }))}
-    <form id="ef"><label class="field"><span>${te('sk.codeL')}</span><input name="code" maxlength="20" value="${esc(p.code)}" inputmode="numeric" autocomplete="off"></label>
+    <form id="ef"><fieldset class="sk-rf"><legend>${te('sk.role')}</legend><div class="sk-rps">
+      ${['', ...ROLES].map(r => `<label class="sk-rp${r ? ' r-' + r : ''}"><input type="radio" name="role" value="${r}"${p.role === r ? ' checked' : ''}><span>${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></span></label>`).join('')}</div></fieldset>
+      <label class="field"><span>${te('sk.codeL')}</span><input name="code" maxlength="20" value="${esc(p.code)}" inputmode="numeric" autocomplete="off"></label>
       <label class="field"><span>${te('sk.noteL')}</span><input name="note" maxlength="200" value="${esc(p.note)}"></label>
       <p class="note">${te('sk.codeT')}</p>
-      <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`);
-  $('#ef', m.w).code.focus();
-  $('#ef', m.w).addEventListener('submit', async e => {
+      <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`, 'wide');
+  const F = $('#ef', m.w);
+  ($('input[name=role]:checked', F) || F.code).focus();
+  F.addEventListener('submit', async e => {
     e.preventDefault();
-    try { upsertPile(await call('stockEdit', { id, code: e.target.code.value.trim(), note: e.target.note.value.trim() })); m.close(); ctx.toast(t('sk.saved')); render(); }
+    try { upsertPile(await call('stockEdit', { id, role: F.role.value, code: F.code.value.trim(), note: F.note.value.trim() })); m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData(); }
     catch (x) { ctx.toast(errText(x), 'err'); }
   });
 }
@@ -514,7 +1060,7 @@ async function removePile(id) {
   if (!await ctx.ask({ title: t('sk.deleteQ', { s: p.townName + ' · ' + p.name }), text: t('sk.deleteT'), ok: t('sk.delete'), danger: true })) return;
   try {
     await call('stockDelete', { id });
-    DATA.piles = DATA.piles.filter(x => x.id !== id);
+    DATA.piles = DATA.piles.filter(x => x.id !== id); VER++;
     ctx.toast(t('sk.deleted'));
     if (ctx.onData) ctx.onData();
     if (!DATA.piles.some(x => x.hs === ui.route.hex && x.ts === ui.route.town)) location.hash = '#/stock'; else render();
@@ -539,6 +1085,7 @@ export async function openAdd() {
     b.disabled = !good.length;
     b.textContent = good.length > 1 ? t('sk.saveN', { n: good.length }) : t('sk.save');
   };
+  PV = () => { if (m.w.isConnected) $('#skp', m.w).innerHTML = blocks.map(preview).join(''); };
   ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
   ta.addEventListener('paste', () => setTimeout(show, 0));
   ta.focus();
@@ -565,6 +1112,17 @@ const keyOf = h => `${norm(h.hex)}|${h.x.toFixed(4)}|${h.y.toFixed(4)}|${norm(h.
 const okBlock = b => b.head && !b.neg && b.rows > 0 && !tooOld(b);
 function tooOld(b) { const p = samePile(b); return !!p && b.head.at < p.at - 6e4; }
 function samePile(b) { return b.head && DATA.piles.find(p => keyOf(p) === keyOf(b.head)); }
+// ville du stockpile : lieu « Major » le plus proche (l'export donne le lieu le plus proche, parfois un lieu-dit)
+function townFor(h) {
+  const k = keyOf(h), p = DATA.piles.find(x => keyOf(x) === k);
+  if (p) return p.town;
+  if (!TOWN.has(k)) {
+    TOWN.set(k, '');
+    const r = regionOf(h.hex);
+    if (r && ctx.meta) majorName(r.id, h.x, h.y, ctx.meta).then(n => { if (n) { TOWN.set(k, n); if (PV) PV(); } }).catch(() => {});
+  }
+  return TOWN.get(k) || h.town;
+}
 function preview(b) {
   if (!b.head) return `<div class="sk-pv bad"><b>${te('sk.pvNoHead')}</b><p>${te('sk.pvNoHeadT')}</p></div>`;
   const h = b.head, p = samePile(b), r = regionOf(h.hex);
@@ -582,8 +1140,8 @@ function preview(b) {
   if (now() - h.at > OLD_H * 36e5) warn.push(te('sk.pvLate', { d: esc(ago(h.at)) }));
   if (b.unknown.length) warn.push(te('sk.pvUnknown', { n: nf(b.unknown.length), list: esc(b.unknown.slice(0, 4).map(x => x[0]).join(', ')) + (b.unknown.length > 4 ? '…' : '') }));
   const bad = b.neg || tooOld(b);
-  return `<div class="sk-pv${bad ? ' bad' : ''}"><span class="sk-bat">${batImg(h.type)}</span>
-    <div><p>${esc(h.hex)} › <b>${esc(h.town || '?')}</b> · ${esc(CAT.batNames[h.type] ? batName(h.type) : h.rawType)} · <b>${esc(h.name)}</b></p>
+  return `<div class="sk-pv${bad ? ' bad' : ''}"><span class="sk-bat">${batImg(h.type)}${p && p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
+    <div><p>${esc(h.hex)} › <b>${esc(townFor(h) || '?')}</b> · ${esc(CAT.batNames[h.type] ? batName(h.type) : h.rawType)} · <b>${esc(h.name)}</b></p>
       <small>${te('sk.pvAt', { d: esc(fdate(h.at)), a: esc(ago(h.at)) })} · ${te('sk.pvItems', { n: nf(n), c: nf(crates(b.items)) })}</small>
       <small class="sk-pvs">${p ? diff : `<em class="new">${te('sk.pvNew')}</em>`}</small>
       ${warn.map(w => `<small class="sk-pvw">${w}</small>`).join('')}</div></div>`;
@@ -592,7 +1150,7 @@ function payload(b) {
   const items = Object.fromEntries(b.items), meta = {};
   for (const k of b.items.keys()) { const o = entry(k); meta[k] = [o.ord < 1e6 ? Math.floor(o.ord) : 9999, o.n[1] || o.n[0], o.cat]; }
   const h = b.head;
-  return { hex: h.hex, town: h.town, type: h.type, name: h.name, x: h.x, y: h.y, at: h.at, items, meta };
+  return { hex: h.hex, town: townFor(h), place: h.town, type: h.type, name: h.name, x: h.x, y: h.y, at: h.at, items, meta };
 }
 
 /* ---------- export Excel (admins) ---------- */
@@ -600,13 +1158,17 @@ async function exportXlsx(btn) {
   btn.disabled = true;
   try {
     const [, hist] = await Promise.all([load(true), call('stockHistory', { limit: 5000 })]);
-    const piles = sortPiles(DATA.piles), total = sum(piles), L = o => nm(o);
+    const piles = sortPiles(DATA.piles), total = sum(piles), L = o => nm(o), P = plan();
     const sheets = [];
-    const keys = [...new Set([...total.keys(), ...DATA.goals.keys()])].map(entry).sort((a, b) => a.ord - b.ord);
-    sheets.push({ name: t('sk.xTotal'), rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates'), t('sk.xGoal'), t('sk.xMissing')],
-      ...keys.map(o => { const v = total.get(o.key) || 0, g = DATA.goals.get(o.key) || ''; return [L(o), catLabel(o.cat), v, g, g ? Math.max(0, g - v) : '']; })] });
-    sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xBat'), t('sk.xName'), t('sk.code'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'), t('sk.xCrates'), t('sk.xTypes')],
-      ...piles.map(p => [p.hexName, p.townName, batName(p.type), p.name, p.code, p.note, new Date(p.at), p.by, crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
+    const keys = [...total.keys()].filter(k => total.get(k) > 0).map(entry).sort((a, b) => a.ord - b.ord);
+    sheets.push({ name: t('sk.xTotal'), rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates')], ...keys.map(o => [L(o), catLabel(o.cat), total.get(o.key)])] });
+    sheets.push({ name: t('sk.goals'), rows: [[t('sk.xItem'), t('sk.goalWhere'), t('sk.xGoal'), t('sk.xHave'), t('sk.xMissing')],
+      ...DATA.goals.map(g => { const o = entry(g.key), v = stockIn(g.scope, g.key); return [L(o), scopeName(g.scope), g.n, v, Math.max(0, g.n - v)]; })] });
+    sheets.push({ name: t('sk.todo'), rows: [[t('sk.xPlace2'), t('sk.xAction'), t('sk.xItem'), t('sk.xQty'), t('sk.xDetail')],
+      ...P.places.flatMap(x => [...x.craft.map(c => [placeLabel(x), t('sk.tCraft'), L(c.o), c.n, t('sk.tGoal', { n: nf(c.goal), v: nf(c.have) })]),
+        ...x.in.map(c => [placeLabel(x), t('sk.tIn'), L(c.o), c.n, t('sk.tFrom', { p: `${c.from.townName} (${c.from.hexName})` }) + (c.piles.length ? ' · ' + pilesText(c.piles) : '')])])] });
+    sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xPlace'), t('sk.xBat'), t('sk.xName'), t('sk.role'), t('sk.code'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'), t('sk.xCrates'), t('sk.xTypes')],
+      ...piles.map(p => [p.hexName, p.townName, p.place || '', batName(p.type), p.name, p.role ? t('sk.role.' + p.role) : '', p.code, p.note, new Date(p.at), p.by, crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
     for (const p of piles) {
       sheets.push({ name: `${p.townName} ${p.name}`, rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates')],
         ...[...p.items.entries()].filter(([, v]) => v > 0).map(([k, v]) => [entry(k), v]).sort((a, b) => a[0].ord - b[0].ord).map(([o, v]) => [L(o), catLabel(o.cat), v])] });
