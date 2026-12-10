@@ -113,8 +113,100 @@ function apply(s, v, now) {
   return s;
 }
 
+/* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : bêta réservée aux admins) ---------- */
+const SK_SEED = [ // hexagone, ville, bâtiment, nom, x, y, heures depuis la saisie, code
+  ['Reaching Trail', 'Brodytown', 'StorageFacility', 'Public', 0.4709, 0.3476, 2, ''],
+  ['Reaching Trail', 'Brodytown', 'StorageFacility', 'DEMO-BT-01', 0.4709, 0.3476, 5, '482913'],
+  ['Reaching Trail', 'Mousetrap', 'Seaport', 'Public', 0.8401, 0.5481, 15, ''],
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'Public', 0.4066, 0.5173, 30, ''],
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-02', 0.4066, 0.5173, 0.7, '715204'],
+  ["Callahan's Passage", 'Lochan Berth', 'Seaport', 'Public', 0.5627, 0.4437, 8, '']
+];
+const SK_ITEMS = ['SoldierSupplies', 'Cloth', 'MaintenanceSupplies', 'RifleAmmo', 'SMGAmmo', 'Bandages', 'Shovel', 'SandbagMaterials', 'BarbedWireMaterials', 'GasMaskFilter',
+  'Diesel', 'Wood', 'Explosive', 'HeavyExplosive', 'LightArtilleryAmmo', 'HEGrenade', 'RifleW', 'RifleLongW', 'FirstAidKit', 'BloodPlasma', 'MGAmmo', 'MortarAmmo', 'RadioBackpack',
+  'Binoculars', 'Tripod', 'MetalBeamMaterials', 'WorkWrench', 'SnowUniformW', 'EngineerUniformW', 'MedicUniformW', 'ArmourUniformW', 'StickyBomb', 'SmokeGrenade', 'GreenAsh',
+  'GrenadeW', 'MGTW', 'ATRifleAmmo', 'LightTankAmmo', 'ATAmmo', 'Bayonet', 'GroundMaterials', 'WaterBucket'];
+const SK_BIG = ['TruckW', 'TruckResourceW', 'ConcreteMixer', 'ResourceContainer', 'ShippingContainer'];
+const skNorm = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const skKey = (hex, x, y, name) => `${skNorm(hex)}|${Number(x).toFixed(4)}|${Number(y).toFixed(4)}|${skNorm(name)}`;
+function rng(seed) {
+  return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function skSeed() {
+  if (M.stock) return M.stock;
+  const now = Date.now(), H = 36e5, R = rng(143), people = ['Ari', 'Kaelen', 'Vosk', 'Mira'];
+  const st = M.stock = { piles: [], journal: [], goals: { 'SoldierSupplies:c': 300, 'Cloth:c': 900, 'MaintenanceSupplies:c': 300, 'RifleAmmo:c': 200, 'Bandages:c': 80,
+    'Shovel:c': 40, 'GasMaskFilter:c': 60, 'LightArtilleryAmmo:c': 150, 'TruckW': 10 } };
+  SK_SEED.forEach((s, i) => {
+    const items = {};
+    SK_ITEMS.forEach(c => { if (R() < 0.62) items[c + ':c'] = Math.round(2 + R() * R() * (c === 'Cloth' ? 260 : c === 'SoldierSupplies' ? 120 : 60)); });
+    SK_BIG.forEach(c => { if (R() < 0.35) items[c] = 1 + Math.floor(R() * 5); if (R() < 0.2) items[c + ':c'] = 1 + Math.floor(R() * 4); });
+    const at = now - s[6] * H;
+    const p = { id: 'DK' + i, key: skKey(s[0], s[4], s[5], s[3]), hex: s[0], town: s[1], type: s[2], name: s[3], code: s[7], note: i === 1 ? 'Réserve tanks et munitions' : '',
+      x: s[4], y: s[5], at, savedAt: at + 6e4, by: people[i % people.length], createdAt: now - 5 * 24 * H, items, saves: 4 };
+    // trois saisies plus anciennes, pour l'historique
+    let cur = { ...items };
+    for (let k = 0; k < 3; k++) {
+      const prev = { ...cur }, ch = {};
+      Object.keys(prev).forEach(c => { if (R() < 0.35) { prev[c] = Math.max(0, prev[c] + Math.round((R() - 0.4) * 30)); if (!prev[c]) delete prev[c]; } });
+      new Set([...Object.keys(prev), ...Object.keys(cur)]).forEach(c => { if ((prev[c] || 0) !== (cur[c] || 0)) ch[c] = [prev[c] || 0, cur[c] || 0]; });
+      const t0 = at - (k * 9 + 3) * H * (1 + R());
+      st.journal.push([at - k * 7 * H, at - k * 7 * H, p.id, p.town + ' · ' + p.name, people[(i + k) % people.length], 'saisie', Object.keys(cur).length, 0, ch, M.war.n]);
+      cur = prev;
+      if (k === 2) st.journal.push([t0, t0, p.id, p.town + ' · ' + p.name, people[i % people.length], 'creation', Object.keys(cur).length, 0, Object.fromEntries(Object.entries(cur).map(([c, v]) => [c, [0, v]])), M.war.n]);
+    }
+    st.piles.push(p);
+  });
+  st.journal.sort((a, b) => a[0] - b[0]);
+  save();
+  return st;
+}
+const skPub = p => ({ id: p.id, hex: p.hex, town: p.town, type: p.type, name: p.name, code: p.code, note: p.note, x: p.x, y: p.y, at: p.at, savedAt: p.savedAt,
+  by: p.by, createdAt: p.createdAt, items: p.items, saves: p.saves });
+function skFind(id) { const p = M.stock.piles.find(x => x.id === id); if (!p) throw new ApiError('not_found'); return p; }
+function stockMock(a, p, now) {
+  if (!admin()) throw new ApiError('forbidden');
+  const st = skSeed();
+  switch (a) {
+    case 'stockList': return { now, war: M.war, piles: st.piles.map(skPub), goals: st.goals, admin: true };
+    case 'stockSave': {
+      if (!Array.isArray(p.piles) || !p.piles.length || p.piles.length > 20) throw new ApiError('invalid_text');
+      return p.piles.map(q => {
+        try {
+          const v = { hex: str(q.hex, 1, 60), town: str(q.town, 0, 60), type: str(q.type, 1, 60), name: str(q.name, 1, 60), x: num(q.x, 0, 1), y: num(q.y, 0, 1), at: Math.round(num(q.at, 0, 1e14)), items: {} };
+          Object.entries(q.items || {}).forEach(([k, n]) => { const c = Math.round(num(n, 0, 1e7)); if (c > 0) v.items[k] = c; });
+          if (v.at > now + 6e5 || v.at < now - 30 * 864e5) v.at = now;
+          const key = skKey(v.hex, v.x, v.y, v.name);
+          let s = st.piles.find(o => o.key === key);
+          if (s && v.at < s.at - 6e4) return { ok: false, error: 'stock_old', id: s.id };
+          const fresh = !s;
+          if (fresh) { s = { id: 'DK' + now.toString(36) + st.piles.length, key, hex: v.hex, town: v.town, type: v.type, name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, items: {}, saves: 0 }; st.piles.push(s); }
+          const changes = {};
+          new Set([...Object.keys(s.items), ...Object.keys(v.items)]).forEach(k => { const x = s.items[k] || 0, y = v.items[k] || 0; if (x !== y) changes[k] = [x, y]; });
+          Object.assign(s, { items: v.items, at: v.at, savedAt: now, by: me().pseudo, saves: s.saves + 1 });
+          st.journal.push([now, v.at, s.id, s.town + ' · ' + s.name, me().pseudo, fresh ? 'creation' : 'saisie', Object.keys(v.items).length, Object.values(v.items).reduce((x, y) => x + y, 0), changes, M.war.n]);
+          return { ok: true, fresh, pile: skPub(s), changes };
+        } catch (x) { return { ok: false, error: x.code || 'other' }; }
+      });
+    }
+    case 'stockEdit': { const s = skFind(p.id); s.code = str(p.code, 0, 20); s.note = str(p.note, 0, 200); return skPub(s); }
+    case 'stockDelete': { const s = skFind(p.id); st.piles = st.piles.filter(x => x !== s); st.journal.push([now, 0, s.id, s.town + ' · ' + s.name, me().pseudo, 'suppression', 0, 0, {}, M.war.n]); return true; }
+    case 'stockGoal': {
+      const set = p.goals && typeof p.goals === 'object' ? p.goals : { [str(p.key, 1, 80)]: p.n };
+      Object.entries(set).forEach(([k, n]) => { const v = Math.round(num(n, 0, 1e6)); if (v) st.goals[k] = v; else delete st.goals[k]; });
+      return { ...st.goals };
+    }
+    case 'stockHistory': {
+      const lim = Math.min(5000, Math.max(1, Number(p.limit) || 30));
+      return { now, rows: st.journal.filter(r => !p.id || r[2] === p.id).slice(-lim).reverse() };
+    }
+  }
+  throw new ApiError('unknown_action');
+}
+
 async function mock(a, p) {
   const now = Date.now();
+  if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if ((ADMIN.includes(a) || (a === 'setPseudo' && p.id)) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
@@ -173,7 +265,12 @@ async function mock(a, p) {
     }
     case 'setPseudo': { const u = p.id ? M.users.find(x => uid(x) === p.id) : me(); if (!u) throw new ApiError('not_found'); u.pseudo = str(p.pseudo, 2, 32); out = p.id ? aview(u) : u; break; }
     case 'warStart': { if (M.war.active) throw new ApiError('war_active'); M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now }; out = M.war; break; }
-    case 'warEnd': { if (!M.war.active) throw new ApiError('war_inactive'); M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war; break; }
+    case 'warEnd': {
+      if (!M.war.active) throw new ApiError('war_inactive');
+      M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;
+      if (M.stock) { M.stock.piles = []; M.stock.journal = []; } // stockpiles archivés puis vidés, objectifs gardés
+      break;
+    }
     default: throw new ApiError('unknown_action');
   }
   save();

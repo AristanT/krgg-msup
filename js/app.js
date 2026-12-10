@@ -5,15 +5,18 @@ import * as W from './warapi.js';
 import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
 import * as BK from './bunker.js';
 import * as CO from './couts.js';
+import * as SK from './stock.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', admin: 'nav.admin' };
-const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'admin'];
+const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', stock: 'stock', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', stock: 'stock', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', stock: 'nav.stock', admin: 'nav.admin' };
+const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'stock', 'admin'];
+// Stockpile all : bêta visible par les admins seulement
+const stockOn = () => isAdmin();
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
@@ -23,7 +26,7 @@ const S = {
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
-  bk: null
+  bk: null, stock: { hex: '', town: '' }, navHex: ''
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -63,7 +66,10 @@ const I = {
   fit: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>',
   arcs: '<svg viewBox="0 0 24 24"><path d="M12 19 5 7.5a13 13 0 0 1 14 0z"/><circle cx="12" cy="19" r="1.2"/></svg>',
-  links: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/></svg>'
+  links: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/></svg>',
+  stock: '<svg viewBox="0 0 24 24"><path d="M3 10 12 5l9 5"/><path d="M5 9.5V20h14V9.5"/><rect x="8" y="13" width="4" height="4" rx=".6"/><rect x="12" y="13" width="4" height="4" rx=".6"/><rect x="10" y="9.5" width="4" height="3.5" rx=".6"/></svg>',
+  hexs: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
+  dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
 const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
@@ -162,6 +168,7 @@ async function boot() {
   try { [S.meta, S.tiles] = await Promise.all(['data/map.json', 'data/tiles.json'].map(u => fetch(u).then(r => r.json()))); }
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
+  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
@@ -172,7 +179,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) sync(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'stock') SK.refresh(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -200,7 +207,8 @@ function enter() {
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
   sync().then(route);
-  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000), setInterval(tick, 30000),
+  if (stockOn()) SK.load().then(stockData).catch(() => {});
+  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'stock') SK.refresh(); } }, 60000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
@@ -273,24 +281,29 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null; S.bk = null;
+  session.clear(); S.user = null; S.tech = null; S.bk = null; SK.reset();
   try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
 
 /* ---------- coque et navigation ---------- */
+// lien du menu ; r : route qu'il ouvre (sert à le marquer actif)
+const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}" data-p="${p}" data-r="${esc(r)}" class="${cls}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`;
 function shell() {
-  // plans de bunker : lien présent mais caché tant que le compte n'est pas reconnu comme propriétaire
-  const nav = [['home', 'nav.home'], ['map', 'nav.map'], ['stats', 'nav.stats'], ['tech', 'nav.tech'], ['bunker', 'nav.bunker'], ['costs', 'nav.costs']];
-  if (isAdmin()) nav.push(['admin', 'nav.admin']);
   if (phone()) S.rail = false;
   const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
+  // Statistiques des MSUP : sous-menu de la carte de consommation ; Stockpile all (bêta admins) : hexagones puis villes
+  const nav = navLink('home', 'nav.home')
+    + `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
+    + navLink('tech', 'nav.tech') + navLink('bunker', 'nav.bunker') + navLink('costs', 'nav.costs')
+    + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
+    + `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>`
+    + (isAdmin() ? navLink('admin', 'nav.admin') : '');
   document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
-      <nav class="nav">${nav.map(([p, k]) => `<a href="#/${SLUG[p]}" data-p="${p}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`
-        + (p === 'costs' ? `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>` : '')).join('')}</nav>
+      <nav class="nav">${nav}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
         <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
@@ -313,9 +326,36 @@ function shell() {
   $('#burger2').addEventListener('click', () => toggleRail(true));
   $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
+  if ($('#nstock')) $('#nstock').addEventListener('click', e => {
+    const b = e.target.closest('[data-hx]'); if (!b) return;
+    e.preventDefault();
+    const s = b.dataset.hx; S.navHex = S.navHex === s ? '' : s; stockNav();
+  });
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
-  warChip(); syncLabel();
+  warChip(); syncLabel(); stockNav();
+}
+// sous-menu Stockpile all : hexagones, villes de l'hexagone ouvert, pastille si une saisie est périmée
+function stockNav() {
+  const box = $('#nstock'); if (!box) return;
+  const F = ['', ' f1', ' f2'];
+  box.innerHTML = SK.tree().map(h => {
+    const open = S.navHex === h.slug;
+    return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild" title="${esc(h.name)}">${I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
+      <button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button></div>
+      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
+  }).join('');
+  markNav();
+}
+function markNav() {
+  const r = S.page === 'stock' ? ['stock', S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
+  $$('.nav a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
+  $$('.nav .ngrp').forEach(g => g.classList.toggle('in', !!g.querySelector('a.on')));
+}
+// données des stockpiles chargées ou modifiées : menu et titre
+function stockData() {
+  stockNav();
+  if (S.page === 'stock' && $('#ptitle')) { $('#ptitle').textContent = SK.title(S.stock); document.title = SK.title(S.stock) + ' · KRGG HOME'; }
 }
 function toggleRail(v) {
   S.rail = v === undefined ? !S.rail : v;
@@ -347,23 +387,29 @@ function syncLabel() {
 function route() {
   if (!$('.shell')) return;
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
-  const page = ROUTES[path] || 'home';
-  if (page === 'admin' && !isAdmin()) { location.hash = '#/accueil'; return; }
-  leaveMap(); leaveBunker(); CO.unmount();
+  const seg = path.split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+  const page = ROUTES[seg[0]] || 'home';
+  if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn())) { location.hash = '#/accueil'; return; }
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
+  S.stock = page === 'stock' ? { hex: seg[1] || '', town: seg[2] || '' } : { hex: '', town: '' };
+  if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs();
-  $$('.nav a').forEach(a => { a.classList.toggle('on', a.dataset.p === page); a.toggleAttribute('aria-current', a.dataset.p === page); });
-  $('#ptitle').textContent = t(TITLE[page]);
-  document.title = t(TITLE[page]) + ' · KRGG HOME';
+  markNav();
+  const title = page === 'stock' ? SK.title(S.stock) : t(TITLE[page]);
+  $('#ptitle').textContent = title;
+  document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, stock: pageStock, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 // coûts de production : toute la page est dans js/couts.js
 function pageCosts() { CO.mount($('#view'), { demoBar, toast, query: S.query }); }
+// Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
+function pageStock() { SK.mount($('#view'), S.stock); }
 
 /* ---------- synchronisation ---------- */
 let syncing = null;
@@ -398,6 +444,7 @@ function tick() {
   syncLabel();
   if (S.page === 'home') pageHome();
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
+  else if (S.page === 'stock') SK.tick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
 }
 
@@ -495,7 +542,9 @@ function renderActs() {
   box.innerHTML = S.page === 'map'
     ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button>${isAdmin() ? `<button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>` : ''}`
     : S.page === 'bunker' ? b('bknew', I.plus, 'bk.new', 'brass') + b('bkplans', I.folder, 'bk.plans') + b('bkshare', I.link, 'bk.share') + b('bkimg', I.image, 'bk.image')
+    : S.page === 'stock' ? b('skadd', I.plus, 'sk.add', 'brass')
     : '';
+  if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
   if ($('#bknew')) {

@@ -1,0 +1,681 @@
+// Stockpiles (bêta, admins seulement) : exports du jeu collés, vue façon inventaire du jeu, objectifs du stock global.
+// Catalogue : data/stock.json et img/stock.png, extraits des fichiers du jeu par outils/extraire_stock.py.
+import { t, lang, locale } from './i18n.js';
+import { call } from './api.js';
+
+const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, rouge après 24 h
+const PREF_KEY = 'krgg.stock';     // catégorie choisie et objets vides affichés, gardés dans le navigateur
+const CATS = ['SmallArms', 'HeavyArms', 'HeavyAmmo', 'Utility', 'Medical', 'Supplies', 'Uniforms', 'Parts', 'Vehicles', 'Structures'];
+const BAT_IMG = { StorageFacility: 'StorageFacility', Seaport: 'Seaport', AircraftDepot: 'AircraftDepot' };
+// en-tête de l'export : « Hexagone - Ville - Bâtiment - Nom - X: 0.47 Y: 0.34,AAAA.MM.JJ-HH.MM.SS » (heure UTC)
+const HEAD = /^(.*?)\s*-\s*X:\s*(-?\d+(?:[.,]\d+)?)\s*Y:\s*(-?\d+(?:[.,]\d+)?)\s*,\s*(\d{4})\.(\d{1,2})\.(\d{1,2})-(\d{1,2})\.(\d{1,2})\.(\d{1,2})\s*$/;
+const SV = {
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  crate: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>'
+};
+
+let CAT = null, CP = null;   // catalogue, chargement en cours
+let DATA = null, DP = null;  // stockpiles et objectifs, chargement en cours
+let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, meta, onData
+let ui = null;               // page affichée : { el, route }
+const HIST = new Map();      // dernières saisies par stockpile : id -> { at, rows }
+const PANELS = new Map();    // grilles affichées : id -> { items, goals, all }
+const PREF = Object.assign({ cat: '', empty: false }, readPref());
+
+function readPref() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
+function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch (e) { /* stockage refusé */ } }
+
+/* ---------- outils ---------- */
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const te = (k, v) => esc(t(k, v));
+const nf = v => new Intl.NumberFormat(locale()).format(Math.round(v));
+const li = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
+const norm = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const now = () => Date.now() + (DATA ? DATA.off : 0);
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+function ago(ms) {
+  const sec = Math.round((ms - now()) / 1000), a = Math.abs(sec), r = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
+  if (a < 45) return r.format(0, 'second');
+  if (a < 3600) return r.format(Math.round(sec / 60), 'minute');
+  if (a < 86400) return r.format(Math.round(sec / 3600), 'hour');
+  return r.format(Math.round(sec / 86400), 'day');
+}
+const fdate = ms => new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(ms);
+function errText(x) {
+  const code = (x && x.code) || (x && x.message) || 'other', k = 'err.' + code, m = t(k);
+  return m === k ? t('err.other', { e: code }) : m;
+}
+// fraîcheur d'une saisie : ok, stale (plus de 12 h), old (plus de 24 h)
+function fresh(p) { const h = (now() - p.at) / 36e5; return h >= OLD_H ? 'old' : h >= STALE_H ? 'stale' : 'ok'; }
+const FCLS = { ok: 's-green', stale: 's-orange', old: 's-red' };
+const FRANK = { ok: 0, stale: 1, old: 2 };
+
+/* ---------- catalogue ---------- */
+export function catalog() {
+  if (!CP) CP = fetch('data/stock.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d => { CAT = build(d); return CAT; })
+    .catch(e => { CP = null; throw e; });
+  return CP;
+}
+function build(d) {
+  const list = d.objets.map(([c, cr, g, fac, q, i], ord) => ({ key: cr ? c + ':c' : c, code: c, crate: !!cr, cat: g, fac, q, i, ord, n: d.noms[c] || [c, c, c] }));
+  const byKey = new Map(list.map(o => [o.key, o]));
+  const index = new Map();
+  const add = (name, code) => { const k = norm(name); if (!k) return; const a = index.get(k) || []; if (!a.includes(code)) a.push(code); index.set(k, a); };
+  for (const [c, n] of Object.entries(d.noms)) n.forEach(v => add(v, c));
+  for (const [c, a] of Object.entries(d.alias || {})) a.forEach(v => add(v, c));
+  const bats = new Map();
+  for (const [c, n] of Object.entries(d.batiments || {})) n.forEach(v => bats.set(norm(v), c));
+  return { list, byKey, index, cols: d.colonnes || 16, words: (d.caisse || []).map(w => w.toLowerCase()), bats, batNames: d.batiments || {}, jeu: d.jeu };
+}
+// objet du catalogue ; une variante absente (ex. véhicule hors caisse) est déduite de l'autre
+function entry(key) {
+  let o = CAT.byKey.get(key);
+  if (o) return o;
+  if (key.startsWith('?')) {
+    o = { key, code: key, crate: false, cat: '', fac: '', q: 0, i: -1, ord: 1e6, n: [key.slice(1), key.slice(1), key.slice(1)], unknown: true };
+  } else {
+    const crate = key.endsWith(':c'), code = crate ? key.slice(0, -2) : key;
+    const base = CAT.list.find(x => x.code === code);
+    o = base ? { ...base, key, crate, ord: base.ord + 0.5 } : { key, code, crate, cat: '', fac: '', q: 0, i: -1, ord: 1e6, n: [code, code, code], unknown: true };
+  }
+  CAT.byKey.set(key, o);
+  return o;
+}
+const nm = o => o.n[li()] || o.n[0];
+const catLabel = g => t('sk.cat.' + g);
+function icon(o, cls = '') {
+  if (!o || o.i < 0) return `<span class="sk-i none ${cls}" aria-hidden="true"></span>`;
+  return `<span class="sk-i ${cls}" style="--c:${o.i % CAT.cols};--r:${Math.floor(o.i / CAT.cols)};--n:${CAT.cols}" aria-hidden="true"></span>`;
+}
+const batName = code => { const n = CAT.batNames[code]; return n ? (n[li()] || n[0]) : code; };
+const batImg = code => BAT_IMG[code] ? `<img src="img/api/${BAT_IMG[code]}.png" alt="">` : `<span class="sk-bat0">${SV.crate}</span>`;
+
+/* ---------- lecture de l'export collé ---------- */
+// texte collé -> un bloc par stockpile : { head, items: Map(clé -> nombre), unknown, neg, rows }
+export function parse(text) {
+  const blocks = [];
+  let b = null;
+  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+    const l = raw.trim();
+    const h = HEAD.exec(l);
+    if (h) { b = { head: head(h), rows: [] }; blocks.push(b); continue; }
+    if (!l) continue;
+    const i = l.lastIndexOf(',');
+    if (i <= 0) continue;
+    const name = l.slice(0, i).trim(), n = Number(l.slice(i + 1).trim());
+    if (!name || !Number.isFinite(n)) continue;
+    if (!b) { b = { head: null, rows: [] }; blocks.push(b); }
+    b.rows.push([name, n]);
+  }
+  return blocks.map(resolve);
+}
+function head(h) {
+  const parts = h[1].split(/\s+-\s+/).map(s => s.trim()).filter(Boolean);
+  let j = parts.findIndex((p, k) => k > 0 && CAT.bats.has(norm(p)));
+  if (j < 0) j = Math.min(2, parts.length - 1);
+  const type = parts[j] || '';
+  const num = v => Number(String(v).replace(',', '.'));
+  return {
+    hex: parts[0] || '', town: parts.slice(1, j).join(' - '), type: CAT.bats.get(norm(type)) || type, rawType: type,
+    name: parts.slice(j + 1).join(' - ') || 'Public', x: num(h[2]), y: num(h[3]),
+    at: Date.UTC(+h[4], +h[5] - 1, +h[6], +h[7], +h[8], +h[9])
+  };
+}
+function resolve(b) {
+  const out = { head: b.head, items: new Map(), unknown: [], neg: false, rows: b.rows.length };
+  let last = -1;
+  for (const [name, n] of b.rows) {
+    if (n < 0) out.neg = true;
+    const o = match(name, last);
+    if (!o) { out.unknown.push([name, n]); if (n > 0) add(out.items, '?' + name.slice(0, 60), n); continue; }
+    last = o.ord;
+    add(out.items, o.key, n);
+  }
+  return out;
+}
+const add = (m, k, n) => { if (n > 0) m.set(k, (m.get(k) || 0) + Math.round(n)); };
+function match(name, last) {
+  const m = /^(.*\S)\s*\(([^()]*)\)\s*$/.exec(name);
+  let base = name, crate = false;
+  if (m && CAT.words.includes(m[2].trim().toLowerCase())) { base = m[1]; crate = true; }
+  let codes = CAT.index.get(norm(base));
+  if (!codes && m && !crate) { const c2 = CAT.index.get(norm(m[1])); if (c2) { codes = c2; crate = true; } }
+  if (!codes) return null;
+  // plusieurs objets du même nom (ex. en chinois) : le premier qui suit le précédent dans l'ordre du jeu
+  const cands = codes.map(c => entry(crate ? c + ':c' : c)).sort((a, b) => a.ord - b.ord);
+  return cands.find(o => o.ord > last) || cands[0];
+}
+
+/* ---------- données ---------- */
+export function init(c) { ctx = c; }
+export function load(force = false) {
+  if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
+  if (DP) return DP;
+  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); DP = null; return DATA; })
+    .catch(e => { DP = null; throw e; });
+  return DP;
+}
+export const loaded = () => !!DATA;
+export function reset() { DATA = null; DP = null; HIST.clear(); }
+function regionOf(name) {
+  const f = fold(name);
+  return ctx && ctx.meta ? ctx.meta.regions.find(r => fold(r.name) === f) : null;
+}
+function pileOf(p) {
+  const r = regionOf(p.hex);
+  return { ...p, items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])), hs: r ? r.id.replace(/Hex$/, '').toLowerCase() : norm(p.hex) || 'x',
+    hexName: r ? r.name : p.hex, ts: norm(p.town) || norm(p.hex) || 'x', townName: p.town || p.hex };
+}
+function shape(d) {
+  return { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: new Map(Object.entries(d.goals || {}).map(([k, v]) => [k, Number(v)])), admin: !!d.admin, war: d.war || {} };
+}
+function upsertPile(p) {
+  const q = pileOf(p), i = DATA.piles.findIndex(x => x.id === q.id);
+  if (i >= 0) DATA.piles[i] = q; else DATA.piles.push(q);
+  HIST.delete(q.id);
+}
+function sum(piles) {
+  const m = new Map();
+  for (const p of piles) for (const [k, v] of p.items) m.set(k, (m.get(k) || 0) + v);
+  return m;
+}
+function crates(items) { let n = 0; for (const [k, v] of items) if (entry(k).crate) n += v; return n; }
+const sortPiles = a => [...a].sort((x, y) => x.hexName.localeCompare(y.hexName, locale()) || x.townName.localeCompare(y.townName, locale()) ||
+  (x.type || '').localeCompare(y.type || '') || (x.name === 'Public' ? -1 : y.name === 'Public' ? 1 : x.name.localeCompare(y.name, locale())));
+
+// menu : hexagones puis villes, avec la pire fraîcheur de leurs stockpiles
+export function tree() {
+  if (!DATA) return [];
+  const hx = new Map();
+  for (const p of sortPiles(DATA.piles)) {
+    const h = hx.get(p.hs) || { slug: p.hs, name: p.hexName, towns: new Map(), n: 0, f: 0 };
+    const tw = h.towns.get(p.ts) || { slug: p.ts, name: p.townName, n: 0, f: 0 };
+    tw.n++; h.n++;
+    tw.f = Math.max(tw.f, FRANK[fresh(p)]); h.f = Math.max(h.f, tw.f);
+    h.towns.set(p.ts, tw); hx.set(p.hs, h);
+  }
+  return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()] }));
+}
+export function title(r) {
+  if (!DATA || !r.hex) return t('nav.stock');
+  const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
+  return p ? (r.town ? p.townName : p.hexName) : t('nav.stock');
+}
+
+/* ---------- page ---------- */
+export function mount(el, route) {
+  ui = { el, route };
+  PANELS.clear();
+  el.innerHTML = `<div class="wrap sk" id="sk">${DATA ? '' : '<p class="loading">…</p>'}</div>`;
+  if (!el.dataset.skb) { el.dataset.skb = '1'; el.addEventListener('click', onClick); el.addEventListener('input', onInput); }
+  if (ctx.bindTips) ctx.bindTips($('#sk', el));
+  if (DATA) render();
+  refresh();
+}
+export function unmount() { ui = null; PANELS.clear(); }
+export function refresh(force = true) {
+  return load(force).then(() => { if (ui) render(); if (ctx.onData) ctx.onData(); })
+    .catch(x => { if (ui && !DATA) { const box = $('#sk', ui.el); if (box) box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('nav.stock')}</h3><p class="note">${esc(errText(x))}</p></section>`; } else if (ui) ctx.toast(errText(x), 'err'); });
+}
+// toutes les 30 s : âges et pastilles de fraîcheur
+export function tick() {
+  if (!ui || !DATA) return;
+  $$('[data-ago]', ui.el).forEach(el => { el.textContent = ago(+el.dataset.ago); });
+  $$('[data-fr]', ui.el).forEach(el => { const p = DATA.piles.find(x => x.id === el.dataset.fr); if (p) el.className = el.className.replace(/s-(green|orange|red)/, FCLS[fresh(p)]); });
+}
+function render() {
+  if (!ui) return;
+  const box = $('#sk', ui.el); if (!box) return;
+  PANELS.clear();
+  const r = ui.route;
+  const piles = DATA.piles.filter(p => (!r.hex || p.hs === r.hex) && (!r.town || p.ts === r.town));
+  if (r.hex && !piles.length) {
+    box.innerHTML = `${ctx.demoBar()}${beta()}<section class="box"><h3>${te('sk.noneHere')}</h3><p class="note">${te('sk.noneHereT')}</p><a class="btn ghost" href="#/stock">${te('sk.back')}</a></section>`;
+    return;
+  }
+  if (r.town) box.innerHTML = pageTown(piles);
+  else if (r.hex) box.innerHTML = pageHex(piles);
+  else box.innerHTML = pageAll(piles);
+  PANELS.forEach((_, id) => grid(id));
+  if (r.town) piles.forEach(p => history(p));
+}
+const beta = () => `<p class="sk-beta"><b>${te('sk.beta')}</b>${te('sk.betaT')}</p>`;
+
+function kpis(piles, all) {
+  const items = sum(piles), last = Math.max(0, ...piles.map(p => p.at));
+  const stale = piles.filter(p => fresh(p) !== 'ok').length;
+  const kp = (label, val, sub, cls = '') => `<div class="kp ${cls}"><span>${label}</span><b>${val}</b><em>${sub}</em></div>`;
+  const out = [
+    kp(te('sk.kPiles'), nf(piles.length), te('sk.kPilesSub', { h: nf(new Set(piles.map(p => p.hs)).size), v: nf(new Set(piles.map(p => p.hs + '/' + p.ts)).size) })),
+    kp(te('sk.kCrates'), nf(crates(items)), te('sk.kCratesSub', { n: nf([...items.values()].filter(v => v > 0).length) })),
+    kp(te('sk.kLast'), last ? `<span data-ago="${last}">${esc(ago(last))}</span>` : '-', last ? esc(fdate(last)) : te('sk.never'), 'txt'),
+    kp(te('sk.kStale'), nf(stale), te('sk.kStaleSub'), stale ? 'warn' : '')
+  ];
+  if (all) {
+    const g = [...DATA.goals.entries()];
+    const ok = g.filter(([k, v]) => (items.get(k) || 0) >= v).length;
+    out.push(kp(te('sk.kGoals'), g.length ? `${nf(ok)}<small>/ ${nf(g.length)}</small>` : '-', g.length ? te('sk.kGoalsSub', { n: nf(g.length - ok) }) : te('sk.kGoalsNone'), g.length && ok < g.length ? 'warn' : ''));
+  }
+  return `<div class="kpis sk-kpis">${out.join('')}</div>`;
+}
+
+function pageAll(piles) {
+  const items = sum(piles);
+  const hexes = tree();
+  return `${ctx.demoBar()}${beta()}${kpis(piles, true)}
+    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: true, all: false })}
+    ${goalsBox(items)}
+    <section class="box sk-list"><h3>${te('sk.piles')}<small>${te('sk.pilesT')}</small></h3>
+      ${hexes.length ? hexes.map(h => `<div class="sk-hex"><h4><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(h.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: h.n })}</small></h4>
+        <div class="sk-cards">${sortPiles(piles.filter(p => p.hs === h.slug)).map(card).join('')}</div></div>`).join('') : empty()}
+    </section>
+    ${DATA.admin ? `<section class="box sk-exp"><h3>${te('sk.export')}</h3><p class="note">${te('sk.exportT')}</p><button class="btn brass" data-act="export">${SV.down}<span>${te('sk.exportGo')}</span></button></section>` : ''}`;
+}
+const empty = () => `<div class="sk-empty"><p>${te('sk.empty')}</p><button class="btn brass" data-act="add">${SV.plus}<span>${te('sk.add')}</span></button></div>`;
+
+function pageHex(piles) {
+  const towns = tree().find(h => h.slug === ui.route.hex);
+  return `${ctx.demoBar()}${beta()}${crumbs()}${kpis(piles)}
+    ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(piles[0].hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: false })}
+    <section class="box sk-list"><h3>${te('sk.towns')}</h3>
+      ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a><small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
+        <div class="sk-cards">${sortPiles(piles.filter(p => p.ts === tw.slug)).map(card).join('')}</div></div>`).join('')}
+    </section>`;
+}
+
+function pageTown(piles) {
+  return `${ctx.demoBar()}${beta()}${crumbs()}
+    ${sortPiles(piles).map(p => `<section class="sk-pile" id="pile-${esc(p.id)}">
+      ${inv('p' + p.id, p.items, { pile: p, all: PREF.empty })}
+      <div class="box sk-hist"><h3>${te('sk.history')}<small>${te('sk.saves', { n: nf(p.saves || 1) })}</small></h3><div id="hist-${esc(p.id)}"><p class="empty">…</p></div></div>
+    </section>`).join('')}`;
+}
+function crumbs() {
+  const r = ui.route, p = DATA.piles.find(x => x.hs === r.hex);
+  return `<nav class="sk-crumbs" aria-label="${te('sk.crumbs')}"><a href="#/stock">${te('nav.stock')}</a><span>›</span>${r.town ? `<a href="#/stock/${esc(r.hex)}">${esc(p.hexName)}</a><span>›</span><b>${esc(DATA.piles.find(x => x.hs === r.hex && x.ts === r.town).townName)}</b>` : `<b>${esc(p.hexName)}</b>`}</nav>`;
+}
+
+// carte d'un stockpile dans les listes : bâtiment, nom, fraîcheur, code, gros objets
+function card(p) {
+  const f = fresh(p), top = [...p.items.entries()].filter(([k]) => !k.startsWith('?')).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  return `<a class="sk-card" href="#/stock/${esc(p.hs)}/${esc(p.ts)}">
+    <span class="sk-bat">${batImg(p.type)}</span>
+    <span class="sk-ct"><b>${esc(p.townName)}</b><small>${esc(batName(p.type))} · ${esc(p.name)}</small></span>
+    <span class="sk-fr ${FCLS[f]}" data-fr="${esc(p.id)}"><i></i><span data-ago="${p.at}">${esc(ago(p.at))}</span></span>
+    <span class="sk-top">${top.map(([k, v]) => `<span title="${esc(nm(entry(k)))}">${icon(entry(k))}<b>${nf(v)}</b></span>`).join('') || `<em>${te('sk.emptyPile')}</em>`}</span>
+    <span class="sk-cm">${te('sk.cratesN', { n: nf(crates(p.items)) })}${p.code ? ` · ${te('sk.code')} <b>${esc(p.code)}</b>` : ''}</span></a>`;
+}
+
+/* ---------- inventaire façon jeu ---------- */
+// opts : { title, sub, pile, goals, all } ; la grille est remplie par grid(id)
+function inv(id, items, opts) {
+  PANELS.set(id, { items, goals: !!opts.goals, all: !!opts.all, q: '' });
+  const p = opts.pile;
+  const has = k => items.get(k) > 0 || (opts.goals && DATA.goals.has(k));
+  const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : [...items.keys(), ...(opts.goals ? DATA.goals.keys() : [])].some(k => entry(k).cat === g && has(k)));
+  if (PREF.cat && !cats.includes(PREF.cat)) PREF.cat = '';
+  const headHTML = p ? `<header class="sk-ph">
+      <span class="sk-bat big">${batImg(p.type)}</span>
+      <div class="sk-pt"><p>${esc(p.hexName)} · ${esc(batName(p.type))}</p><h3>${esc(p.townName)} <span class="sk-name">${esc(p.name)}</span></h3>
+        <div class="sk-meta"><span class="sk-fr ${FCLS[fresh(p)]}" data-fr="${esc(p.id)}"><i></i>${te('sk.updated')} <span data-ago="${p.at}">${esc(ago(p.at))}</span></span>
+        <span>${te('sk.by', { who: esc(p.by || '?') })}</span><span>${esc(fdate(p.at))}</span>
+        ${p.code ? `<button class="sk-code" data-act="copy" data-v="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : ''}
+        ${p.note ? `<span class="sk-note">${esc(p.note)}</span>` : ''}</div></div>
+      <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
+        ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
+    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p></div></header>`;
+  return `<section class="sk-inv" data-panel="${esc(id)}">${headHTML}
+    <div class="sk-tools"><label class="sk-find">${SV.search}<input type="search" data-q="${esc(id)}" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off" spellcheck="false"></label>
+      ${p ? `<label class="sk-tog"><input type="checkbox" data-empty${PREF.empty ? ' checked' : ''}><span>${te('sk.showEmpty')}</span></label>` : ''}</div>
+    <div class="sk-cats" role="group" aria-label="${te('sk.cats')}"><button type="button" data-cat="" class="${PREF.cat ? '' : 'on'}" aria-pressed="${!PREF.cat}">${te('sk.cat.all')}</button>${cats.map(g => `<button type="button" data-cat="${g}" class="${PREF.cat === g ? 'on' : ''}" aria-pressed="${PREF.cat === g}">${esc(catLabel(g))}</button>`).join('')}</div>
+    <div class="sk-grid" id="grid-${esc(id)}"></div></section>`;
+}
+function grid(id) {
+  const P = PANELS.get(id), el = ui && $('#grid-' + CSS.escape(id), ui.el);
+  if (!P || !el) return;
+  const q = fold(P.q);
+  let keys = P.all ? CAT.list.map(o => o.key) : [];
+  for (const [k, v] of P.items) if (v > 0 && !keys.includes(k)) keys.push(k);
+  if (P.goals) for (const k of DATA.goals.keys()) if (!keys.includes(k)) keys.push(k);
+  keys = keys.map(entry).filter(o => (!PREF.cat || o.cat === PREF.cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => a.ord - b.ord);
+  const where = P.goals ? byPile() : null;
+  el.innerHTML = keys.length ? keys.map(o => {
+    const v = P.items.get(o.key) || 0, goal = P.goals ? DATA.goals.get(o.key) : 0;
+    const r = goal ? v / goal : 0, gc = goal ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
+    const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + te('sk.units', { n: nf(v * o.q) }) : '') : nf(v);
+    const tip = goal ? `${unit} · ${te('sk.goalOf', { n: nf(goal) })}` : unit;
+    const w = where && where.get(o.key);
+    const det = w ? w.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => `${p.townName} ${p.name} : ${nf(n)}`).join(' · ') : '';
+    return `<button type="button" class="sk-s${v ? '' : ' zero'} ${gc}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : ''))}" data-tv="${esc(tip)}" aria-label="${esc(nm(o) + ', ' + tip)}">
+      ${icon(o)}${o.crate && (o.cat === 'Vehicles' || o.cat === 'Structures') ? `<i class="sk-cr">${SV.crate}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
+  }).join('') : `<p class="empty">${te(q ? 'sk.noMatch' : 'sk.emptyPile')}</p>`;
+}
+function byPile() {
+  const m = new Map();
+  for (const p of DATA.piles) for (const [k, v] of p.items) if (v > 0) { const a = m.get(k) || []; a.push([p, v]); m.set(k, a); }
+  return m;
+}
+
+/* ---------- objectifs du stock global ---------- */
+function goalsBox(items) {
+  const g = [...DATA.goals.entries()].map(([k, n]) => ({ o: entry(k), n, v: items.get(k) || 0 })).sort((a, b) => a.v / a.n - b.v / b.n || a.o.ord - b.o.ord);
+  return `<section class="box sk-goals"><h3>${te('sk.goals')}${DATA.admin ? `<button class="btn ghost sm" data-act="goal">${SV.plus}<span>${te('sk.goalAdd')}</span></button>` : ''}</h3>
+    <p class="note">${te('sk.goalsT')}</p>
+    ${g.length ? `<div class="sk-gl">${g.map(x => {
+      const r = x.v / x.n, cls = r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low', miss = Math.max(0, x.n - x.v);
+      return `<div class="sk-gr ${cls}">${icon(x.o)}<span class="sk-gn"><b>${esc(nm(x.o))}</b><small>${esc(catLabel(x.o.cat))}</small></span>
+        <span class="sk-gb"><i><b style="width:${Math.min(100, r * 100).toFixed(1)}%"></b></i><small>${te('sk.goalLine', { v: nf(x.v), n: nf(x.n) })}</small></span>
+        <span class="sk-gm">${miss ? te('sk.missing', { n: nf(miss) }) : te('sk.reached')}</span>
+        ${DATA.admin ? `<button class="icon-btn" data-act="goal" data-k="${esc(x.o.key)}" aria-label="${te('sk.goalEdit')}" title="${te('sk.goalEdit')}">${SV.pencil}</button>` : ''}</div>`;
+    }).join('')}</div>` : `<p class="empty">${te(DATA.admin ? 'sk.goalsNoneA' : 'sk.goalsNone')}</p>`}</section>`;
+}
+
+/* ---------- historique d'un stockpile ---------- */
+function history(p) {
+  const el = () => ui && $('#hist-' + CSS.escape(p.id), ui.el);
+  const c = HIST.get(p.id);
+  if (c && c.at === p.savedAt) { if (el()) el().innerHTML = histHTML(c.rows); return; }
+  call('stockHistory', { id: p.id, limit: 12 }).then(d => { HIST.set(p.id, { at: p.savedAt, rows: d.rows }); if (el()) el().innerHTML = histHTML(d.rows); })
+    .catch(x => { if (el()) el().innerHTML = `<p class="empty">${esc(errText(x))}</p>`; });
+}
+function histHTML(rows) {
+  if (!rows.length) return `<p class="empty">${te('sk.noHistory')}</p>`;
+  return `<ol class="sk-hl">${rows.map(r => {
+    const ch = Object.entries(r[8] || {}).map(([k, [a, b]]) => ({ o: entry(k), d: b - a })).filter(x => x.d).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const up = ch.filter(x => x.d > 0).length, down = ch.length - up;
+    return `<li><div class="sk-hh"><b>${esc(r[4])}</b><span>${esc(t('sk.act.' + r[5]) || r[5])}</span><span class="mute">${esc(fdate(r[1] || r[0]))}</span>
+      <span class="sk-hd">${up ? `<em class="up">+${nf(up)}</em>` : ''}${down ? `<em class="dn">−${nf(down)}</em>` : ''}</span></div>
+      ${ch.length ? `<div class="sk-hc">${ch.slice(0, 8).map(x => `<span class="${x.d > 0 ? 'up' : 'dn'}" title="${esc(nm(x.o))}">${icon(x.o)}${x.d > 0 ? '+' : '−'}${nf(Math.abs(x.d))}</span>`).join('')}${ch.length > 8 ? `<small>${te('sk.more', { n: nf(ch.length - 8) })}</small>` : ''}</div>` : `<p class="note">${te(r[5] === 'creation' ? 'sk.created' : 'sk.noChange')}</p>`}</li>`;
+  }).join('')}</ol>`;
+}
+
+/* ---------- interactions ---------- */
+function onInput(e) {
+  const q = e.target.closest('[data-q]');
+  if (q) { const P = PANELS.get(q.dataset.q); if (P) { P.q = q.value; grid(q.dataset.q); } return; }
+  if (e.target.matches('[data-empty]')) { PREF.empty = e.target.checked; savePref(); render(); }
+}
+function onClick(e) {
+  const c = e.target.closest('[data-cat]');
+  if (c) { PREF.cat = c.dataset.cat; savePref(); $$('[data-cat]', ui.el).forEach(b => { b.classList.toggle('on', b.dataset.cat === PREF.cat); b.setAttribute('aria-pressed', b.dataset.cat === PREF.cat); }); PANELS.forEach((_, id) => grid(id)); return; }
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    const act = a.dataset.act;
+    if (act === 'add') openAdd();
+    else if (act === 'export') exportXlsx(a);
+    else if (act === 'goal') goalDialog(a.dataset.k || '');
+    else if (act === 'edit') editDialog(a.dataset.id);
+    else if (act === 'del') removePile(a.dataset.id);
+    else if (act === 'copy') copy(a.dataset.v);
+    return;
+  }
+  const s = e.target.closest('[data-k]');
+  if (s && s.classList.contains('sk-s')) itemDialog(s.dataset.k);
+}
+function copy(v) {
+  const done = () => ctx.toast(t('sk.copied', { v }));
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, () => ctx.toast(v));
+  else ctx.toast(v);
+}
+
+// fenêtre simple ; retourne { w, close }
+function modal(html, cls = '') {
+  const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
+  const w = document.createElement('div');
+  w.className = 'modal';
+  w.innerHTML = `<div class="plate mbox sk-m ${cls}" role="dialog" aria-modal="true"><div class="in">${html}</div></div>`;
+  document.body.appendChild(w);
+  const close = () => { w.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', key);
+  w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) close(); });
+  return { w, close };
+}
+const mhead = title => `<div class="sk-mh"><h3>${title}</h3><button class="icon-btn" data-close aria-label="${te('sk.close')}">${SV.close}</button></div>`;
+
+// où se trouve un objet, et son objectif
+function itemDialog(key) {
+  const o = entry(key), where = (byPile().get(key) || []).sort((a, b) => b[1] - a[1]);
+  const total = where.reduce((s, x) => s + x[1], 0), goal = DATA.goals.get(key) || 0;
+  const m = modal(`${mhead(esc(nm(o)))}
+    <div class="sk-it">${icon(o, 'big')}<div><p>${esc(catLabel(o.cat))}${o.q && o.crate ? ' · ' + te('sk.perCrate', { n: nf(o.q) }) : ''}</p>
+      <b class="sk-tot">${o.crate ? te('sk.crates', { n: nf(total) }) : nf(total)}</b>${goal ? `<p>${te('sk.goalLine', { v: nf(total), n: nf(goal) })}</p>` : ''}</div></div>
+    ${where.length ? `<ul class="sk-wl">${where.map(([p, n]) => `<li><a href="#/stock/${esc(p.hs)}/${esc(p.ts)}" data-close><span>${esc(p.hexName)} › <b>${esc(p.townName)}</b> · ${esc(p.name)}</span><b>${nf(n)}</b></a></li>`).join('')}</ul>` : `<p class="empty">${te('sk.nowhere')}</p>`}
+    ${DATA.admin ? `<div class="macts"><button class="btn ghost" data-act2="goal">${SV.target}<span>${te(goal ? 'sk.goalEdit' : 'sk.goalSet')}</span></button></div>` : ''}`);
+  const g = $('[data-act2="goal"]', m.w);
+  if (g) g.addEventListener('click', () => { m.close(); goalDialog(key); });
+}
+
+// objectif : choix de l'objet (si besoin) puis nombre de caisses ; 0 retire l'objectif
+function goalDialog(key) {
+  let sel = key ? entry(key) : null;
+  const m = modal(`${mhead(te(key ? 'sk.goalEdit' : 'sk.goalAdd'))}
+    <div class="sk-pick"${sel ? ' hidden' : ''}><label class="sk-find">${SV.search}<input type="search" id="gq" placeholder="${te('sk.find')}" autocomplete="off"></label><div class="sk-pl" id="gl"></div></div>
+    <form id="gf"${sel ? '' : ' hidden'}><div class="sk-it" id="gsel"></div>
+      <label class="field"><span>${te('sk.goalN')}</span><input name="n" inputmode="numeric" required></label>
+      <div class="macts">${key ? `<button type="button" class="btn danger" id="gdel">${te('sk.goalDel')}</button>` : ''}<button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`, 'wide');
+  const list = () => {
+    const q = fold($('#gq', m.w).value);
+    const items = CAT.list.filter(o => o.crate || o.cat === 'Vehicles' || o.cat === 'Structures').filter(o => !q || o.n.some(n => fold(n).includes(q))).slice(0, 60);
+    $('#gl', m.w).innerHTML = items.map(o => `<button type="button" class="sk-po" data-pk="${esc(o.key)}">${icon(o)}<span><b>${esc(nm(o))}</b><small>${esc(catLabel(o.cat))}${o.crate && (o.cat === 'Vehicles' || o.cat === 'Structures') ? ' · ' + te('sk.inCrate') : ''}</small></span>${DATA.goals.has(o.key) ? `<em>${nf(DATA.goals.get(o.key))}</em>` : ''}</button>`).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
+  };
+  const pick = o => {
+    sel = o;
+    $('.sk-pick', m.w).hidden = true; $('#gf', m.w).hidden = false;
+    $('#gsel', m.w).innerHTML = `${icon(o, 'big')}<div><b>${esc(nm(o))}</b><p>${esc(catLabel(o.cat))}</p></div>`;
+    const inp = $('#gf', m.w).n; inp.value = DATA.goals.get(o.key) || ''; inp.focus();
+  };
+  if (sel) pick(sel); else { list(); $('#gq', m.w).addEventListener('input', list); $('#gq', m.w).focus(); }
+  $('#gl', m.w).addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (b) pick(entry(b.dataset.pk)); });
+  const send = async n => {
+    try { const g = await call('stockGoal', { key: sel.key, n }); DATA.goals = new Map(Object.entries(g).map(([k, v]) => [k, Number(v)])); m.close(); ctx.toast(t('sk.goalSaved')); render(); }
+    catch (x) { ctx.toast(errText(x), 'err'); }
+  };
+  $('#gf', m.w).addEventListener('submit', e => {
+    e.preventDefault();
+    const n = Math.round(Number(String(e.target.n.value).replace(/[\s  ]/g, '').replace(',', '.')));
+    if (!Number.isFinite(n) || n < 0) { ctx.toast(t('err.invalid_number'), 'err'); return; }
+    send(n);
+  });
+  const d = $('#gdel', m.w);
+  if (d) d.addEventListener('click', () => send(0));
+}
+
+function editDialog(id) {
+  const p = DATA.piles.find(x => x.id === id); if (!p) return;
+  const m = modal(`${mhead(te('sk.editT', { s: esc(p.townName + ' · ' + p.name) }))}
+    <form id="ef"><label class="field"><span>${te('sk.codeL')}</span><input name="code" maxlength="20" value="${esc(p.code)}" inputmode="numeric" autocomplete="off"></label>
+      <label class="field"><span>${te('sk.noteL')}</span><input name="note" maxlength="200" value="${esc(p.note)}"></label>
+      <p class="note">${te('sk.codeT')}</p>
+      <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`);
+  $('#ef', m.w).code.focus();
+  $('#ef', m.w).addEventListener('submit', async e => {
+    e.preventDefault();
+    try { upsertPile(await call('stockEdit', { id, code: e.target.code.value.trim(), note: e.target.note.value.trim() })); m.close(); ctx.toast(t('sk.saved')); render(); }
+    catch (x) { ctx.toast(errText(x), 'err'); }
+  });
+}
+
+async function removePile(id) {
+  const p = DATA.piles.find(x => x.id === id); if (!p) return;
+  if (!await ctx.ask({ title: t('sk.deleteQ', { s: p.townName + ' · ' + p.name }), text: t('sk.deleteT'), ok: t('sk.delete'), danger: true })) return;
+  try {
+    await call('stockDelete', { id });
+    DATA.piles = DATA.piles.filter(x => x.id !== id);
+    ctx.toast(t('sk.deleted'));
+    if (ctx.onData) ctx.onData();
+    if (!DATA.piles.some(x => x.hs === ui.route.hex && x.ts === ui.route.town)) location.hash = '#/stock'; else render();
+  } catch (x) { ctx.toast(errText(x), 'err'); }
+}
+
+/* ---------- ajouter au stock : coller un ou plusieurs exports ---------- */
+export async function openAdd() {
+  try { await load(); } catch (x) { ctx.toast(errText(x), 'err'); return; }
+  const m = modal(`${mhead(te('sk.add'))}
+    <p class="note">${te('sk.addT')}</p>
+    <textarea id="skt" rows="7" spellcheck="false" placeholder="${te('sk.addPh')}" aria-label="${te('sk.add')}"></textarea>
+    <div id="skp" class="sk-prev" aria-live="polite"></div>
+    <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass" id="sks" disabled>${te('sk.save')}</button></div>`, 'wide sk-add');
+  const ta = $('#skt', m.w);
+  let blocks = [], timer = 0;
+  const show = () => {
+    blocks = parse(ta.value);
+    const good = blocks.filter(okBlock);
+    $('#skp', m.w).innerHTML = blocks.length ? blocks.map(preview).join('') : '';
+    const b = $('#sks', m.w);
+    b.disabled = !good.length;
+    b.textContent = good.length > 1 ? t('sk.saveN', { n: good.length }) : t('sk.save');
+  };
+  ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+  ta.addEventListener('paste', () => setTimeout(show, 0));
+  ta.focus();
+  $('#sks', m.w).addEventListener('click', async e => {
+    const good = blocks.filter(okBlock);
+    if (!good.length) return;
+    e.currentTarget.disabled = true;
+    try {
+      const res = await call('stockSave', { piles: good.map(payload) });
+      const ok = res.filter(r => r.ok), bad = res.filter(r => !r.ok);
+      ok.forEach(r => upsertPile(r.pile));
+      if (ok.length) ctx.toast(ok.length > 1 ? t('sk.savedN', { n: ok.length }) : t('sk.saved1'));
+      bad.forEach(r => ctx.toast(errText({ code: r.error }), 'err'));
+      if (ctx.onData) ctx.onData();
+      if (ok.length) {
+        m.close();
+        const p = DATA.piles.find(x => x.id === ok[0].pile.id), target = `#/stock/${p.hs}/${p.ts}`;
+        if (location.hash === target) render(); else location.hash = target;
+      } else e.currentTarget.disabled = false;
+    } catch (x) { ctx.toast(errText(x), 'err'); e.currentTarget.disabled = false; }
+  });
+}
+const keyOf = h => `${norm(h.hex)}|${h.x.toFixed(4)}|${h.y.toFixed(4)}|${norm(h.name)}`;
+const okBlock = b => b.head && !b.neg && b.rows > 0 && !tooOld(b);
+function tooOld(b) { const p = samePile(b); return !!p && b.head.at < p.at - 6e4; }
+function samePile(b) { return b.head && DATA.piles.find(p => keyOf(p) === keyOf(b.head)); }
+function preview(b) {
+  if (!b.head) return `<div class="sk-pv bad"><b>${te('sk.pvNoHead')}</b><p>${te('sk.pvNoHeadT')}</p></div>`;
+  const h = b.head, p = samePile(b), r = regionOf(h.hex);
+  const n = [...b.items.values()].filter(v => v > 0).length;
+  let diff = '';
+  if (p) {
+    let up = 0, down = 0;
+    new Set([...p.items.keys(), ...b.items.keys()]).forEach(k => { const d = (b.items.get(k) || 0) - (p.items.get(k) || 0); if (d > 0) up++; else if (d < 0) down++; });
+    diff = up || down ? te('sk.pvDiff', { up: nf(up), down: nf(down) }) : te('sk.pvSame');
+  }
+  const warn = [];
+  if (b.neg) warn.push(te('sk.pvNeg'));
+  if (tooOld(b)) warn.push(te('sk.pvOld', { d: esc(fdate(p.at)) }));
+  if (!r) warn.push(te('sk.pvHex', { h: esc(h.hex) }));
+  if (now() - h.at > OLD_H * 36e5) warn.push(te('sk.pvLate', { d: esc(ago(h.at)) }));
+  if (b.unknown.length) warn.push(te('sk.pvUnknown', { n: nf(b.unknown.length), list: esc(b.unknown.slice(0, 4).map(x => x[0]).join(', ')) + (b.unknown.length > 4 ? '…' : '') }));
+  const bad = b.neg || tooOld(b);
+  return `<div class="sk-pv${bad ? ' bad' : ''}"><span class="sk-bat">${batImg(h.type)}</span>
+    <div><p>${esc(h.hex)} › <b>${esc(h.town || '?')}</b> · ${esc(CAT.batNames[h.type] ? batName(h.type) : h.rawType)} · <b>${esc(h.name)}</b></p>
+      <small>${te('sk.pvAt', { d: esc(fdate(h.at)), a: esc(ago(h.at)) })} · ${te('sk.pvItems', { n: nf(n), c: nf(crates(b.items)) })}</small>
+      <small class="sk-pvs">${p ? diff : `<em class="new">${te('sk.pvNew')}</em>`}</small>
+      ${warn.map(w => `<small class="sk-pvw">${w}</small>`).join('')}</div></div>`;
+}
+function payload(b) {
+  const items = Object.fromEntries(b.items), meta = {};
+  for (const k of b.items.keys()) { const o = entry(k); meta[k] = [o.ord < 1e6 ? Math.floor(o.ord) : 9999, o.n[1] || o.n[0], o.cat]; }
+  const h = b.head;
+  return { hex: h.hex, town: h.town, type: h.type, name: h.name, x: h.x, y: h.y, at: h.at, items, meta };
+}
+
+/* ---------- export Excel (admins) ---------- */
+async function exportXlsx(btn) {
+  btn.disabled = true;
+  try {
+    const [, hist] = await Promise.all([load(true), call('stockHistory', { limit: 5000 })]);
+    const piles = sortPiles(DATA.piles), total = sum(piles), L = o => nm(o);
+    const sheets = [];
+    const keys = [...new Set([...total.keys(), ...DATA.goals.keys()])].map(entry).sort((a, b) => a.ord - b.ord);
+    sheets.push({ name: t('sk.xTotal'), rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates'), t('sk.xGoal'), t('sk.xMissing')],
+      ...keys.map(o => { const v = total.get(o.key) || 0, g = DATA.goals.get(o.key) || ''; return [L(o), catLabel(o.cat), v, g, g ? Math.max(0, g - v) : '']; })] });
+    sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xBat'), t('sk.xName'), t('sk.code'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'), t('sk.xCrates'), t('sk.xTypes')],
+      ...piles.map(p => [p.hexName, p.townName, batName(p.type), p.name, p.code, p.note, new Date(p.at), p.by, crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
+    for (const p of piles) {
+      sheets.push({ name: `${p.townName} ${p.name}`, rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates')],
+        ...[...p.items.entries()].filter(([, v]) => v > 0).map(([k, v]) => [entry(k), v]).sort((a, b) => a[0].ord - b[0].ord).map(([o, v]) => [L(o), catLabel(o.cat), v])] });
+    }
+    sheets.push({ name: t('sk.xSaves'), rows: [[t('sk.xDate'), t('sk.xAt'), t('sk.xPile'), t('sk.xBy'), t('sk.xAction'), t('sk.xTypes'), t('sk.xCrates'), t('sk.xChanges')],
+      ...hist.rows.map(r => [new Date(r[0]), r[1] ? new Date(r[1]) : '', r[3], r[4], t('sk.act.' + r[5]), r[6], r[7],
+        Object.entries(r[8] || {}).map(([k, [a, b]]) => `${L(entry(k))} ${a} → ${b}`).join(' ; ')])] });
+    const blob = xlsx(sheets);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `krgg-stockpiles-${DATA.war.n ? 'guerre-' + DATA.war.n + '-' : ''}${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (x) { ctx.toast(errText(x), 'err'); }
+  btn.disabled = false;
+}
+
+// classeur .xlsx minimal (texte, nombres, dates), sans bibliothèque : XML dans une archive zip non compressée
+export function xlsx(sheets) {
+  const enc = new TextEncoder(), xe = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  const col = i => { let s = ''; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+  const used = new Set();
+  const names = sheets.map(s => {
+    let base = String(s.name).replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 28) || 'Feuille', n = base, k = 2;
+    while (used.has(n.toLowerCase())) n = base.slice(0, 26) + ' ' + k++;
+    used.add(n.toLowerCase()); return n;
+  });
+  const sheetXml = rows => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="34" customWidth="1"/><col min="2" max="12" width="16" customWidth="1"/></cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => {
+    const ref = col(j) + (i + 1), s = i === 0 ? ' s="1"' : '';
+    if (v === '' || v === null || v === undefined) return '';
+    if (v instanceof Date) return `<c r="${ref}" s="2"><v>${(v.getTime() - v.getTimezoneOffset() * 6e4) / 864e5 + 25569}</v></c>`;
+    if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"${s}><v>${v}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${s}><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
+  }).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${xe(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows)])
+  ];
+  return new Blob([zip(files.map(([n, s]) => [n, enc.encode(s)]))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+let CRC = null;
+function crc32(b) {
+  if (!CRC) { CRC = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0; } }
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zip(files) {
+  const enc = new TextEncoder(), parts = [], dir = [], d = new Date();
+  const dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5);
+  let off = 0;
+  for (const [name, data] of files) {
+    const n = enc.encode(name), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, tm, true); h.setUint16(12, dt, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, n.length, true);
+    parts.push(new Uint8Array(h.buffer), n, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, tm, true); c.setUint16(14, dt, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, n.length, true); c.setUint32(42, off, true);
+    dir.push(new Uint8Array(c.buffer), n);
+    off += 30 + n.length + data.length;
+  }
+  const size = dir.reduce((s, x) => s + x.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, new Uint8Array(e.buffer)]);
+}
