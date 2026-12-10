@@ -4,6 +4,7 @@ import { t, lang, locale } from './i18n.js';
 
 const COLS = 24;            // colonnes de la planche d'icônes img/couts.png
 const KEY = 'krgg.couts';   // bâtiment choisi, faction et commande, gardés dans le navigateur
+const FACTORY_BULK = 4;     // Maj + clic à l'usine : 4 caisses d'un coup
 const TOWN_IMG = { Refinery: 'Manufacturing', Factory: 'Factory', MassProduction: 'MassProductionFactory', VehicleFactory: 'Vehicle', Shipyard: 'Shipyard', ConstructionYard: 'ConstructionYard', AircraftFactory: 'AircraftFactory' };
 // ordre d'affichage des matériaux à fournir : ressources de base d'abord
 const FIRST = ['Cloth', 'Wood', 'Explosive', 'HeavyExplosive', 'Metal', 'Components', 'Sulfur', 'Coal', 'FacilityMaterials1', 'FacilityMaterials2', 'FacilityMaterials3'];
@@ -17,7 +18,8 @@ const SV = {
   link: '<svg viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   crate: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>',
-  calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>'
+  calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
+  keys: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>'
 };
 
 let D = null, P = null, R = null;   // données, chargement en cours, recettes par clé
@@ -203,6 +205,10 @@ function visible(r) {
   return [r.c, ...(D.noms[r.c] || []), ...r.e.flatMap(e => D.noms[e[0]] || [e[0]])].some(s => fold(s).includes(q));
 }
 const curB = () => D.batiments.find(b => b.id === ST.b) || D.batiments[0];
+// Maj + clic : 4 caisses à l'usine, une commande complète à la MPF (9 caisses, 5 pour véhicules et structures)
+const bulk = r => r.b.type === 'usine' ? FACTORY_BULK : r.b.type === 'mpf' ? r.max : 0;
+const stepOf = (r, shift) => (shift && bulk(r)) || r.step || 1;
+const tipAdd = r => t('co.addTip', { s: title(r) }) + (bulk(r) ? '\n' + t('co.shiftTip', { n: bulk(r) }) : '');
 
 export function mount(el, api) {
   ui = { el, api };
@@ -244,6 +250,11 @@ function renderBats() {
   const on = box.querySelector('.co-b.on');
   if (on && box.scrollWidth > box.clientWidth + 4) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
 }
+function shiftHint(b) {
+  if (b.type === 'usine') return t('co.shift.usine', { n: FACTORY_BULK });
+  if (b.type === 'mpf') return t('co.shift.mpf', { o: D.mpf.objets, v: D.mpf.vehicules });
+  return '';
+}
 function sub(b) {
   if (b.type === 'mpf') return t('co.sub.mpf', { r: nf(D.mpf.remise * 100), m: nf(D.mpf.max * 100), o: D.mpf.objets, v: D.mpf.vehicules, min: D.mpf.min, p: D.mpf.parCaisse });
   return t('co.sub.' + b.type);
@@ -262,7 +273,7 @@ function renderCat() {
   if (b.p) meta.push(`<span class="co-c pw">${SV.bolt}<b>${(b.p > 0 ? '+' : '') + esc(t('co.mw', { p: mw(b.p) }))}</b></span>`);
   box.innerHTML = `<header class="co-head"><span class="hi">${bIcon(b)}</span><div>
       <span class="ctype">${te(b.type === 'installation' ? 'co.facility' : 'co.townOne')}</span><h2>${bName(b)}</h2>
-      <p class="note">${esc(sub(b))}</p>${meta.length ? `<div class="co-meta">${meta.join('')}</div>` : ''}</div></header>
+      <p class="note">${esc(sub(b))}</p>${shiftHint(b) ? `<p class="co-hint">${SV.keys}<span>${esc(shiftHint(b))}</span></p>` : ''}${meta.length ? `<div class="co-meta">${meta.join('')}</div>` : ''}</div></header>
     <div class="co-tools">
       <label class="co-find">${SV.search}<input id="coq" type="search" value="${esc(ST.q)}" placeholder="${te('co.search')}" aria-label="${te('co.search')}" autocomplete="off" spellcheck="false"></label>
       ${hasFac ? `<div class="co-seg" role="group" aria-label="${te('co.faction')}">${['', 'W', 'C'].map(f => `<button type="button" data-fac="${f}" class="${ST.fac === f ? 'on' : ''}" aria-pressed="${ST.fac === f}">${te(f ? 'co.fac.' + f : 'co.fac.all')}</button>`).join('')}</div>` : ''}
@@ -274,7 +285,7 @@ function renderCat() {
 function renderList() {
   const b = curB(), box = ui.el.querySelector('#colist'); if (!box) return;
   const sections = [];
-  const row = r => `<button type="button" class="co-it" data-add="${esc(r.k)}" title="${te('co.addTip', { s: title(r) })}">
+  const row = r => `<button type="button" class="co-it" data-add="${esc(r.k)}" title="${esc(tipAdd(r))}">
       <span class="ic">${r.c ? ci(r.c) : `<span class="pw">${SV.bolt}</span>`}</span>
       <span class="co-nm"><b>${esc(title(r))}${facTag(r.c)}</b><small>${rowMeta(r)}</small></span>
       <span class="co-cost">${chips(r.e)}</span><span class="co-plus" aria-hidden="true">${SV.plus}</span></button>`;
@@ -321,11 +332,12 @@ function renderOrder() {
   }).join('');
   const lines = ST.order.map(l => {
     const r = R.get(l.k); if (!r) return '';
-    const step = r.step || 1;
+    const step = r.step || 1, n = bulk(r);
+    const tipL = t('co.less') + (n ? '\n' + t('co.shiftTipLess', { n }) : ''), tipM = t('co.more') + (n ? '\n' + t('co.shiftTip', { n }) : '');
     return `<div class="co-ln" data-k="${esc(l.k)}">
       <span class="ic">${r.c ? ci(r.c) : `<span class="pw">${SV.bolt}</span>`}</span>
       <div class="co-lt"><b>${esc(title(r))}</b><small>${esc(unitLabel(r, l.n))}</small></div>
-      <div class="co-qty"><button type="button" data-dec title="${te('co.less')}" aria-label="${te('co.less')}">${SV.minus}</button><input type="number" inputmode="numeric" min="0" step="${step}" value="${l.n}" aria-label="${te('co.qty')} : ${esc(title(r))}"><button type="button" data-inc title="${te('co.more')}" aria-label="${te('co.more')}">${SV.plus}</button></div>
+      <div class="co-qty"><button type="button" data-dec title="${esc(tipL)}" aria-label="${te('co.less')}">${SV.minus}</button><input type="number" inputmode="numeric" min="0" step="${step}" value="${l.n}" aria-label="${te('co.qty')} : ${esc(title(r))}"><button type="button" data-inc title="${esc(tipM)}" aria-label="${te('co.more')}">${SV.plus}</button></div>
       <button type="button" class="icon-btn co-x" data-del title="${te('co.remove')}" aria-label="${te('co.remove')}">${SV.close}</button>
       <div class="co-lx">${lineMeta(r, l.n)}</div></div>`;
   }).join('');
@@ -379,12 +391,12 @@ function bind() {
     const a = e.target.closest('[data-b],[data-add],[data-fac],[data-cat],[data-inc],[data-dec],[data-del],#cocopy,#colink,#coclear');
     if (!a) return;
     if (a.dataset.b !== undefined) { ST.b = a.dataset.b; ST.cat = ''; ST.q = ''; store(); renderBats(); renderCat(); return; }
-    if (a.dataset.add !== undefined) { const r = R.get(a.dataset.add); if (r) setQty(r.k, qtyOf(r.k) + (r.step || 1), true); return; }
+    if (a.dataset.add !== undefined) { const r = R.get(a.dataset.add); if (r) setQty(r.k, qtyOf(r.k) + stepOf(r, e.shiftKey), true); return; }
     if (a.dataset.fac !== undefined) { ST.fac = a.dataset.fac; store(); renderCat(); return; }
     if (a.dataset.cat !== undefined) { ST.cat = a.dataset.cat; renderCat(); return; }
     const ln = a.closest('.co-ln');
     if (ln) {
-      const r = R.get(ln.dataset.k), step = (r && r.step) || 1;
+      const r = R.get(ln.dataset.k), step = r ? stepOf(r, e.shiftKey) : 1;
       if (a.hasAttribute('data-inc')) setQty(ln.dataset.k, qtyOf(ln.dataset.k) + step);
       else if (a.hasAttribute('data-dec')) setQty(ln.dataset.k, qtyOf(ln.dataset.k) - step);
       else if (a.hasAttribute('data-del')) setQty(ln.dataset.k, 0);
@@ -395,6 +407,8 @@ function bind() {
     else if (a.id === 'coclear') { ST.order = []; store(); renderOrder(); ui.api.toast(t('co.cleared')); }
   });
   ui.el.querySelector('#cofab').addEventListener('click', () => ui.el.querySelector('#coord').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  // Maj + clic ne doit pas sélectionner le texte de la page
+  el.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest('[data-add],[data-inc],[data-dec]')) e.preventDefault(); });
   el.addEventListener('input', e => {
     if (e.target.id !== 'coq') return;
     clearTimeout(qTimer);
