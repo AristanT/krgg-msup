@@ -43,6 +43,7 @@ const I = {
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
   admin: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.2 7.9 7.5 9 4.3-1.1 7.5-4.6 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>',
   logout: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
+  login: '<svg viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 7l5 5-5 5M19 12H8"/></svg>',
   panel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
@@ -194,14 +195,22 @@ async function boot() {
   document.addEventListener('dragleave', e => { if (!e.relatedTarget && $('#tdrop')) $('#tdrop').classList.remove('over'); });
   document.addEventListener('drop', e => { if (!dragFiles(e)) return; e.preventDefault(); $('#tdrop').classList.remove('over'); techLoad(e.dataTransfer.files[0]); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  // photo Discord introuvable : initiale à la place
+  document.addEventListener('error', e => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('avatar')) { const sp = document.createElement('span'); sp.className = i.className; sp.textContent = i.dataset.i || '?'; i.replaceWith(sp); } }, true);
   if (isMock()) { window.__krgg = S; S.user = await call('me'); return enter(); }
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('code') || qs.has('error')) return discordBack(qs);
   if (!session.get()) return gate();
-  try { S.user = await call('me'); enter(); } catch (x) {
-    if (x.code === 'blocked') return blocked();
-    if (x.code === 'auth') session.clear();
-    gate(x.code === 'auth' ? '' : errText(x));
-  }
+  try { S.user = await call('me'); enter(); } catch (x) { lost(x); }
 }
+// session refusée : bloqué, plus sur le serveur Discord, plus de grade, ou expirée
+const OUT = ['auth', 'not_member', 'no_role'];
+function lost(x, msg) {
+  if (x.code === 'blocked') return blocked();
+  if (OUT.includes(x.code)) session.clear();
+  gate(x.code === 'auth' ? (msg || '') : loginErr(x));
+}
+const loginErr = x => (x.code === 'auth' ? t('login.fail') : errText(x));
 
 function enter() {
   stopTimers();
@@ -218,59 +227,72 @@ function enter() {
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
-function loadGis() {
-  return new Promise((ok, ko) => {
-    if (window.google && google.accounts && google.accounts.id) return ok();
-    const s = document.createElement('script');
-    s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = ok; s.onerror = ko;
-    document.head.appendChild(s);
-  });
+/* ---------- connexion par Discord : code donné par Discord, échangé par le script Google ---------- */
+const OAUTH = 'krgg.oauth';
+function discordGo(prompt = 'none') {
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  const st = [...a].map(b => b.toString(16).padStart(2, '0')).join('');
+  try { sessionStorage.setItem(OAUTH, JSON.stringify({ s: st, h: location.hash || '', p: prompt })); } catch (e) { /* stockage bloqué : la vérification échouera */ }
+  location.href = 'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: CONFIG.DISCORD_ID, response_type: 'code', redirect_uri: CONFIG.REDIRECT, scope: 'identify', state: st, prompt });
+}
+// retour de Discord : ?code=…&state=… (ou ?error=…), puis l'adresse redevient propre
+async function discordBack(qs) {
+  let o = {};
+  try { o = JSON.parse(sessionStorage.getItem(OAUTH) || '{}'); sessionStorage.removeItem(OAUTH); } catch (e) { o = {}; }
+  history.replaceState(null, '', location.pathname + (o.h || ''));
+  const e = qs.get('error');
+  if (e) return e !== 'access_denied' && o.p === 'none' ? discordGo('consent') : gate(t('login.cancel'));
+  if (!o.s || o.s !== qs.get('state')) return gate(t('login.state'));
+  gate('', true);
+  try { const d = await call('login', { code: qs.get('code') }); session.set(d.session); S.user = d.user; enter(); }
+  catch (x) { if (x.code === 'blocked') blocked(); else gate(loginErr(x)); }
 }
 
-async function gate(msg = '') {
+async function gate(msg = '', wait = false) {
   stopTimers();
   document.getElementById('app').innerHTML = `<div class="gate"><div class="gate-in">${EMBLEM}
     <h1 class="gate-title">KRGG <em>HOME</em></h1>
     <p class="gate-lead">${te('login.lead')}</p>
     <p class="gate-cta">${te('login.cta')}</p>
-    <div id="gbtn" class="gbtn">${isMock() ? `<button class="btn brass" id="demo">${te('login.demo')}</button>` : ''}</div>
+    <div class="gbtn">${isMock() ? `<button class="btn brass" id="demo">${te('login.demo')}</button>` : wait ? `<p class="gate-wait" role="status">${te('login.wait')}</p>` : `<button class="btn dsc" id="dlogin">${I.login}<span>${te('login.discord')}</span></button>`}</div>
     <p class="gate-err" id="gerr" role="alert">${esc(msg)}</p>
     ${langsHTML()}<a class="link gate-privacy" href="confidentialite.html">${te('privacy')}</a></div></div>`;
-  bindLangs(document, () => gate());
+  bindLangs(document, () => gate(msg, wait));
   if (isMock()) { $('#demo').addEventListener('click', async () => { S.user = await call('me'); enter(); }); return; }
-  try {
-    await loadGis();
-    google.accounts.id.initialize({ client_id: CONFIG.CLIENT_ID, callback: onCredential, cancel_on_tap_outside: true });
-    google.accounts.id.renderButton($('#gbtn'), { theme: 'filled_black', size: 'large', shape: 'rectangular', text: 'signin_with', width: 280, locale: lang() === 'zh' ? 'zh_CN' : lang() });
-  } catch (e) { $('#gerr').textContent = t('login.gis'); }
+  const b = $('#dlogin'); if (b) b.addEventListener('click', () => { b.disabled = true; discordGo(); });
 }
 
-async function onCredential(resp) {
-  try {
-    const d = await call('login', { idToken: resp.credential });
-    session.set(d.session); S.user = d.user; enter();
-  } catch (x) { const el = $('#gerr'); if (el) el.textContent = x.code === 'blocked' ? t('err.blocked') : x.code === 'auth' ? t('login.fail') : errText(x); }
+// photo Discord (sinon initiale) ; grade : pastille à la couleur du rôle, texte dans la couleur du texte
+const avatarHTML = (u, cls = '') => {
+  const i = esc(String(u.pseudo || '?').trim().slice(0, 1).toUpperCase() || '?');
+  return u.avatar ? `<img class="avatar ${cls}" src="${esc(u.avatar)}" alt="" data-i="${i}" referrerpolicy="no-referrer">` : `<span class="avatar ${cls}">${i}</span>`;
+};
+const rcol = c => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : 'var(--text3)');
+const rankHTML = r => (r ? `<small class="rank"><i style="background:${rcol(r.c)}"></i>${esc(r.n)}</small>` : '');
+// depuis combien de temps : 12 jours, 5 mois, 2 ans et 3 mois
+function since(ms) {
+  const days = Math.max(0, Math.floor((Date.now() - ms) / 864e5));
+  if (days < 1) return t('since.today');
+  if (days < 31) return t(days === 1 ? 'since.d1' : 'since.dN', { n: days });
+  const mo = Math.floor(days / 30.44), y = Math.floor(mo / 12), m = mo % 12;
+  const ms_ = n => t(n === 1 ? 'since.m1' : 'since.mN', { n }), ys = n => t(n === 1 ? 'since.y1' : 'since.yN', { n });
+  if (!y) return ms_(mo);
+  return m ? t('since.and', { a: ys(y), b: ms_(m) }) : ys(y);
 }
 
-function pending(saved = false) {
+function pending() {
   stopTimers();
+  const u = S.user;
   document.getElementById('app').innerHTML = `<div class="gate"><div class="gate-in">${EMBLEM}
     <h1 class="gate-title sm">${te('pending.title')}</h1>
     <p class="gate-lead">${te('pending.text')}</p>
-    <form class="pform" id="pform"><label class="field"><span>${te('pending.pseudo')}</span><input name="p" value="${esc(S.user.pseudo)}" minlength="2" maxlength="32" required autocomplete="nickname"></label><button class="btn brass">${te('pending.save')}</button></form>
-    <p class="${saved ? 'gate-ok' : 'gate-err'}" id="pmsg" role="status">${saved ? te('pending.saved') : ''}</p>
+    <div class="pcard">${avatarHTML(u, 'lg')}<span><b>${esc(u.pseudo || '?')}</b>${rankHTML(u.rank)}</span></div>
     <div class="gate-row">${langsHTML()}<button class="link" id="out">${te('logout')}</button></div></div></div>`;
-  bindLangs(document, () => pending(saved));
+  bindLangs(document, pending);
   $('#out').addEventListener('click', logout);
-  $('#pform').addEventListener('submit', async e => {
-    e.preventDefault();
-    const b = $('#pform button'); b.disabled = true;
-    try { S.user = await call('setPseudo', { pseudo: e.target.p.value }); pending(true); }
-    catch (x) { $('#pmsg').className = 'gate-err'; $('#pmsg').textContent = errText(x); b.disabled = false; }
-  });
   S.timers.push(setInterval(async () => {
-    try { const u = await call('me'); if (u.role !== 'pending') { S.user = u; enter(); } }
-    catch (x) { if (x.code === 'blocked') blocked(); if (x.code === 'auth') { session.clear(); gate(); } }
+    try { const v = await call('me'); if (v.role !== 'pending') { S.user = v; enter(); } }
+    catch (x) { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x); }
   }, 30000));
 }
 
@@ -287,7 +309,6 @@ async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
   session.clear(); S.user = null; S.tech = null; S.bk = null; SK.reset(); TD.reset();
-  try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
 
@@ -296,7 +317,7 @@ async function logout() {
 const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}" data-p="${p}" data-r="${esc(r)}" class="${cls}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`;
 function shell() {
   if (phone()) S.rail = false;
-  const name = S.user.pseudo || S.user.email, lbl = te(S.rail ? 'menu.close' : 'menu.open');
+  const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
   // Statistiques des MSUP : sous-menu de la carte de consommation ; Stockpile all (bêta admins) : hexagones puis villes
   const nav = navLink('home', 'nav.home')
     + `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
@@ -312,7 +333,7 @@ function shell() {
       <nav class="nav">${nav}</nav>
       <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
-        <div class="who"><span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span><span><b>${esc(name)}</b><small>${te('role.' + S.user.role)}</small></span></div>
+        <div class="who">${avatarHTML(S.user)}<span><b>${esc(name)}</b>${S.user.rank ? rankHTML(S.user.rank) : `<small>${te('role.' + S.user.role)}</small>`}</span></div>
         <div class="rail-langs">${langsHTML()}</div>
         <button class="navbtn" id="out" title="${te('logout')}">${I.logout}<span>${te('logout')}</span></button>
       </div>
@@ -437,8 +458,7 @@ function sync() {
     S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
     S.lastSync = Date.now(); S.sync = 'ok'; onData();
   }).catch(x => {
-    if (x.code === 'auth') { session.clear(); gate(t('err.auth')); return; }
-    if (x.code === 'blocked') { blocked(); return; }
+    if (x.code === 'blocked' || OUT.includes(x.code)) { lost(x, t('err.auth')); return; }
     if (x.code === 'forbidden') { call('me').then(u => { S.user = u; enter(); }).catch(() => {}); return; }
     S.sync = 'err';
   }).finally(() => { syncing = null; syncLabel(); });
@@ -479,7 +499,7 @@ function pageHome() {
   list.forEach(x => counts[x.st]++);
   const sorted = [...list].sort((a, b) => a.h - b.h);
   const urgent = counts.red + counts.empty, ok = counts.dark + counts.green;
-  const name = S.user.pseudo || S.user.email;
+  const name = S.user.pseudo || '?';
   const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
   const tag = r => r[4] === 'stock' ? ['tag.stock', 'var(--accent)'] : r[4] === 'conso' ? ['tag.conso', '#3fa7ff'] : ['tag.create', '#45e07f'];
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
@@ -2000,14 +2020,19 @@ function renderAdmin() {
       : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label>${facSel('')}<button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
     <section class="plate"><div class="in"><h3>${te('admin.requests')}${pend.length ? `<span class="count">${pend.length}</span>` : ''}</h3>
-      ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b><small>${te('admin.asked', { d: fdate(u.createdAt) })}</small></div>
-        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(ukey(u))}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
+      ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div class="rq-id">${avatarHTML(u, 'lg')}<div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : ''}${rankHTML(u.rank)}</div></div>
+        <dl class="rq-facts"><div><dt>${te('admin.onServer')}</dt><dd>${u.joined ? `${esc(since(u.joined))} <small>${esc(fday(u.joined))}</small>` : '-'}</dd></div><div><dt>${te('admin.dAccount')}</dt><dd>${u.dcreated ? `${esc(since(u.dcreated))} <small>${esc(fday(u.dcreated))}</small>` : '-'}</dd></div><div><dt>${te('admin.asked2')}</dt><dd>${esc(fdate(u.createdAt))}</dd></div></dl>
+        ${u.roles && u.roles.length ? `<div class="rq-roles" aria-label="${te('admin.roles')}">${u.roles.map(r => `<span class="rchip"><i style="background:${rcol(r.c)}"></i>${esc(r.n)}</span>`).join('')}</div>` : ''}
+        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
     </div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.members')}</h3>
-      <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th><th></th></tr></thead><tbody>
-      ${others.map(u => { const self = u.self ?? u.email === S.user.email, lock = self || u.owner; return `<tr><td><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}</td>
-        <td><select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}"${u.owner ? ` title="${te('err.owner')}"` : ''}>${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select></td>
-        <td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td><td class="r"><button class="link" data-rn="${esc(ukey(u))}">${te('admin.rename')}</button></td></tr>`; }).join('')}
+      <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th></tr></thead><tbody>
+      ${others.map(u => { const self = !!u.self, lock = self || u.owner;
+        // admin : donné par le rôle Discord (admin, modo, GM, officier), pas modifiable ici
+        const role = u.role === 'admin' ? `<span class="tag" title="${te('admin.adminAuto')}">${te('role.admin')}</span>`
+          : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
+        return `<tr><td><div class="mrow">${avatarHTML(u)}<span><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}${u.discord === false ? ` <span class="tag old">${te('admin.oldGoogle')}</span>` : ''}${rankHTML(u.rank)}</span></div></td>
+        <td>${role}</td><td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td></tr>`; }).join('')}
       </tbody></table></div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.structures')}${list.length ? `<span class="count">${list.length}</span>` : ''}</h3>
       ${list.length ? `<table class="ledger"><thead><tr><th>${te('col.structure')}</th><th>${te('f.note')}</th><th class="r">${te('col.left')}</th><th></th></tr></thead><tbody>
@@ -2045,13 +2070,6 @@ function bindAdmin() {
   });
   $$('[data-r]', box).forEach(b => b.addEventListener('click', () => setRole(b.dataset.e, b.dataset.r)));
   $$('select[data-role]', box).forEach(s => s.addEventListener('change', () => setRole(s.dataset.role, s.value)));
-  $$('[data-rn]', box).forEach(b => b.addEventListener('click', async () => {
-    const u = S.users.find(x => ukey(x) === b.dataset.rn);
-    const p = await ask({ title: t('admin.renameQ', { e: u.pseudo || t('admin.noPseudo') }), input: u.pseudo || '', ok: t('admin.rename') });
-    if (!p) return;
-    try { replaceUser(u, await call('setPseudo', { ...uref(u), pseudo: p })); toast(t('admin.saved')); renderAdmin(); }
-    catch (x) { toast(errText(x), 'err'); }
-  }));
   $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
     const s = byId(b.dataset.del); if (!s) return;
     if (!await ask({ title: t('card.deleteQ', { s: s.name }), text: t('card.deleteT'), ok: t('card.delete'), danger: true })) return;

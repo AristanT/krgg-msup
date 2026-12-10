@@ -143,7 +143,7 @@ function render() {
   if (!ui) return;
   const box = $('#td', ui.el); if (!box) return;
   // ne pas effacer un nombre en cours de saisie (la page est redessinée toutes les minutes)
-  const typing = document.activeElement && box.contains(document.activeElement) && document.activeElement.matches('.td-f input') && document.activeElement.value;
+  const typing = document.activeElement && box.contains(document.activeElement) && document.activeElement.matches('.td-f input, .td-qa input') && document.activeElement.value;
   if (typing) return;
   const L = DATA.lists, admin = DATA.admin;
   const drafts = admin ? L.filter(x => x.state === 'draft').sort((a, b) => b.updatedAt - a.updatedAt) : [];
@@ -164,7 +164,7 @@ function card(x) {
     sub = `<p class="td-rt">${SV.pin}<b>${esc(town(x.from))}</b>${SV.arrow}<b>${esc(town(x.to))}</b></p>
       <p class="td-ct">${cr ? te(c === 1 ? 'td.cont1' : 'td.contN', { n: nf(cr), c: nf(c) }) : ''}${un ? (cr ? ' · ' : '') + te('td.vehicles', { n: nf(un) }) : ''}</p>`;
   }
-  if (x.type === 'farm') sub = `<p class="td-rt">${SV.pin}<span>${te('td.place', { p: town(x.place) })}</span></p>`;
+  if (x.type === 'farm' && x.place) sub = `<p class="td-rt">${SV.pin}<span>${te('td.place', { p: town(x.place) })}</span></p>`;
   const acts = [];
   if (x.type === 'craft' && x.state === 'open') acts.push(`<button class="btn sm" data-tc="${esc(x.id)}" title="${te('td.costsT')}">${SV.calc}<span>${te('td.costs')}</span></button>`);
   if (adm) {
@@ -184,11 +184,29 @@ function card(x) {
     ${acts.length ? `<footer class="td-cf">${acts.join('')}</footer>` : ''}</article>`;
 }
 const can = x => x.state !== 'draft';
-function head(x, l, o, tags, body) {
-  const tg = target(x, l), d = done(x, l), k = x.id + '|' + l.key, on = OPEN.has(k), id = `tdx-${x.id}-${x.lines.indexOf(l)}`;
-  return `<button type="button" class="td-lh" data-tx="${esc(k)}" aria-expanded="${on}" aria-controls="${esc(id)}">${SK.itemIcon(o)}<span class="td-ln"><b>${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}</span><span class="td-lq">${nf(Math.min(d, tg))}<small>/ ${nf(tg)}</small></span>${SV.chev}</button>
+// en-tête d'un objet : un clic déplie ses lignes ; replié, un craft garde sa validation rapide (une commande, ou le nombre écrit)
+function head(x, l, o, tags, body, quick = '') {
+  const tg = target(x, l), d = done(x, l), k = x.id + '|' + l.key, on = OPEN.has(k), id = `tdx-${x.id}-${x.lines.indexOf(l)}`, q = `${nf(Math.min(d, tg))}<small>/ ${nf(tg)}</small>`;
+  return `<div class="td-lh"><button type="button" class="td-lt" data-tx="${esc(k)}" aria-expanded="${on}" aria-controls="${esc(id)}">${SK.itemIcon(o)}<span class="td-ln"><b>${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}<span class="vh">${nf(Math.min(d, tg))} / ${nf(tg)}</span></span></button>
+    ${quick}<button type="button" class="td-le" data-tx="${esc(k)}" tabindex="-1" aria-hidden="true"><span class="td-lq">${q}</span>${SV.chev}</button></div>
     <div class="td-lb"><i style="width:${(tg ? Math.min(1, d / tg) * 100 : 0).toFixed(1)}%"></i></div>
     <div class="td-lx" id="${esc(id)}"${on ? '' : ' hidden'}>${body}</div>`;
+}
+// prochaine commande à lancer : celle de la liste (une seule usine), sinon une commande pleine de l'usine choisie
+function nextOrder(x, l, w) {
+  const o = SK.item(l.key), d = done(x, l), rest = left(x, l);
+  if (!rest) return 0;
+  if (l.mpf !== l.fac) {
+    let start = 0;
+    for (const n of l.mpf ? split(l.n, mpfMax(o), MK.rules.min) : chunks(l.n, FAC)) { const got = Math.max(0, Math.min(n, d - start)); start += n; if (got < n) return n - got; }
+    return rest;
+  }
+  return w === 'f' ? Math.min(FAC, rest) : split(rest, mpfMax(o), MK.rules.min)[0] || rest;
+}
+function quickForm(x, l, o) {
+  const btn = w => { const n = nextOrder(x, l, w), nm = w === 'm' ? 'MPF' : t('td.facShort'), tip = t('td.quickT', { w: nm, n: qty(o, n) });
+    return `<button class="td-v td-vq" data-w="${w}" data-qd="${n}" title="${esc(tip)}" aria-label="${esc(tip)}">${fimg(w === 'm' ? 'mpf' : 'fac')}<span>${esc(nm)}</span></button>`; };
+  return `<form class="td-qa" data-v="${esc(x.id)}" data-l="${esc(l.key)}"><input inputmode="numeric" placeholder="${nextOrder(x, l, l.mpf ? 'm' : 'f')}" aria-label="${te('td.quickN')}" autocomplete="off">${l.mpf ? btn('m') : ''}${l.fac ? btn('f') : ''}</form>`;
 }
 // formulaire de validation : un nombre (caisses lancées, déplacées, ressource ramenée)
 const form = (x, l, ph) => `<form class="td-f" data-v="${esc(x.id)}" data-l="${esc(l.key)}"><input inputmode="numeric" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off"><button class="td-v">${te('td.validate')}</button></form>`;
@@ -213,17 +231,17 @@ function lineCraft(x, l) {
       return `<li class="td-qi${ok ? ' ok' : ''}"><span>${te(l.mpf ? 'td.qMpf' : 'td.qFac', { i: i + 1 })}</span><b>${esc(qty(o, n))}</b>${ok ? `<em>${SV.check}</em>` : can(x) ? `<button type="button" class="td-v td-vi" data-v="${esc(x.id)}" data-l="${esc(l.key)}" data-q="${n - got}" title="${esc(lbl)}" aria-label="${esc(lbl)}">${fimg(l.mpf ? 'mpf' : 'fac')}${got ? `<span>${nf(n - got)}</span>` : ''}</button>` : ''}</li>`;
     }).join('')}</ol>`;
   } else body = `<p class="td-both">${te('td.bothT', { m: orders(split(l.n, mpfMax(o), MK.rules.min)), f: orders(chunks(l.n, FAC)) })}</p>`;
-  return `<li class="td-l${l.urgent && rest ? ' urg' : ''}${rest ? '' : ' full'}">${head(x, l, o, tags, `${body}${can(x) && rest ? form(x, l, t(l.mpf !== l.fac ? 'td.otherN' : 'td.cratesStarted')) : ''}${vals(x, l)}`)}</li>`;
+  return `<li class="td-l${l.urgent && rest ? ' urg' : ''}${rest ? '' : ' full'}${OPEN.has(x.id + '|' + l.key) ? ' open' : ''}">${head(x, l, o, tags, `${body}${can(x) && rest ? form(x, l, t(l.mpf !== l.fac ? 'td.otherN' : 'td.cratesStarted')) : ''}${vals(x, l)}`, can(x) && rest ? quickForm(x, l, o) : '')}</li>`;
 }
 function lineMove(x, l) {
   const o = SK.item(l.key), rest = left(x, l);
   const tags = o.crate ? `<span class="td-tag lt">${te('td.contOf', { n: nf1(l.n / CONTAINER) })}</span>` : '';
-  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags, `${can(x) && rest ? form(x, l, t(o.crate ? 'td.movedN' : 'td.movedU')) : ''}${vals(x, l)}`)}</li>`;
+  return `<li class="td-l${rest ? '' : ' full'}${OPEN.has(x.id + '|' + l.key) ? ' open' : ''}">${head(x, l, o, tags, `${can(x) && rest ? form(x, l, t(o.crate ? 'td.movedN' : 'td.movedU')) : ''}${vals(x, l)}`)}</li>`;
 }
 function lineFarm(x, l) {
   const o = SK.item(l.key), [res] = refOf(o), raw = target(x, l), rest = left(x, l), fb = raw / FLATBED;
   const tags = `<span class="td-tag">${esc(TAG[l.key] || '')}</span><span class="td-tag lt">${te('td.farmLine', { n: nf(l.n), tag: TAG[l.key] || '', c: nf(farmCrates(o, l.n)) })}</span>`;
-  return `<li class="td-l${rest ? '' : ' full'}">${head(x, l, o, tags, `<p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
+  return `<li class="td-l${rest ? '' : ' full'}${OPEN.has(x.id + '|' + l.key) ? ' open' : ''}">${head(x, l, o, tags, `<p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
     ${can(x) && rest ? `${form(x, l, t('td.broughtN', { r: resName(res) }))}<button type="button" class="td-v td-fb" data-fb="${esc(x.id)}" data-l="${esc(l.key)}">${te('td.flatbed', { n: nf(FLATBED) })}</button>` : ''}${vals(x, l)}`)}</li>`;
 }
 
@@ -243,12 +261,23 @@ function onClick(e) {
 }
 // déplier ou replier un objet sans redessiner la page
 function toggle(b) {
-  const k = b.dataset.tx, on = !OPEN.has(k), body = document.getElementById(b.getAttribute('aria-controls'));
+  const k = b.dataset.tx, on = !OPEN.has(k), li = b.closest('.td-l'), main = li && $('.td-lt', li), body = main && document.getElementById(main.getAttribute('aria-controls'));
   if (on) OPEN.add(k); else OPEN.delete(k);
-  b.setAttribute('aria-expanded', String(on));
+  if (li) li.classList.toggle('open', on);
+  if (main) main.setAttribute('aria-expanded', String(on));
   if (body) body.hidden = !on;
 }
 function onSubmit(e) {
+  const qa = e.target.closest('.td-qa');
+  if (qa && ui) {
+    // validation rapide : le nombre écrit, sinon une commande pleine de l'usine cliquée
+    e.preventDefault();
+    const b = e.submitter && qa.contains(e.submitter) ? e.submitter : $('button', qa), v = $('input', qa).value.trim();
+    const q = v ? num(v) : +b.dataset.qd;
+    if (!Number.isFinite(q) || q < 1) { ctx.toast(t('err.invalid_number'), 'err'); return; }
+    validate(qa.dataset.v, qa.dataset.l, q, b);
+    return;
+  }
   const f = e.target.closest('.td-f'); if (!f || !ui) return;
   e.preventDefault();
   const q = num($('input', f).value);
@@ -260,7 +289,8 @@ async function validate(id, line, q, btn) {
   // farm : on confirme ce qui a été ramené
   if (x.type === 'farm') {
     const [res] = refOf(SK.item(line));
-    if (!await ctx.ask({ title: t('td.confirmQ'), text: t('td.confirmT', { q: nf(q), r: resName(res), p: town(x.place) }), ok: t('td.confirmOk') })) return;
+    const txt = x.place ? t('td.confirmT', { q: nf(q), r: resName(res), p: town(x.place) }) : t('td.confirmT2', { q: nf(q), r: resName(res) });
+    if (!await ctx.ask({ title: t('td.confirmQ'), text: txt, ok: t('td.confirmOk') })) return;
   }
   if (btn) btn.disabled = true;
   try {
@@ -297,8 +327,8 @@ async function costs(id, btn) {
   btn.disabled = true;
   const m = new Map();
   for (const l of x.lines) {
-    const rest = left(x, l); if (!rest) continue;
-    const r = await orderFor(l.key, rest, SK.item(l.key).q, l.mpf).catch(() => null);
+    const n = nextOrder(x, l, l.mpf ? 'm' : 'f'); if (!n) continue;
+    const r = await orderFor(l.key, n, SK.item(l.key).q, l.mpf).catch(() => null);
     if (r) m.set(r[0], (m.get(r[0]) || 0) + r[1]);
   }
   btn.disabled = false;
@@ -352,6 +382,8 @@ const gapsOf = (st, key) => SK.goalGaps(key, st.type === 'move' ? st.to : st.typ
 const stockOf = (st, key) => SK.stockAt(st.type === 'move' ? st.from : st.type === 'farm' ? st.place : '', key);
 function summary(st, l) {
   const o = SK.item(l.key);
+  if (st.type === 'craft' && l.mode === 'b') { const sz = l.mpf ? mpfMax(o) : FAC, k = Math.round(l.n / sz), w = l.mpf ? 'MPF' : 'Factory';
+    return [t(k === 1 ? 'td.orders1' : 'td.ordersN', { n: nf(k), w }), qty(o, l.n), l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · '); }
   if (st.type === 'craft') return [qty(o, l.n), l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ');
   if (st.type === 'farm') return `${nf(l.n)} ${TAG[l.key] || ''} · ${t('sk.crates', { n: nf(farmCrates(o, l.n)) })}`;
   return qty(o, l.n);
@@ -360,10 +392,9 @@ function summary(st, l) {
 function builder(st) {
   const T = SK.towns(), sent = !!st.id && st.state !== 'draft';
   if (st.type === 'move') { if (!st.from) st.from = (T[0] || {}).scope || ''; if (!st.to) st.to = (T.find(x => x.scope !== st.from) || {}).scope || ''; }
-  if (st.type === 'farm' && !st.place) st.place = (T[0] || {}).scope || '';
   const items = pickable(st.type), B = { cat: '', q: '', dirty: false };
   const opts = v => T.map(x => `<option value="${esc(x.scope)}"${x.scope === v ? ' selected' : ''}>${esc(x.town)} (${esc(x.hex)})</option>`).join('');
-  const short = (st.type === 'move' && T.length < 2) || (st.type === 'farm' && !T.length);
+  const short = st.type === 'move' && T.length < 2;
   const m = modal(`${mhead(te(st.id ? 'td.editT' : 'td.newT', { t: t('td.type.' + st.type) }), 'data-bx')}
     <div class="td-bt t-${st.type}">${TI[st.type]}<span>${te('td.typeT.' + st.type)}</span></div>
     ${short ? `<p class="td-gap">${SV.warn}<span>${te('td.noTowns')}</span></p>` : ''}
@@ -371,7 +402,7 @@ function builder(st) {
       <label class="field"><span>${te('td.title')}</span><input name="title" maxlength="80" value="${esc(st.title)}" placeholder="${te('td.titlePh')}"></label>
       <label class="field"><span>${te('td.note')}</span><input name="note" maxlength="300" value="${esc(st.note)}"></label>
       ${st.type === 'move' ? `<div class="td-route"><label class="field"><span>${te('td.from')}</span><select name="from">${opts(st.from)}</select></label><span class="td-ar">${SV.arrow}</span><label class="field"><span>${te('td.to')}</span><select name="to">${opts(st.to)}</select></label></div>` : ''}
-      ${st.type === 'farm' ? `<label class="field"><span>${te('td.placeL')}</span><select name="place">${opts(st.place)}</select></label>` : ''}
+      ${st.type === 'farm' ? `<label class="field"><span>${te('td.placeL')}</span><select name="place"><option value="">${te('td.noPlace')}</option>${opts(st.place)}</select></label>` : ''}
     </form>
     <section class="td-sel"><h4>${te('td.lines')} <small id="tdn"></small></h4><div id="tdl"></div></section>
     <section class="td-pick"><p class="note">${te(st.type === 'farm' ? 'td.pickFarm' : 'td.pickT')}</p>
@@ -421,7 +452,6 @@ function builder(st) {
     if (F.place) st.place = F.place.value;
     if (!st.lines.length) { ctx.toast(t('td.needLines'), 'err'); return; }
     if (st.type === 'move' && (!st.from || st.from === st.to)) { ctx.toast(t('td.sameTown'), 'err'); return; }
-    if (st.type === 'farm' && !st.place) { ctx.toast(t('td.noTowns'), 'err'); return; }
     btn.disabled = true;
     try {
       const x = await call('todoSave', payload(st, sendIt));
@@ -441,8 +471,11 @@ function itemWindow(st, key, after) {
   const o = SK.item(key), line = st.lines.find(l => l.key === key), gaps = gapsOf(st, key), miss = gaps.length ? Math.max(...gaps.map(g => g.miss)) : '';
   let body = '';
   if (st.type === 'craft') {
-    const cm = MK.mpf.has(o.code), cf = MK.fac.has(o.code), v = line || { n: miss, urgent: false, mpf: cm && !cf, fac: cf };
-    body = `<label class="field"><span>${te('td.cratesToMake')}</span><input name="n" inputmode="numeric" required value="${esc(v.n)}"></label>
+    const cm = MK.mpf.has(o.code), cf = MK.fac.has(o.code), v = line || { n: miss, urgent: false, mpf: cm && !cf, fac: cf }, b = v.mode === 'b';
+    const shown = b ? Math.round(v.n / (v.mpf ? mpfMax(o) : FAC)) : v.n;
+    body = `<div class="td-mode" role="radiogroup" aria-label="${te('td.modeL')}"><span>${te('td.modeL')}</span>
+        <label><input type="radio" name="mode" value="c"${b ? '' : ' checked'}><span>${te('td.modeC')}</span></label><label><input type="radio" name="mode" value="b"${b ? ' checked' : ''}><span>${te('td.modeB')}</span></label></div>
+      <label class="field"><span id="tinl">${te(b ? 'td.ordersToMake' : 'td.cratesToMake')}</span><input name="n" inputmode="numeric" required value="${esc(shown)}"></label>
       <div class="td-sws">
         <label class="td-sw urg"><span>${SV.warn}<b>${te('td.urgentL')}</b></span><input type="checkbox" role="switch" name="urgent"${v.urgent ? ' checked' : ''}></label>
         <label class="td-sw${cm ? '' : ' off'}"><span><b>MPF</b><small>${cm ? te('td.perOrder', { n: mpfMax(o) }) : te('td.noMpf')}</small></span><input type="checkbox" role="switch" name="mpf"${v.mpf && cm ? ' checked' : ''}${cm ? '' : ' disabled'}></label>
@@ -460,24 +493,46 @@ function itemWindow(st, key, after) {
     <form id="tif">${body}<p class="note td-prev" id="tip" aria-live="polite"></p>
       <div class="macts">${line ? `<button type="button" class="btn danger" id="tirm">${te('td.remove')}</button>` : ''}<button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te(line ? 'td.ok' : 'td.add')}</button></div></form>`, 'wide');
   const F = $('#tif', m.w);
+  const bmode = () => st.type === 'craft' && F.mode.value === 'b';
+  const size = () => (F.mpf.checked ? mpfMax(o) : FAC);
+  // nombre de caisses : en mode bâtiment, commandes × taille d'une commande (9 ou 5 en MPF, 4 en Factory)
+  const crates = () => { const n = num(F.n.value); return bmode() ? n * size() : n; };
   const prev = () => {
-    const n = num(F.n.value), ok = Number.isFinite(n) && n > 0;
+    const n = crates(), ok = Number.isFinite(n) && n > 0;
     let s = '';
-    if (ok && st.type === 'craft') s = [F.mpf.checked ? `MPF : ${orders(split(n, mpfMax(o), MK.rules.min))}` : '', F.fac.checked ? `Factory : ${orders(chunks(n, FAC))}` : ''].filter(Boolean).join(' · ') + (F.mpf.checked && F.fac.checked ? ' · ' + t('td.both') : '');
+    if (ok && bmode()) { const k = num(F.n.value), w = F.mpf.checked ? 'MPF' : 'Factory';
+      s = (F.mpf.checked || F.fac.checked) ? `${t(k === 1 ? 'td.orders1' : 'td.ordersN', { n: nf(k), w })} = ${qty(o, n)} · ${t('td.perOrder', { n: size() })}` : t('td.pickOne'); }
+    else if (ok && st.type === 'craft') s = [F.mpf.checked ? `MPF : ${orders(split(n, mpfMax(o), MK.rules.min))}` : '', F.fac.checked ? `Factory : ${orders(chunks(n, FAC))}` : ''].filter(Boolean).join(' · ') + (F.mpf.checked && F.fac.checked ? ' · ' + t('td.both') : '');
     if (ok && st.type === 'move' && o.crate) s = t('td.contOf', { n: nf1(n / CONTAINER) });
     if (ok && st.type === 'farm') { const [res] = refOf(o), raw = farmRaw(o, n); s = `= ${t('sk.crates', { n: nf(farmCrates(o, n)) })} · ${t(raw / FLATBED === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(raw / FLATBED) })}`; }
     $('#tip', m.w).textContent = s;
   };
-  F.addEventListener('input', prev); F.addEventListener('change', prev); prev();
+  F.addEventListener('input', prev); F.addEventListener('change', prev);
+  if (st.type === 'craft') {
+    // mode bâtiment : une seule usine ; changer de mode convertit le nombre affiché
+    F.addEventListener('change', e => {
+      const nm = e.target.name;
+      if (nm === 'mode') {
+        const n = num(F.n.value), b = bmode();
+        if (b && F.mpf.checked && F.fac.checked) F.fac.checked = false;
+        if (Number.isFinite(n) && n > 0) F.n.value = b ? Math.max(1, Math.ceil(n / size())) : n * (F.mpf.checked ? mpfMax(o) : FAC);
+        $('#tinl', m.w).textContent = t(b ? 'td.ordersToMake' : 'td.cratesToMake');
+      }
+      if ((nm === 'mpf' || nm === 'fac') && bmode() && e.target.checked) F[nm === 'mpf' ? 'fac' : 'mpf'].checked = false;
+      prev();
+    });
+  }
+  prev();
   F.n.focus(); F.n.select();
   F.addEventListener('submit', e => {
     e.preventDefault();
-    const n = num(F.n.value);
+    const n = st.type === 'craft' ? crates() : num(F.n.value);
     if (!Number.isFinite(n) || n < 1) { ctx.toast(t('err.invalid_number'), 'err'); return; }
     const l = { key, n };
     if (st.type === 'craft') {
       Object.assign(l, { urgent: F.urgent.checked, mpf: F.mpf.checked, fac: F.fac.checked });
       if (!l.mpf && !l.fac) { ctx.toast(t('td.needWhere'), 'err'); return; }
+      if (bmode()) { if (l.mpf === l.fac) { ctx.toast(t('td.pickOne'), 'err'); return; } l.mode = 'b'; }
     }
     if (st.type === 'farm') l.raw = farmRaw(o, n);
     const i = st.lines.findIndex(x => x.key === key);
@@ -494,10 +549,10 @@ export async function xlsxRows() {
   const d = await call('todoList', { all: true });
   const rows = [[t('nav.todo'), t('td.xType'), t('td.xState'), t('sk.xItem'), t('td.xAsked'), t('td.xDone'), t('td.xUnit'), t('sk.xDetail'), t('td.xSent')]];
   for (const x of d.lists) {
-    const name = x.title || t('td.type.' + x.type), where = x.type === 'move' ? `${town(x.from)} → ${town(x.to)}` : x.type === 'farm' ? town(x.place) : '';
+    const name = x.title || t('td.type.' + x.type), where = x.type === 'move' ? `${town(x.from)} → ${town(x.to)}` : x.type === 'farm' && x.place ? town(x.place) : '';
     for (const l of x.lines) {
       const o = SK.item(l.key), unit = x.type === 'farm' ? resName(refOf(o)[0]) : o.crate ? t('sk.cratesU') : '';
-      const det = x.type === 'craft' ? [l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : x.type === 'farm' ? `${nf(l.n)} ${TAG[l.key] || ''} · ${where}` : where;
+      const det = x.type === 'craft' ? [l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : x.type === 'farm' ? [`${nf(l.n)} ${TAG[l.key] || ''}`, where].filter(Boolean).join(' · ') : where;
       rows.push([name, t('td.type.' + x.type), t('td.state.' + x.state), SK.itemName(o), target(x, l), done(x, l), unit, det, x.sentAt ? new Date(x.sentAt) : '']);
     }
   }

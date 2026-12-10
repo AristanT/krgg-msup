@@ -1337,15 +1337,33 @@ svg.fill{fill:currentColor;stroke:none}
 .td-pg b{font:700 14px var(--f-body);font-variant-numeric:tabular-nums}
 .td-ls{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .td-l{padding:10px 12px 12px;border-radius:16px;background:rgba(0,0,0,.32)}
-.td-l.urg{box-shadow:inset 3px 0 0 #f0463a}
+/* urgent : aura rouge qui respire doucement autour de l'objet */
+.td-l.urg{box-shadow:0 0 0 1px rgba(255,128,112,.8),0 0 14px rgba(240,70,58,.5),0 0 34px rgba(240,70,58,.22);animation:tdUrg 2.8s ease-in-out infinite}
+@keyframes tdUrg{50%{box-shadow:0 0 0 1px rgba(255,150,135,.95),0 0 22px rgba(240,70,58,.66),0 0 48px rgba(240,70,58,.3)}}
+@media (prefers-reduced-motion:reduce){.td-l.urg{animation:none}}
 .td-l.full{opacity:.62}
-.td-lh{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;margin:0;padding:0;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer}
-.td-lh>svg{width:18px;height:18px;color:rgba(255,255,255,.72);stroke-width:2.4;transition:transform .15s,color .15s}
-.td-lh:hover>svg{color:#fff}
-.td-lh[aria-expanded="true"]>svg{transform:rotate(180deg)}
-.td-lh:focus-visible{outline:2px solid var(--paper);outline-offset:4px}
+.td-card{container:tdc / inline-size}
+.td-lh{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"main qa end";align-items:center;gap:8px 10px}
+.td-lt{grid-area:main;display:flex;align-items:center;gap:10px;min-width:0;margin:0;padding:0;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.td-lt:focus-visible{outline:2px solid var(--paper);outline-offset:4px}
+.td-lt .td-ln{min-width:0}
+.td-le{grid-area:end;display:flex;align-items:center;gap:8px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.td-le>svg{width:18px;height:18px;color:rgba(255,255,255,.72);stroke-width:2.4;transition:transform .15s,color .15s}
+.td-le:hover>svg,.td-lt:hover~.td-le>svg{color:#fff}
+.td-l.open .td-le>svg{transform:rotate(180deg)}
 .td-lx[hidden]{display:none}
-.td-lh .sk-i{--s:38px}
+/* replié : validation rapide d'un craft (une commande pleine, ou le nombre écrit) */
+.td-qa{grid-area:qa;display:flex;align-items:center;gap:5px}
+.td-l.open .td-qa{display:none}
+.td-qa input{width:54px;height:30px;padding:0 8px;border:0;border-radius:999px;background:rgba(0,0,0,.38);color:#fff;font-size:13px;text-align:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+.td-qa input::placeholder{color:rgba(255,255,255,.55)}
+.td-qa input:focus{outline:2px solid var(--paper);outline-offset:1px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+@container tdc (max-width:440px){
+  .td-lh{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main end" "qa qa"}
+  .td-qa{justify-content:flex-end}
+}
+.td-lt .sk-i{--s:38px;flex:none}
 .td-ln b{display:block;font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .td-ln small{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .td-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.16);font:700 11px/1 var(--f-body);letter-spacing:.03em}
@@ -1372,6 +1390,17 @@ svg.fill{fill:currentColor;stroke:none}
 .td-vi:hover{background:rgba(0,0,0,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.75)}
 .td-vi:focus-visible{outline:2px solid var(--paper);outline-offset:2px}
 .td-vi .td-fi{width:24px;height:24px}
+.td-vq{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 12px 0 8px;background:rgba(0,0,0,.42);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.32)}
+.td-vq:hover{background:rgba(0,0,0,.62);box-shadow:inset 0 0 0 1px rgba(255,255,255,.75)}
+.td-vq .td-fi{width:20px;height:20px}
+/* fenêtre d'un objet : compter en caisses ou en commandes du bâtiment */
+.td-mode{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.td-mode>span{margin-right:6px;color:var(--text3);font-size:13px}
+.td-mode label{position:relative;cursor:pointer}
+.td-mode input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.td-mode label span{display:inline-flex;align-items:center;height:34px;padding:0 16px;border-radius:999px;background:var(--panel2);color:var(--text2);font-size:13px;font-weight:600}
+.td-mode input:checked+span{background:var(--accent);color:var(--ink)}
+.td-mode input:focus-visible+span{outline:2px solid var(--accent-hi);outline-offset:2px}
 .td-f{display:flex;gap:6px;margin-top:8px}
 .td-f input{flex:1;min-width:0;height:34px;padding:0 12px;border:0;border-radius:999px;background:rgba(0,0,0,.38);color:#fff;font-size:13px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .td-f input::placeholder{color:rgba(255,255,255,.6)}
@@ -1464,4 +1493,39 @@ svg.fill{fill:currentColor;stroke:none}
   .td-ar{height:auto;transform:rotate(90deg)}
   .td-card{padding:14px}
   .td-pt .sk-find{flex:1 1 100%}
+}
+
+/* ---------- connexion Discord, photo et grade ---------- */
+.btn.dsc{min-height:48px;padding:0 24px;background:#5865f2;color:#fff;font-weight:700}
+.btn.dsc:hover{background:#4752c4}
+.btn.dsc:disabled{opacity:.6;cursor:default}
+.btn.dsc svg{width:20px;height:20px}
+.gate-wait{margin:0;min-height:48px;display:flex;align-items:center;color:var(--text2)}
+img.avatar{object-fit:cover;background:var(--panel3)}
+.avatar.lg{width:56px;height:56px;font-size:21px}
+small.rank{display:flex;align-items:center;gap:6px;min-width:0;color:var(--text3);font-size:12px;white-space:nowrap}
+small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.25)}
+.pcard{display:flex;align-items:center;gap:14px;margin-top:24px;padding:12px 22px 12px 12px;border-radius:999px;background:var(--panel);text-align:left}
+.pcard b{display:block;font-size:16px}
+/* fiche de demande d'accès (Admin) */
+.req{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"id acts" "facts facts" "roles roles";gap:14px 18px;align-items:center;padding:16px 0}
+.rq-id{grid-area:id;display:flex;align-items:center;gap:12px;min-width:0}
+.rq-id>div{min-width:0}
+.rq-id b{font-size:16px;overflow:hidden;text-overflow:ellipsis}
+.rq-id small:not(.rank){display:block;color:var(--text3)}
+.rq-facts{grid-area:facts;display:flex;flex-wrap:wrap;gap:8px 26px;margin:0}
+.rq-facts dt{color:var(--text3);font-size:12px}
+.rq-facts dd{margin:2px 0 0;font-size:14px;font-weight:600}
+.rq-facts dd small{display:block;color:var(--text3);font-size:12px;font-weight:400}
+.rq-roles{grid-area:roles;display:flex;flex-wrap:wrap;gap:6px}
+.req .acts{grid-area:acts}
+.rchip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border-radius:999px;background:var(--panel2);font-size:12px;color:var(--text2)}
+.rchip i{width:8px;height:8px;border-radius:50%;flex:none}
+.mrow{display:flex;align-items:center;gap:10px;min-width:0}
+.mrow .avatar{width:32px;height:32px;font-size:13px}
+.mrow>span{min-width:0}
+.tag.old{background:var(--panel3);color:var(--text2)}
+.rq-facts>div{padding:8px 12px;border-radius:12px;background:var(--panel2)}
+@media (max-width:600px){
+  .req{grid-template-columns:minmax(0,1fr);grid-template-areas:"id" "facts" "roles" "acts"}
 }

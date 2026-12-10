@@ -86,6 +86,24 @@ const wait = v => new Promise(r => setTimeout(() => r(JSON.parse(JSON.stringify(
 const est = (s, now) => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
 const find = id => { const s = M.structures.find(x => x.id === id); if (!s) throw new ApiError('not_found'); return s; };
 const me = () => M.users[DEMO_MEMBER ? 2 : 0];
+// profils Discord fictifs de la démo : photo, nom d'utilisateur, grade, rôles, arrivée sur le serveur (en jours)
+const D_RANK = { gm: ['Foxhole GM ⁂', '#f1c40f'], off: ['Officer FOX ✬', '#3498db'], sgt: ['Sergent ⊟', '#2ecc71'], cpc: ['Caporal-chef ◉', '#e67e22'], cpl: ['Caporal ◎', '#e74c3c'], pv: ['1er classe ⊙', '#95a5a6'] };
+const pic = (a, b) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="11" fill="#fff" fill-opacity=".85"/><path d="M11 64c2-13 11-20 21-20s19 7 21 20z" fill="#fff" fill-opacity=".85"/></svg>`);
+const DEMO_DC = {
+  Ari: ['aristant_', pic('#fd8c26', '#7a2e0b'), 'gm', [['Admin', '#e74c3c'], 'gm'], 1400, 1900],
+  Kaelen: ['kaelen.fox', pic('#3fa7ff', '#123a66'), 'off', ['off', ['Logistique', '#1abc9c']], 1200, 2400],
+  Vosk: ['vosk', '', 'sgt', ['sgt', ['Artillerie', '#c0392b']], 700, 1500],
+  Mira: ['mira_77', pic('#45e07f', '#0f4a2a'), 'cpc', ['cpc', ['Logistique', '#1abc9c']], 420, 900],
+  Dunmore: ['dunmore', '', 'cpl', ['cpl'], 200, 3000],
+  Hadley: ['hadley.h', pic('#c084fc', '#3b1260'), 'pv', ['pv'], 60, 700],
+  Recrue_42: ['recrue42', pic('#f5c518', '#5c3d00'), 'pv', ['pv', ['Logistique', '#1abc9c'], ['Nouveau', '']], 21, 800]
+};
+function dc(u) {
+  const d = DEMO_DC[u.pseudo] || ['', '', '', [], 0, 0], now = Date.now(), day = 864e5;
+  const rk = k => (D_RANK[k] ? { n: D_RANK[k][0], c: D_RANK[k][1] } : null);
+  return { username: d[0], avatar: d[1], rank: rk(d[2]), roles: d[3].map(r => (typeof r === 'string' ? rk(r) : { n: r[0], c: r[1] })).filter(Boolean), joined: d[4] ? now - d[4] * day : 0, dcreated: d[5] ? now - d[5] * day : 0 };
+}
+const pubMe = u => { const d = dc(u); return { pseudo: u.pseudo, role: u.role, avatar: d.avatar, rank: d.rank, createdAt: u.createdAt, lastSeen: u.lastSeen }; };
 const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
@@ -93,7 +111,8 @@ const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new 
 const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
-const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0] });
+// admin : donné par les rôles Discord dans la démo comme dans le script
+const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0], discord: true, ...dc(u), auto: u.role === 'admin' });
 function log(s, action, before, added) { M.hist.push([Date.now(), me().pseudo, s.id, s.name, action, before, s.msup, s.conso, added, M.war.n]); }
 function num(v, min, max) { const n = Number(String(v).replace(',', '.')); if (!isFinite(n) || n < min || n > max) throw new ApiError('invalid_number'); return n; }
 function str(v, min, max) { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new ApiError('invalid_text'); return s; }
@@ -284,11 +303,14 @@ function todoMock(a, p, now) {
         if (seen.has(key) || (p.type === 'farm' && !TD_FARM.includes(key))) throw new ApiError('invalid_text');
         seen.add(key);
         const o = { key, n: Math.round(num(l.n, 1, 1e7)) };
-        if (p.type === 'craft') { Object.assign(o, { urgent: !!l.urgent, mpf: !!l.mpf, fac: !!l.fac }); if (!o.mpf && !o.fac) throw new ApiError('invalid_text'); }
+        if (p.type === 'craft') {
+          Object.assign(o, { urgent: !!l.urgent, mpf: !!l.mpf, fac: !!l.fac }); if (!o.mpf && !o.fac) throw new ApiError('invalid_text');
+          if (l.mode === 'b') { if (o.mpf === o.fac) throw new ApiError('invalid_text'); o.mode = 'b'; } // mode bâtiment : une seule usine
+        }
         if (p.type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
         return o;
       });
-      const v = { title: str(p.title, 0, 80), note: str(p.note, 0, 300), from: p.type === 'move' ? tdPlace(p.from) : '', to: p.type === 'move' ? tdPlace(p.to) : '', place: p.type === 'farm' ? tdPlace(p.place) : '' };
+      const v = { title: str(p.title, 0, 80), note: str(p.note, 0, 300), from: p.type === 'move' ? tdPlace(p.from) : '', to: p.type === 'move' ? tdPlace(p.to) : '', place: p.type === 'farm' && p.place ? tdPlace(p.place) : '' };
       if (p.type === 'move' && v.from === v.to) throw new ApiError('invalid_text');
       let x = p.id ? find(p.id) : null;
       if (x && x.type !== p.type) throw new ApiError('invalid_text');
@@ -306,10 +328,10 @@ async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
-  if ((ADMIN.includes(a) || (a === 'setPseudo' && p.id)) && !admin()) throw new ApiError('forbidden');
+  if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
-    case 'me': out = me(); break;
+    case 'me': out = pubMe(me()); break;
     case 'logout': out = true; break;
     case 'list': out = { now, war: M.war, structures: M.structures.map(pub), recent: M.hist.slice(-15).reverse(), points: M.points }; break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
@@ -357,12 +379,13 @@ async function mock(a, p) {
     case 'delete': { const s = own(find(p.id)); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users.map(aview); break;
     case 'setRole': {
+      if (!['member', 'blocked'].includes(p.role)) throw new ApiError('invalid_text');
       const u = M.users.find(x => uid(x) === p.id); if (!u) throw new ApiError('not_found');
       if (u === me()) throw new ApiError('self');
       if (u === M.users[0]) throw new ApiError('owner');
+      if (u.role === 'admin') throw new ApiError('auto_admin');
       u.role = p.role; out = aview(u); break;
     }
-    case 'setPseudo': { const u = p.id ? M.users.find(x => uid(x) === p.id) : me(); if (!u) throw new ApiError('not_found'); u.pseudo = str(p.pseudo, 2, 32); out = p.id ? aview(u) : u; break; }
     case 'warStart': {
       if (M.war.active) throw new ApiError('war_active');
       if (p.faction && !['W', 'C'].includes(p.faction)) throw new ApiError('invalid_text');
