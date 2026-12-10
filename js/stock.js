@@ -1,9 +1,8 @@
-// Stockpiles (bêta, admins seulement) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, todolist, statistiques.
+// Stockpiles (bêta, admins seulement) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques.
 // Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
 import { t, lang, locale } from './i18n.js';
 import { call } from './api.js';
 import { majorName } from './warapi.js';
-import { orderFor } from './couts.js';
 
 const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, rouge après 24 h
 const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, matériau et période des statistiques, gardés dans le navigateur
@@ -27,11 +26,6 @@ const SV = {
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
   hex: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/></svg>',
-  hammer: '<svg viewBox="0 0 24 24"><path d="m4 20 9.5-9.5"/><path d="M12 6.5 15.5 3 21 8.5 17.5 12z"/></svg>',
-  inbox: '<svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
-  outbox: '<svg viewBox="0 0 24 24"><path d="M12 14V4M8 8l4-4 4 4"/><path d="M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
-  calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
-  warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
   none: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" stroke-dasharray="2.6 2.6"/></svg>',
   // « Tout » : neuf carrés en 3 x 3
   all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
@@ -48,7 +42,6 @@ let CAT = null, CP = null;   // catalogue, chargement en cours
 let DATA = null, DP = null;  // stockpiles et objectifs, chargement en cours
 let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, meta, onData
 let ui = null;               // page affichée : { el, route }
-let VER = 0, PLAN = null;    // version des données (todolist recalculée quand elle change)
 let JR = null, JP = null;    // journal des saisies pour les statistiques, chargement en cours
 let PV = null;               // aperçu de la fenêtre « Ajouter au stock » à redessiner
 const HIST = new Map();      // dernières saisies par stockpile : id -> { at, rows }
@@ -143,6 +136,24 @@ function mark(name, q) {
   return i < 0 ? esc(name) : esc(name.slice(0, i)) + '<mark>' + esc(name.slice(i, i + f.length)) + '</mark>' + esc(name.slice(i + f.length));
 }
 
+/* ---------- pour js/todo.js : catalogue, villes des stockpiles, stock et objectifs ---------- */
+export { CATS, entry as item, icon as itemIcon, nm as itemName, catLabel, catIcon, rank as itemRank, mark as itemMark, scopeName };
+// villes des stockpiles, au format des objectifs (V:hexagone|ville)
+export function towns() {
+  if (!DATA) return [];
+  const m = new Map();
+  for (const p of sortPiles(DATA.piles)) { const s = townScope(p); if (!m.has(s)) m.set(s, { scope: s, town: p.townName, hex: p.hexName }); }
+  return [...m.values()];
+}
+export const stockAt = (scope, key) => DATA ? stockIn(scope, key) : 0;
+// objectifs pas atteints d'un objet ; scope (ville) : seulement ceux qui la couvrent (partout, son hexagone, la ville)
+export function goalGaps(key, scope) {
+  if (!DATA) return [];
+  const x = scope ? sc(scope) : null;
+  return DATA.goals.filter(g => g.key === key && (!x || !g.scope || (sc(g.scope).t === 'H' ? norm(sc(g.scope).hex) === norm(x.hex) : g.scope === scope)))
+    .map(g => ({ scope: g.scope, n: g.n, have: stockIn(g.scope, g.key) })).filter(g => g.have < g.n).map(g => ({ ...g, miss: g.n - g.have }));
+}
+
 /* ---------- types de stockpile ---------- */
 const roleOk = r => ROLES.includes(r);
 // petite icône colorée (menu, listes)
@@ -179,7 +190,6 @@ function routeScope() {
 function setGoals(g) {
   const list = Array.isArray(g) ? g : Object.entries(g || {}).map(([key, n]) => ({ key, scope: '', n }));   // ancien script : objectifs globaux
   DATA.goals = list.map(x => ({ key: String(x.key), scope: String(x.scope || ''), n: Number(x.n) || 0 })).filter(x => x.n > 0);
-  VER++;
 }
 
 /* ---------- lecture de l'export collé ---------- */
@@ -243,12 +253,12 @@ export function init(c) { ctx = c; }
 export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
-  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); VER++; DP = null; return DATA; })
+  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); DP = null; return DATA; })
     .catch(e => { DP = null; throw e; });
   return DP;
 }
 export const loaded = () => !!DATA;
-export function reset() { DATA = null; DP = null; JR = null; JP = null; PLAN = null; HIST.clear(); }
+export function reset() { DATA = null; DP = null; JR = null; JP = null; HIST.clear(); }
 function regionOf(name) {
   const f = fold(name);
   return ctx && ctx.meta ? ctx.meta.regions.find(r => fold(r.name) === f) : null;
@@ -268,7 +278,6 @@ function upsertPile(p) {
   const q = pileOf(p), i = DATA.piles.findIndex(x => x.id === q.id);
   if (i >= 0) DATA.piles[i] = q; else DATA.piles.push(q);
   HIST.delete(q.id);
-  VER++;
 }
 function sum(piles) {
   const m = new Map();
@@ -294,14 +303,11 @@ export function tree() {
   return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()].map(tw => ({ ...tw, roles: ROLES.filter(r => tw.roles.includes(r)) })) }));
 }
 export function title(r) {
-  if (r.view === 'todo') return t('sk.todo');
   if (r.view === 'stats') return t('sk.statsT');
   if (!DATA || !r.hex) return t('nav.stock');
   const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
   return p ? (r.town ? p.townName : p.hexName) : t('nav.stock');
 }
-// nombre de tâches de la todolist (menu)
-export function todoCount() { if (!DATA || !CAT) return 0; const P = plan(); return P.nCraft + P.nMove; }
 
 /* ---------- page ---------- */
 export function mount(el, route) {
@@ -335,7 +341,6 @@ function render() {
   const keep = new Map([...PANELS].map(([id, P]) => [id, [P.q, P.only]]));
   PANELS.clear(); CHARTS.clear();
   const r = ui.route;
-  if (r.view === 'todo') { box.innerHTML = pageTodo(); return; }
   if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
   const piles = DATA.piles.filter(p => (!r.hex || p.hs === r.hex) && (!r.town || p.ts === r.town));
   if (r.hex && !piles.length) {
@@ -389,7 +394,6 @@ function pageHex(piles) {
   const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
   const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
   return `${ctx.demoBar()}${beta()}${crumbs()}${kpis(piles, gl)}
-    ${todoHere('H:' + p0.hs)}
     ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(p0.hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
     ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
@@ -401,7 +405,6 @@ function pageHex(piles) {
 function pageTown(piles) {
   const p0 = piles[0], gl = DATA.goals.filter(g => sc(g.scope).t === 'V' && inScope(p0, g.scope));
   return `${ctx.demoBar()}${beta()}${crumbs()}
-    ${todoHere('V:' + p0.hs + '/' + p0.ts)}
     ${gl.length || DATA.admin ? goalsBox(gl, townScope(p0), te('sk.goalsTown', { t: esc(p0.townName) }), te('sk.goalsTownT'), true) : ''}
     ${sortPiles(piles).map(p => `<section class="sk-pile" id="pile-${esc(p.id)}">
       ${inv('p' + p.id, p.items, { pile: p, all: PREF.empty })}
@@ -531,152 +534,6 @@ function goalsBox(list, here, title, note, compact) {
         <span class="sk-gm">${miss ? te('sk.missing', { n: nf(miss) }) : te('sk.reached')}</span>
         ${DATA.admin ? `<button class="icon-btn" data-act="goal" data-k="${esc(x.o.key)}" data-s="${esc(x.g.scope)}" aria-label="${te('sk.goalEdit')}" title="${te('sk.goalEdit')}">${SV.pencil}</button>` : ''}</div>`;
     }).join('')}</div>` : `<p class="empty">${te(DATA.admin ? (here ? 'sk.goalsNoneHereA' : 'sk.goalsNoneA') : 'sk.goalsNone')}</p>`}</section>`;
-}
-
-/* ---------- todolist : produire ou déplacer pour atteindre les objectifs ---------- */
-// villes d'abord (prises dans l'hexagone, puis les hexagones les plus proches), puis hexagones, puis le stock global (production seulement) ;
-// on ne prend jamais sous l'objectif d'une ville ou d'un hexagone ; ce qui est prévu pour un lieu compte pour les objectifs plus larges
-function plan() {
-  if (PLAN && PLAN.ver === VER && PLAN.data === DATA) return PLAN;
-  const towns = new Map(), hexes = new Map();
-  for (const p of sortPiles(DATA.piles)) {
-    const id = p.hs + '/' + p.ts;
-    let tw = towns.get(id);
-    if (!tw) {
-      tw = { id, hs: p.hs, ts: p.ts, hex: p.hex, town: p.town, hexName: p.hexName, townName: p.townName, piles: [], items: new Map(), f: 0, roles: [] };
-      towns.set(id, tw);
-      if (!hexes.has(p.hs)) hexes.set(p.hs, { hs: p.hs, hex: p.hex, hexName: p.hexName, towns: [] });
-      hexes.get(p.hs).towns.push(tw);
-    }
-    tw.piles.push(p);
-    if (p.role && !tw.roles.includes(p.role)) tw.roles.push(p.role);
-    for (const [k, v] of p.items) if (v > 0) tw.items.set(k, (tw.items.get(k) || 0) + v);
-    tw.f = Math.max(tw.f, FRANK[fresh(p)]);
-  }
-  const townOf = s => { const x = sc(s); return [...towns.values()].find(tw => norm(tw.hex) === norm(x.hex) && norm(tw.town) === norm(x.town)) || null; };
-  const hexOf = s => { const x = sc(s); return [...hexes.values()].find(h => norm(h.hex) === norm(x.hex)) || null; };
-  const dist = (a, b) => { const p = regionOf(a), q = regionOf(b); return p && q ? Math.hypot(p.cx - q.cx, p.cy - q.cy) : 1e9; };
-  const places = new Map();
-  const place = (id, make) => { if (!places.has(id)) places.set(id, { id, craft: [], in: [], out: [], ...make() }); return places.get(id); };
-  const townPlace = tw => place('V:' + tw.id, () => ({ kind: 'V', name: tw.townName, hexName: tw.hexName, link: `#/stock/${tw.hs}/${tw.ts}`, roles: ROLES.filter(r => tw.roles.includes(r)), sort: [tw.hexName, 1, tw.townName] }));
-  const hexPlace = h => place('H:' + h.hs, () => ({ kind: 'H', name: h.hexName, link: `#/stock/${h.hs}`, sort: [h.hexName, 0, ''] }));
-  const out = { places: [], nCraft: 0, craftN: 0, nMove: 0, moveN: 0, miss: 0, ver: VER, data: DATA };
-  for (const k of [...new Set(DATA.goals.map(g => g.key))]) {
-    const o = entry(k);
-    const st = new Map([...towns.values()].map(tw => [tw.id, tw.items.get(k) || 0]));   // stock simulé par ville
-    const left = new Map(DATA.piles.map(p => [p.id, p.items.get(k) || 0]));           // reste par stockpile : où prendre
-    const extra = new Map(), prod = new Map();   // par hexagone : arrivé sans ville précise ; production prévue
-    const vg = new Map(), hg = new Map();
-    let gg = 0;
-    for (const g of DATA.goals.filter(x => x.key === k)) {
-      const x = sc(g.scope), tw = x.t === 'V' ? townOf(g.scope) : null, h = x.t === 'H' ? hexOf(g.scope) : null;
-      if (x.t === 'G') gg = g.n;
-      else if (tw) vg.set(tw.id, g.n);
-      else if (h) hg.set(h.hs, g.n);
-      else {   // plus aucun stockpile à cet endroit : tout est à produire
-        place('X:' + g.scope, () => ({ kind: 'X', name: scopeName(g.scope, true), link: '', sort: ['\uffff', 0, g.scope] })).craft.push({ o, n: g.n, goal: g.n, have: 0 });
-        out.miss++; out.nCraft++; out.craftN += g.n;
-      }
-    }
-    const hexQty = hs => hexes.get(hs).towns.reduce((a, tw) => a + st.get(tw.id), 0) + (extra.get(hs) || 0);
-    const vSum = hs => hexes.get(hs).towns.reduce((a, tw) => a + (vg.get(tw.id) || 0), 0);
-    const townFree = tw => Math.max(0, st.get(tw.id) - (vg.get(tw.id) || 0));
-    const hexFree = hs => Math.max(0, hexQty(hs) - Math.max(hg.get(hs) || 0, vSum(hs)));
-    const take = (need, destTw, destHs) => {
-      const dh = hexes.get(destHs).hex;
-      const cands = [...towns.values()].filter(tw => tw !== destTw && (destTw || tw.hs !== destHs) && townFree(tw) > 0)
-        .sort((a, b) => (a.hs !== destHs) - (b.hs !== destHs) || (a.f >= 2) - (b.f >= 2) || dist(a.hex, dh) - dist(b.hex, dh) || townFree(b) - townFree(a));
-      const moves = [];
-      for (const tw of cands) {
-        if (need <= 0) break;
-        const m = Math.min(need, townFree(tw), tw.hs === destHs ? Infinity : hexFree(tw.hs));
-        if (m <= 0) continue;
-        st.set(tw.id, st.get(tw.id) - m);
-        if (destTw) st.set(destTw.id, st.get(destTw.id) + m); else extra.set(destHs, (extra.get(destHs) || 0) + m);
-        const from = [];
-        let r = m;
-        for (const p of [...tw.piles].sort((a, b) => left.get(b.id) - left.get(a.id))) {
-          const x = Math.min(r, left.get(p.id));
-          if (x <= 0) continue;
-          left.set(p.id, left.get(p.id) - x); from.push([p, x]); r -= x;
-          if (!r) break;
-        }
-        moves.push({ tw, n: m, from });
-        need -= m;
-      }
-      return { moves, need };
-    };
-    const record = (P, moves) => moves.forEach(m => {
-      P.in.push({ o, n: m.n, from: m.tw, piles: m.from, stale: m.tw.f > 0 });
-      townPlace(m.tw).out.push({ o, n: m.n, to: P, piles: m.from, stale: m.tw.f > 0 });
-      out.nMove++; out.moveN += m.n;
-    });
-    for (const [id, n] of [...vg].sort((a, b) => (b[1] - st.get(b[0])) - (a[1] - st.get(a[0])))) {
-      const tw = towns.get(id), d = n - st.get(id);
-      if (d <= 0) continue;
-      out.miss++;
-      const P = townPlace(tw), r = take(d, tw, tw.hs);
-      record(P, r.moves);
-      if (r.need > 0) { P.craft.push({ o, n: r.need, goal: n, have: tw.items.get(k) || 0 }); st.set(id, st.get(id) + r.need); prod.set(tw.hs, (prod.get(tw.hs) || 0) + r.need); out.nCraft++; out.craftN += r.need; }
-    }
-    for (const [hs, n] of hg) {
-      const h = hexes.get(hs), real = h.towns.reduce((a, tw) => a + (tw.items.get(k) || 0), 0), d = n - hexQty(hs), planned = prod.get(hs) || 0;
-      if (real < n) out.miss++;
-      if (d <= 0) continue;
-      const P = hexPlace(h), r = take(d, null, hs);
-      record(P, r.moves);
-      if (r.need > 0) { P.craft.push({ o, n: r.need, goal: n, have: real, planned }); extra.set(hs, (extra.get(hs) || 0) + r.need); prod.set(hs, planned + r.need); out.nCraft++; out.craftN += r.need; }
-    }
-    if (gg) {
-      const real = [...towns.values()].reduce((a, tw) => a + (tw.items.get(k) || 0), 0), planned = [...prod.values()].reduce((a, b) => a + b, 0), d = gg - real - planned;
-      if (real < gg) out.miss++;
-      if (d > 0) { place('G', () => ({ kind: 'G', name: '', link: '#/stock', sort: ['', 0, ''] })).craft.push({ o, n: d, goal: gg, have: real, planned }); out.nCraft++; out.craftN += d; }
-    }
-  }
-  const byOrd = (a, b) => a.o.ord - b.o.ord;
-  out.places = [...places.values()].filter(P => P.craft.length || P.in.length || P.out.length)
-    .map(P => (P.craft.sort(byOrd), P.in.sort(byOrd), P.out.sort(byOrd), P))
-    .sort((a, b) => (b.kind === 'G') - (a.kind === 'G') || a.sort[0].localeCompare(b.sort[0], locale()) || a.sort[1] - b.sort[1] || a.sort[2].localeCompare(b.sort[2], locale()));
-  PLAN = out;
-  return out;
-}
-const placeLabel = P => P.kind === 'G' ? t('sk.tGlobal') : P.kind === 'H' ? t('sk.scope.hex', { h: P.name }) : P.kind === 'V' ? `${P.name} (${P.hexName})` : P.name;
-const pilesText = list => list.map(([p, n]) => `${p.name}${p.code ? ` (${t('sk.code')} ${p.code})` : ''} : ${nf(n)}`).join(', ');
-const calcBtn = P => P.craft.length ? `<button class="btn ghost sm" data-act="calc" data-pl="${esc(P.id)}" title="${te('sk.tCalcT')}">${SV.calc}<span>${te('sk.tCalc')}</span></button>` : '';
-function todoCard(P, here) {
-  const ic = P.kind === 'G' ? SV.globe : P.kind === 'H' ? SV.hex : P.kind === 'V' ? SV.pin : SV.warn;
-  const sub = P.kind === 'G' ? te('sk.tGlobalT') : P.kind === 'H' ? te('sk.tHexT') : P.kind === 'V' ? esc(P.hexName) : te('sk.tOrphan');
-  const row = (x, det) => `<li class="sk-tr">${icon(x.o)}<span class="sk-tn"><b>${esc(nm(x.o))}</b><small>${det}</small>${x.stale ? `<small class="sk-tw">${SV.warn}${te('sk.tStale')}</small>` : ''}</span><b class="sk-tq">${esc(qty(x.o, x.n))}</b></li>`;
-  const list = (k, ic2, rows) => rows.length ? `<h5>${ic2}${te(k)}</h5><ul>${rows.join('')}</ul>` : '';
-  return `<article class="sk-tc">${here ? '' : `<header><span class="sk-tci">${ic}</span><div><h4>${P.link ? `<a href="${esc(P.link)}">${esc(P.kind === 'G' ? t('sk.tGlobal') : P.name)}</a>` : esc(P.name)}</h4>
-      <small>${P.roles ? P.roles.map(roleIcon).join('') : ''}${sub}</small></div>${calcBtn(P)}</header>`}
-    ${list('sk.tCraft', SV.hammer, P.craft.map(x => row(x, te('sk.tGoal', { n: nf(x.goal), v: nf(x.have) }) + (x.planned ? ' · ' + te('sk.tPlanned', { n: nf(x.planned) }) : ''))))}
-    ${list('sk.tIn', SV.inbox, P.in.map(x => row(x, te('sk.tFrom', { p: `${x.from.townName} (${x.from.hexName})` }) + (x.piles.length ? ' · ' + esc(pilesText(x.piles)) : ''))))}
-    ${list('sk.tOut', SV.outbox, P.out.map(x => row(x, te('sk.tTo', { p: placeLabel(x.to) }) + (x.piles.length ? ' · ' + esc(pilesText(x.piles)) : ''))))}</article>`;
-}
-function todoHere(id) {
-  const P = plan().places.find(x => x.id === id);
-  return P ? `<section class="box sk-todo here"><h3>${te('sk.tHere')}<span class="sk-ha">${calcBtn(P)}<a class="btn ghost sm" href="#/stock/todo">${te('sk.tAll')}</a></span></h3>${todoCard(P, true)}</section>` : '';
-}
-function pageTodo() {
-  const P = plan(), g = DATA.goals.length;
-  return `${ctx.demoBar()}${beta()}
-    <div class="kpis sk-kpis">${kp(te('sk.kCraft'), nf(P.craftN), te('sk.kCraftSub', { n: nf(P.nCraft) }), P.nCraft ? 'warn' : '')}${kp(te('sk.kMove'), nf(P.moveN), te('sk.kMoveSub', { n: nf(P.nMove) }))}
-      ${kp(te('sk.kPlaces'), nf(P.places.length), te('sk.kPlacesSub'))}${kp(te('sk.kGoals'), g ? `${nf(g - P.miss)}<small>/ ${nf(g)}</small>` : '-', g ? te('sk.kGoalsSub', { n: nf(P.miss) }) : te('sk.kGoalsNone'), P.miss ? 'warn' : '')}</div>
-    <section class="box sk-todo"><h3>${te('sk.todo')}${P.nCraft ? `<button class="btn ghost sm" data-act="calc" data-pl="*" title="${te('sk.tCalcT')}">${SV.calc}<span>${te('sk.tCalcAll')}</span></button>` : ''}</h3>
-      <p class="note">${te('sk.todoT')}</p>
-      ${P.places.length ? `<div class="sk-tl">${P.places.map(x => todoCard(x)).join('')}</div>` : `<p class="empty">${te(g ? 'sk.todoNone' : 'sk.todoNoGoals')}</p>`}
-    </section>`;
-}
-// calculateur de coûts rempli avec les productions d'un lieu (ou de tous)
-async function calc(id, btn) {
-  const P = plan(), list = id === '*' ? P.places.flatMap(x => x.craft) : ((P.places.find(x => x.id === id) || {}).craft || []);
-  if (btn) btn.disabled = true;
-  const m = new Map();
-  for (const c of list) { const r = await orderFor(c.o.key, c.n, c.o.q).catch(() => null); if (r) m.set(r[0], (m.get(r[0]) || 0) + r[1]); }
-  if (btn) btn.disabled = false;
-  if (!m.size) { ctx.toast(t('sk.tNoCalc'), 'err'); return; }
-  location.hash = '#/couts?o=' + b64(JSON.stringify([...m]));
 }
 
 /* ---------- statistiques : bmat, emat, hemat, rmat ---------- */
@@ -935,7 +792,6 @@ function onClick(e) {
     else if (act === 'edit') editDialog(a.dataset.id);
     else if (act === 'del') removePile(a.dataset.id);
     else if (act === 'copy') copy(a.dataset.v);
-    else if (act === 'calc') calc(a.dataset.pl, a);
     return;
   }
   const s = e.target.closest('[data-k]');
@@ -1063,7 +919,7 @@ async function removePile(id) {
   if (!await ctx.ask({ title: t('sk.deleteQ', { s: p.townName + ' · ' + p.name }), text: t('sk.deleteT'), ok: t('sk.delete'), danger: true })) return;
   try {
     await call('stockDelete', { id });
-    DATA.piles = DATA.piles.filter(x => x.id !== id); VER++;
+    DATA.piles = DATA.piles.filter(x => x.id !== id);
     ctx.toast(t('sk.deleted'));
     if (ctx.onData) ctx.onData();
     if (!DATA.piles.some(x => x.hs === ui.route.hex && x.ts === ui.route.town)) location.hash = '#/stock'; else render();
@@ -1161,15 +1017,13 @@ async function exportXlsx(btn) {
   btn.disabled = true;
   try {
     const [, hist] = await Promise.all([load(true), call('stockHistory', { limit: 5000 })]);
-    const piles = sortPiles(DATA.piles), total = sum(piles), L = o => nm(o), P = plan();
+    const piles = sortPiles(DATA.piles), total = sum(piles), L = o => nm(o);
     const sheets = [];
     const keys = [...total.keys()].filter(k => total.get(k) > 0).map(entry).sort((a, b) => a.ord - b.ord);
     sheets.push({ name: t('sk.xTotal'), rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates')], ...keys.map(o => [L(o), catLabel(o.cat), total.get(o.key)])] });
     sheets.push({ name: t('sk.goals'), rows: [[t('sk.xItem'), t('sk.goalWhere'), t('sk.xGoal'), t('sk.xHave'), t('sk.xMissing')],
       ...DATA.goals.map(g => { const o = entry(g.key), v = stockIn(g.scope, g.key); return [L(o), scopeName(g.scope), g.n, v, Math.max(0, g.n - v)]; })] });
-    sheets.push({ name: t('sk.todo'), rows: [[t('sk.xPlace2'), t('sk.xAction'), t('sk.xItem'), t('sk.xQty'), t('sk.xDetail')],
-      ...P.places.flatMap(x => [...x.craft.map(c => [placeLabel(x), t('sk.tCraft'), L(c.o), c.n, t('sk.tGoal', { n: nf(c.goal), v: nf(c.have) })]),
-        ...x.in.map(c => [placeLabel(x), t('sk.tIn'), L(c.o), c.n, t('sk.tFrom', { p: `${c.from.townName} (${c.from.hexName})` }) + (c.piles.length ? ' · ' + pilesText(c.piles) : '')])])] });
+    if (ctx.todoRows) { try { sheets.push({ name: t('nav.todo'), rows: await ctx.todoRows() }); } catch (x) { /* todolists indisponibles : export sans elles */ } }
     sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xPlace'), t('sk.xBat'), t('sk.xName'), t('sk.role'), t('sk.code'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'), t('sk.xCrates'), t('sk.xTypes')],
       ...piles.map(p => [p.hexName, p.townName, p.place || '', batName(p.type), p.name, p.role ? t('sk.role.' + p.role) : '', p.code, p.note, new Date(p.at), p.by, crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
     for (const p of piles) {

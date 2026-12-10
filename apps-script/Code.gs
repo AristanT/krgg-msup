@@ -81,6 +81,7 @@ function route_(req) {
   if (a === 'move') return move_(u, req);
   if (a === 'delete') return delete_(u, req);
   if (String(a).indexOf('stock') === 0) return stock_(u, a, req); // stockpiles : roles verifies dans stock_
+  if (String(a).indexOf('todo') === 0) return todo_(u, a, req);   // todolists : tout membre voit et valide, les admins gerent
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
@@ -91,6 +92,7 @@ function route_(req) {
     case 'pointDelete': return pointDelete_(u, req);
     case 'warStart': return warStart_(req);
     case 'warEnd': return warEnd_();
+    case 'setFaction': return setFaction_(req);
   }
   throw new Error('unknown_action');
 }
@@ -534,13 +536,24 @@ function history_() {
 
 /* ---------- Guerre ---------- */
 function war_() {
-  return { n: Number(getConfig_('guerre') || 0), active: String(getConfig_('guerre_active')) === 'true', start: ms_(getConfig_('guerre_debut')) };
+  return { n: Number(getConfig_('guerre') || 0), active: String(getConfig_('guerre_active')) === 'true', start: ms_(getConfig_('guerre_debut')),
+    faction: String(getConfig_('faction') || 'W') === 'C' ? 'C' : 'W' };
+}
+
+// faction du regiment (W = Warden, C = Colonial) : les todolists ne proposent que ses objets
+function setFaction_(req) {
+  const f = String(req.faction || '');
+  if (f !== 'W' && f !== 'C') throw new Error('invalid_text');
+  return locked_(function () { setConfig_('faction', f); return war_(); });
 }
 
 function warStart_(req) {
   const n = Math.round(num_(req.n, 1, 1e6));
+  const f = String(req.faction || '');
+  if (f && f !== 'W' && f !== 'C') throw new Error('invalid_text');
   return locked_(function () {
     if (war_().active) throw new Error('war_active');
+    if (f) setConfig_('faction', f);
     setConfig_('guerre', n);
     setConfig_('guerre_active', true);
     setConfig_('guerre_debut', new Date());
@@ -573,13 +586,16 @@ function warEnd_() {
      Stockpiles : un stockpile par ligne, contenu actuel en JSON (lu par l'app)
      Journal    : une ligne par saisie, avec les objets qui ont change (avant, apres)
      Objectifs  : minimum de caisses voulu par objet : partout, dans un hexagone (H:nom) ou une ville (V:hexagone|ville)
+     Todolists, Validations : todolists des admins (craft, farm, deplacement) et ce que les joueurs disent avoir fait
      puis un onglet par stockpile : une ligne par objet deja vu, une colonne par saisie (la plus recente a gauche).
    Une saisie = l'export du jeu colle dans l'app : il remplace tout le contenu du stockpile. */
 const STOCK_ROLES = ['admin']; // apres la beta : ['admin', 'member']
 const STOCK_HEAD = {
   Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu'],
   Journal: ['date', 'date_jeu', 'stockpile_id', 'stockpile', 'email', 'pseudo', 'action', 'objets', 'caisses', 'changements', 'guerre'],
-  Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee']
+  Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee'],
+  Todolists: ['id', 'type', 'titre', 'note', 'etat', 'depart', 'arrivee', 'lieu', 'lignes', 'cree_le', 'cree_par', 'maj_le', 'maj_par', 'envoyee_le', 'terminee_le', 'guerre'],
+  Validations: ['id', 'todolist', 'ligne', 'quantite', 'date', 'email', 'pseudo']
 };
 const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type de stockpile : Front, Midline, Backline, zone de farm
 const STOCK_FIXED = 4; // colonnes fixes d'un onglet de stockpile : ordre, cle, objet, categorie
@@ -952,13 +968,199 @@ function stockWarEnd_(n) {
       const sh = ss.getSheetByName(p.tab);
       if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
     });
-    ['Stockpiles', 'Journal'].forEach(function (name) {
+    ['Stockpiles', 'Journal', 'Todolists', 'Validations'].forEach(function (name) {
       const sh = stockSheet_(name);
       if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
     });
   } catch (err) {
     console.error('Stockpiles, fin de guerre : ' + err);
   }
+}
+
+/* ---------- Todolists ----------
+   Creees par les admins, visibles et validees par tous les membres. Trois types :
+     craft : objets a produire (caisses), en MPF et/ou en Factory, urgent ou non
+     farm  : bmat, emat, hemat ou rmat a obtenir ; les joueurs declarent la ressource ramenee (salvage, soufre, composants)
+     move  : objets a deplacer d'une ville a une autre (villes des stockpiles)
+   Une ligne = un objet (cle du catalogue des stockpiles). Brouillon (admins) -> envoyee -> terminee quand tout est fait :
+   une todolist terminee reste 30 min a l'ecran puis n'est plus affichee (elle reste dans le Sheet). */
+const TODO_TYPES = ['craft', 'farm', 'move'];
+const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
+const TODO_SHOW_DONE = 30 * 6e4;
+
+function todo_(u, a, req) {
+  switch (a) {
+    case 'todoList': return todoList_(u, req);
+    case 'todoValidate': return todoValidate_(u, req);
+    case 'todoUndo': return todoUndo_(u, req);
+  }
+  if (u.role !== 'admin') throw new Error('forbidden');
+  switch (a) {
+    case 'todoSave': return todoSave_(u, req);
+    case 'todoDelete': return todoDelete_(u, req);
+  }
+  throw new Error('unknown_action');
+}
+
+function todoLists_() {
+  return stockRows_('Todolists').map(function (r, i) {
+    let lines = [];
+    try { lines = JSON.parse(r[8] || '[]'); } catch (e) { lines = []; }
+    return {
+      row: i + 2, id: String(r[0]), type: String(r[1]), title: String(r[2] || ''), note: String(r[3] || ''), state: String(r[4] || 'draft'),
+      from: String(r[5] || ''), to: String(r[6] || ''), place: String(r[7] || ''), lines: Array.isArray(lines) ? lines : [],
+      createdAt: ms_(r[9]), createdBy: String(r[10] || ''), updatedAt: ms_(r[11]), updatedBy: String(r[12] || ''),
+      sentAt: ms_(r[13]), doneAt: ms_(r[14]), war: Number(r[15]) || 0
+    };
+  }).filter(function (x) { return x.id; });
+}
+
+function todoRow_(x) {
+  return [x.id, x.type, safe_(x.title), safe_(x.note), x.state, safe_(x.from), safe_(x.to), safe_(x.place), JSON.stringify(x.lines),
+    x.createdAt ? new Date(x.createdAt) : '', safe_(x.createdBy), x.updatedAt ? new Date(x.updatedAt) : '', safe_(x.updatedBy),
+    x.sentAt ? new Date(x.sentAt) : '', x.doneAt ? new Date(x.doneAt) : '', x.war];
+}
+
+function todoVals_() {
+  return stockRows_('Validations').map(function (r, i) {
+    return { row: i + 2, id: String(r[0]), list: String(r[1]), line: String(r[2]), q: Number(r[3]) || 0, at: ms_(r[4]), email: String(r[5] || ''), pseudo: String(r[6] || '') };
+  }).filter(function (v) { return v.id; });
+}
+
+function todoFind_(id) {
+  const x = todoLists_().filter(function (t) { return t.id === String(id || ''); })[0];
+  if (!x) throw new Error('not_found');
+  return x;
+}
+
+// quantite a atteindre : caisses (craft, move), ressource a ramener (farm, calculee par le site a la creation)
+function todoTarget_(x, l) { return x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0; }
+
+function todoDone_(x, vals) {
+  const done = {};
+  vals.forEach(function (v) { if (v.list === x.id) done[v.line] = (done[v.line] || 0) + v.q; });
+  return done;
+}
+
+// envoyee <-> terminee selon ce qui a ete valide ; ecrit la ligne si l'etat change
+function todoState_(x, vals, now) {
+  if (x.state === 'draft') return false;
+  const done = todoDone_(x, vals);
+  const full = x.lines.length > 0 && x.lines.every(function (l) { return (done[l.key] || 0) >= todoTarget_(x, l); });
+  const was = x.state;
+  if (full && x.state !== 'done') { x.state = 'done'; x.doneAt = now; }
+  if (!full && x.state === 'done') { x.state = 'open'; x.doneAt = 0; }
+  return was !== x.state;
+}
+
+function todoPub_(x, vals, u) {
+  const mine = vals.filter(function (v) { return v.list === x.id; });
+  return {
+    id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
+    createdAt: x.createdAt, by: who_(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: todoDone_(x, vals),
+    vals: mine.map(function (v) { return { id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo || who_(v.email), mine: v.email === u.email }; })
+  };
+}
+
+// brouillons pour les admins, todolists envoyees, terminees depuis moins de 30 min ; all : toutes (export des admins)
+function todoList_(u, req) {
+  const admin = u.role === 'admin', all = admin && !!req.all, now = Date.now(), vals = todoVals_();
+  const lists = todoLists_().filter(function (x) {
+    if (x.state === 'draft') return admin;
+    if (x.state === 'done') return all || now - x.doneAt < TODO_SHOW_DONE;
+    return true;
+  });
+  return { now: now, war: war_(), admin: admin, lists: lists.map(function (x) { return todoPub_(x, vals, u); }) };
+}
+
+// lieu d'une todolist : ville d'un stockpile, au format des objectifs (V:hexagone|ville)
+function todoPlace_(v) {
+  const s = stockScope_(v);
+  if (s.indexOf('V:') !== 0) throw new Error('invalid_text');
+  return s;
+}
+
+function todoSave_(u, req) {
+  const type = String(req.type || '');
+  if (TODO_TYPES.indexOf(type) < 0) throw new Error('invalid_text');
+  const raw = Array.isArray(req.lines) ? req.lines : [];
+  if (!raw.length || raw.length > 80) throw new Error('invalid_text');
+  const seen = {};
+  const lines = raw.map(function (l) {
+    const key = str_(l && l.key, 1, 80);
+    if (seen[key] || (type === 'farm' && TODO_FARM.indexOf(key) < 0)) throw new Error('invalid_text');
+    seen[key] = true;
+    const o = { key: key, n: Math.round(num_(l.n, 1, 1e7)) };
+    if (type === 'craft') {
+      o.urgent = !!l.urgent; o.mpf = !!l.mpf; o.fac = !!l.fac;
+      if (!o.mpf && !o.fac) throw new Error('invalid_text');
+    }
+    if (type === 'farm') o.raw = Math.round(num_(l.raw, 1, 1e9));
+    return o;
+  });
+  const v = {
+    title: str_(req.title, 0, 80), note: str_(req.note, 0, 300),
+    from: type === 'move' ? todoPlace_(req.from) : '', to: type === 'move' ? todoPlace_(req.to) : '', place: type === 'farm' ? todoPlace_(req.place) : ''
+  };
+  if (type === 'move' && v.from === v.to) throw new Error('invalid_text');
+  return locked_(function () {
+    const now = Date.now();
+    let x = null;
+    if (req.id) { x = todoFind_(req.id); if (x.type !== type) throw new Error('invalid_text'); }
+    else x = { id: 'T' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: type, state: 'draft', createdAt: now, createdBy: u.email, sentAt: 0, doneAt: 0, war: war_().n };
+    x.title = v.title; x.note = v.note; x.from = v.from; x.to = v.to; x.place = v.place; x.lines = lines;
+    x.updatedAt = now; x.updatedBy = u.email;
+    if (req.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
+    const vals = todoVals_();
+    todoState_(x, vals, now);
+    const sh = stockSheet_('Todolists');
+    if (x.row) sh.getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
+    else sh.appendRow(todoRow_(x));
+    return todoPub_(x, vals, u);
+  });
+}
+
+function todoDelete_(u, req) {
+  return locked_(function () {
+    const x = todoFind_(req.id);
+    const sv = stockSheet_('Validations');
+    todoVals_().filter(function (v) { return v.list === x.id; }).map(function (v) { return v.row; })
+      .sort(function (a, b) { return b - a; }).forEach(function (r) { sv.deleteRow(r); });
+    stockSheet_('Todolists').deleteRow(x.row);
+    return true;
+  });
+}
+
+// un joueur declare ce qu'il a fait : caisses lancees (craft), deplacees (move), ressource ramenee (farm)
+function todoValidate_(u, req) {
+  const q = Math.round(num_(req.q, 1, 1e9));
+  const line = str_(req.line, 1, 80);
+  return locked_(function () {
+    const x = todoFind_(req.id);
+    if (x.state === 'draft') throw new Error('not_found');
+    if (!x.lines.some(function (l) { return l.key === line; })) throw new Error('not_found');
+    const now = Date.now();
+    stockSheet_('Validations').appendRow(['V' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), x.id, line, q, new Date(now), u.email, safe_(u.pseudo)]);
+    const vals = todoVals_();
+    if (todoState_(x, vals, now)) stockSheet_('Todolists').getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
+    return todoPub_(x, vals, u);
+  });
+}
+
+// annuler une validation : la sienne, ou n'importe laquelle pour un admin
+function todoUndo_(u, req) {
+  return locked_(function () {
+    const all = todoVals_();
+    const v = all.filter(function (a) { return a.id === String(req.id || ''); })[0];
+    if (!v) throw new Error('not_found');
+    if (v.email !== u.email && u.role !== 'admin') throw new Error('forbidden');
+    stockSheet_('Validations').deleteRow(v.row);
+    const rest = all.filter(function (a) { return a.id !== v.id; });
+    const x = todoLists_().filter(function (t) { return t.id === v.list; })[0];
+    if (!x) return true;
+    if (todoState_(x, rest, Date.now())) stockSheet_('Todolists').getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
+    return todoPub_(x, rest, u);
+  });
 }
 
 /* ---------- Discord : un message par hexagone (carte + liste par sous-region), mis a jour par un webhook ----------

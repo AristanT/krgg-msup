@@ -6,15 +6,16 @@ import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from 
 import * as BK from './bunker.js';
 import * as CO from './couts.js';
 import * as SK from './stock.js';
+import * as TD from './todo.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', stock: 'stock', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', stock: 'stock', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', stock: 'nav.stock', admin: 'nav.admin' };
-const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'stock', 'admin'];
+const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', admin: 'nav.admin' };
+const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'admin'];
 // Stockpile all : bêta visible par les admins seulement
 const stockOn = () => isAdmin();
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
@@ -169,7 +170,8 @@ async function boot() {
   try { [S.meta, S.tiles] = await Promise.all(['data/map.json', 'data/tiles.json'].map(u => fetch(u).then(r => r.json()))); }
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
-  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData });
+  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, todoRows: TD.xlsxRows });
+  TD.init({ toast, ask, bindTips, demoBar, onData: todoNav });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
@@ -180,7 +182,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'stock') SK.refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -209,7 +211,9 @@ function enter() {
   $('#view').innerHTML = '<p class="loading">…</p>';
   sync().then(route);
   if (stockOn()) SK.load().then(stockData).catch(() => {});
-  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'stock') SK.refresh(); } }, 60000), setInterval(tick, 30000),
+  TD.load().then(todoNav).catch(() => {});
+  // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
+  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {}); } }, 60000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
@@ -282,7 +286,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null; S.bk = null; SK.reset();
+  session.clear(); S.user = null; S.tech = null; S.bk = null; SK.reset(); TD.reset();
   try { if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); } catch (e) { /* rien */ }
   gate();
 }
@@ -297,6 +301,7 @@ function shell() {
   const nav = navLink('home', 'nav.home')
     + `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
     + navLink('tech', 'nav.tech') + navLink('bunker', 'nav.bunker') + navLink('costs', 'nav.costs')
+    + `<a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a>`
     + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
     + `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>`
     + (isAdmin() ? navLink('admin', 'nav.admin') : '');
@@ -334,14 +339,13 @@ function shell() {
   });
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
-  warChip(); syncLabel(); stockNav();
+  warChip(); syncLabel(); stockNav(); todoNav();
 }
 // sous-menu Stockpile all : todolist, statistiques, hexagones, villes de l'hexagone ouvert (types de stockpile, pastille si une saisie est périmée)
 function stockNav() {
   const box = $('#nstock'); if (!box) return;
-  const F = ['', ' f1', ' f2'], n = SK.todoCount();
-  box.innerHTML = `<a href="#/stock/todo" data-p="stock" data-r="stock/todo" class="nchild" title="${te('sk.todo')}">${I.todo}<span>${te('sk.todo')}</span>${n ? `<em class="ncount" aria-label="${te('sk.nTasks', { n })}">${n}</em>` : ''}</a>
-    <a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
+  const F = ['', ' f1', ' f2'];
+  box.innerHTML = `<a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
     const open = S.navHex === h.slug;
     return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild" title="${esc(h.name)}">${I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
       <button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button></div>
@@ -353,6 +357,13 @@ function markNav() {
   const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
   $$('.nav a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
   $$('.nav .ngrp').forEach(g => g.classList.toggle('in', !!g.querySelector('a.on')));
+}
+// nombre de todolists en cours dans le menu (rouge s'il y a de l'urgent)
+function todoNav() {
+  const el = $('#ntodo'); if (!el) return;
+  const n = TD.count();
+  el.hidden = !n; el.textContent = n; el.classList.toggle('urg', TD.urgent());
+  el.setAttribute('aria-label', t('td.nOpen', { n }));
 }
 // données des stockpiles chargées ou modifiées : menu et titre
 function stockData() {
@@ -391,10 +402,11 @@ function route() {
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
   const seg = path.split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
   const page = ROUTES[seg[0]] || 'home';
+  if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn())) { location.hash = '#/accueil'; return; }
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount();
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
-  const sv = page === 'stock' && (seg[1] === 'todo' || seg[1] === 'stats') ? seg[1] : '';   // todolist et statistiques des stockpiles
+  const sv = page === 'stock' && seg[1] === 'stats' ? seg[1] : '';   // statistiques des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
@@ -405,7 +417,7 @@ function route() {
   $('#ptitle').textContent = title;
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, stock: pageStock, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -413,6 +425,8 @@ const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 function pageCosts() { CO.mount($('#view'), { demoBar, toast, query: S.query }); }
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
 function pageStock() { SK.mount($('#view'), S.stock); }
+// todolists (tous les membres) : toute la page est dans js/todo.js
+function pageTodo() { TD.mount($('#view')); }
 
 /* ---------- synchronisation ---------- */
 let syncing = null;
@@ -448,6 +462,7 @@ function tick() {
   if (S.page === 'home') pageHome();
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
   else if (S.page === 'stock') SK.tick();
+  else if (S.page === 'todo') TD.tick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
 }
 
@@ -546,8 +561,10 @@ function renderActs() {
     ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button>${isAdmin() ? `<button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>` : ''}`
     : S.page === 'bunker' ? b('bknew', I.plus, 'bk.new', 'brass') + b('bkplans', I.folder, 'bk.plans') + b('bkshare', I.link, 'bk.share') + b('bkimg', I.image, 'bk.image')
     : S.page === 'stock' ? b('skadd', I.plus, 'sk.add', 'brass')
+    : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
+  if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
   if ($('#bknew')) {
@@ -1969,6 +1986,8 @@ async function pageAdmin() {
   try { S.users = await call('users'); if (S.page === 'admin') renderAdmin(); }
   catch (x) { toast(errText(x), 'err'); }
 }
+// faction du régiment (Warden ou Colonial) : les todolists ne proposent que ses objets
+const facSel = id => `<label class="field"><span>${te('admin.faction')}</span><select name="faction"${id ? ` id="${id}"` : ''}>${['W', 'C'].map(f => `<option value="${f}"${(S.war.faction || 'W') === f ? ' selected' : ''}>${te('fac.' + f)}</option>`).join('')}</select></label>`;
 function renderAdmin() {
   const box = $('#adm'); if (!box) return;
   const users = S.users || [], order = { admin: 0, member: 1, blocked: 2 };
@@ -1977,8 +1996,8 @@ function renderAdmin() {
   const list = [...S.structures].sort((a, b) => hoursLeft(a) - hoursLeft(b));
   box.innerHTML = `${demoBar()}
     <section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
-      ${S.war.active ? `<p>${te('admin.warOn', { n: S.war.n, d: S.war.start ? fday(S.war.start) : '?' })}</p><button class="btn danger" id="warend">${te('admin.warEnd')}</button>`
-      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label><button class="btn brass">${te('admin.warStart')}</button></form>`}
+      ${S.war.active ? `<p>${te('admin.warOn', { n: S.war.n, d: S.war.start ? fday(S.war.start) : '?' })}</p><div class="inline">${facSel('facsel')}<button class="btn danger" id="warend">${te('admin.warEnd')}</button></div>`
+      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label>${facSel('')}<button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
     <section class="plate"><div class="in"><h3>${te('admin.requests')}${pend.length ? `<span class="count">${pend.length}</span>` : ''}</h3>
       ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b><small>${te('admin.asked', { d: fdate(u.createdAt) })}</small></div>
@@ -2009,8 +2028,13 @@ function bindAdmin() {
   if (wf) wf.n.addEventListener('input', () => { wf.n.dataset.touched = '1'; });
   if (wf) wf.addEventListener('submit', async e => {
     e.preventDefault();
-    try { S.war = await call('warStart', { n: wf.n.value }); toast(t('admin.warStarted', { n: S.war.n })); warChip(); renderAdmin(); }
+    try { S.war = await call('warStart', { n: wf.n.value, faction: wf.faction.value }); toast(t('admin.warStarted', { n: S.war.n })); warChip(); renderAdmin(); TD.load(true).then(todoNav).catch(() => {}); }
     catch (x) { toast(errText(x), 'err'); }
+  });
+  const fs = $('#facsel', box);
+  if (fs) fs.addEventListener('change', async () => {
+    try { S.war = await call('setFaction', { faction: fs.value }); toast(t('admin.factionSaved', { f: t('fac.' + S.war.faction) })); TD.load(true).then(todoNav).catch(() => {}); }
+    catch (x) { toast(errText(x), 'err'); fs.value = S.war.faction || 'W'; }
   });
   const we = $('#warend', box);
   if (we) we.addEventListener('click', async () => {

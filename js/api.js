@@ -30,7 +30,7 @@ const DEMO_MEMBER = new URLSearchParams(location.search).get('demo') === 'member
 
 export function initMock(meta) {
   try { M = JSON.parse(localStorage.getItem(KEY)); } catch (e) { M = null; }
-  if (M && M.v === 3) return;
+  if (M && M.v === 3) { if (!M.war.faction) M.war.faction = 'W'; return; }
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
   const seed = [
@@ -50,7 +50,7 @@ export function initMock(meta) {
     ['tunnel', 'Tunnel de la côte', 'Clanshead Valley', -100, 150, 1100, 30, 10, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 3, war: { n: 120, active: true, start: now - 6 * 24 * H }, structures: [], hist: [], points: [],
+  M = { v: 3, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [],
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
       { email: 'kaelen@example.com', pseudo: 'Kaelen', role: 'admin', createdAt: now - 30 * 24 * H, lastSeen: now - 2 * H },
@@ -90,7 +90,7 @@ const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
 const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new ApiError('forbidden'); return s; };
-const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd'];
+const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0] });
@@ -217,9 +217,95 @@ function stockMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+/* ---------- Démo : todolists (mêmes règles que le script : tout membre voit et valide, les admins gèrent) ---------- */
+const TD_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
+function tdSeed() {
+  if (M.todo && M.todo.v === 1) return M.todo;
+  const now = Date.now(), H = 36e5, BT = 'V:Reaching Trail|Brodytown', AW = 'V:Deadlands|Abandoned Ward';
+  const T = M.todo = { v: 1, lists: [], vals: [] };
+  const mk = (id, type, title, note, extra, lines, h, by) => T.lists.push({ id, type, title, note, state: h === null ? 'draft' : 'open', from: '', to: '', place: '', ...extra, lines,
+    createdAt: now - (h || 1) * H - 6e5, createdBy: by, updatedAt: now - (h || 1) * H, sentAt: h === null ? 0 : now - h * H, doneAt: 0 });
+  mk('DT1', 'craft', 'Push Deadlands', 'Munitions d’abord, le reste ensuite.', {}, [
+    { key: 'RifleAmmo:c', n: 18, urgent: true, mpf: true, fac: false }, { key: 'GrenadeW:c', n: 8, urgent: false, mpf: false, fac: true },
+    { key: 'Bandages:c', n: 12, urgent: false, mpf: true, fac: true }, { key: 'SoldierSupplies:c', n: 27, urgent: true, mpf: true, fac: false }], 3, 'ari@example.com');
+  mk('DT2', 'move', 'Ravitaillement du front', '', { from: BT, to: AW }, [
+    { key: 'RifleAmmo:c', n: 40 }, { key: 'Bandages:c', n: 20 }, { key: 'SoldierSupplies:c', n: 60 }, { key: 'TruckW', n: 2 }], 5, 'kaelen@example.com');
+  mk('DT3', 'farm', 'Salvage pour les bmats', 'Raffinerie de Brodytown.', { place: BT }, [
+    { key: 'Cloth:c', n: 2500, raw: 5000 }, { key: 'Wood:c', n: 400, raw: 8000 }], 8, 'ari@example.com');
+  mk('DT4', 'craft', 'Défense de Mousetrap', '', {}, [{ key: 'BarbedWireMaterials:c', n: 10, urgent: false, mpf: false, fac: true }], null, 'ari@example.com');
+  const v = (list, line, q, h, who) => T.vals.push({ id: 'DV' + T.vals.length, list, line, q, at: now - h * H, email: who + '@example.com', pseudo: who[0].toUpperCase() + who.slice(1) });
+  v('DT1', 'RifleAmmo:c', 9, 2.5, 'vosk'); v('DT1', 'GrenadeW:c', 4, 1.2, 'mira'); v('DT1', 'Bandages:c', 5, 0.8, 'kaelen');
+  v('DT2', 'RifleAmmo:c', 40, 4, 'mira'); v('DT2', 'Bandages:c', 8, 3, 'vosk');
+  v('DT3', 'Cloth:c', 5000, 6, 'dunmore'); v('DT3', 'Wood:c', 3000, 2, 'hadley');
+  return T;
+}
+const tdTarget = (x, l) => x.type === 'farm' ? l.raw : l.n;
+function tdDone(x) { const d = {}; M.todo.vals.forEach(v => { if (v.list === x.id) d[v.line] = (d[v.line] || 0) + v.q; }); return d; }
+function tdState(x, now) {
+  if (x.state === 'draft') return;
+  const d = tdDone(x), full = x.lines.length > 0 && x.lines.every(l => (d[l.key] || 0) >= tdTarget(x, l));
+  if (full && x.state !== 'done') { x.state = 'done'; x.doneAt = now; }
+  if (!full && x.state === 'done') { x.state = 'open'; x.doneAt = 0; }
+}
+const tdWho = e => { const u = M.users.find(x => x.email === e); return u ? u.pseudo : '?'; };
+const tdPub = x => ({ id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
+  createdAt: x.createdAt, by: tdWho(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: tdDone(x),
+  vals: M.todo.vals.filter(v => v.list === x.id).map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo, mine: v.email === me().email })) });
+const tdPlace = v => { const s = String(v ?? '').trim(); if (!/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new ApiError('invalid_text'); return s; };
+function todoMock(a, p, now) {
+  const T = tdSeed();
+  const find = id => { const x = T.lists.find(o => o.id === id); if (!x) throw new ApiError('not_found'); return x; };
+  switch (a) {
+    case 'todoList': {
+      const all = admin() && !!p.all;
+      return { now, war: M.war, admin: admin(), lists: T.lists.filter(x => x.state === 'draft' ? admin() : x.state === 'done' ? all || now - x.doneAt < 30 * 6e4 : true).map(tdPub) };
+    }
+    case 'todoValidate': {
+      const q = Math.round(num(p.q, 1, 1e9)), x = find(p.id);
+      if (x.state === 'draft' || !x.lines.some(l => l.key === p.line)) throw new ApiError('not_found');
+      T.vals.push({ id: 'DV' + now.toString(36) + T.vals.length, list: x.id, line: p.line, q, at: now, email: me().email, pseudo: me().pseudo });
+      tdState(x, now); return tdPub(x);
+    }
+    case 'todoUndo': {
+      const v = T.vals.find(o => o.id === p.id); if (!v) throw new ApiError('not_found');
+      if (v.email !== me().email && !admin()) throw new ApiError('forbidden');
+      T.vals = T.vals.filter(o => o !== v);
+      const x = T.lists.find(o => o.id === v.list); if (!x) return true;
+      tdState(x, now); return tdPub(x);
+    }
+  }
+  if (!admin()) throw new ApiError('forbidden');
+  switch (a) {
+    case 'todoSave': {
+      if (!['craft', 'farm', 'move'].includes(p.type) || !Array.isArray(p.lines) || !p.lines.length || p.lines.length > 80) throw new ApiError('invalid_text');
+      const seen = new Set();
+      const lines = p.lines.map(l => {
+        const key = str(l && l.key, 1, 80);
+        if (seen.has(key) || (p.type === 'farm' && !TD_FARM.includes(key))) throw new ApiError('invalid_text');
+        seen.add(key);
+        const o = { key, n: Math.round(num(l.n, 1, 1e7)) };
+        if (p.type === 'craft') { Object.assign(o, { urgent: !!l.urgent, mpf: !!l.mpf, fac: !!l.fac }); if (!o.mpf && !o.fac) throw new ApiError('invalid_text'); }
+        if (p.type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
+        return o;
+      });
+      const v = { title: str(p.title, 0, 80), note: str(p.note, 0, 300), from: p.type === 'move' ? tdPlace(p.from) : '', to: p.type === 'move' ? tdPlace(p.to) : '', place: p.type === 'farm' ? tdPlace(p.place) : '' };
+      if (p.type === 'move' && v.from === v.to) throw new ApiError('invalid_text');
+      let x = p.id ? find(p.id) : null;
+      if (x && x.type !== p.type) throw new ApiError('invalid_text');
+      if (!x) { x = { id: 'DT' + now.toString(36), type: p.type, state: 'draft', createdAt: now, createdBy: me().email, sentAt: 0, doneAt: 0 }; T.lists.push(x); }
+      Object.assign(x, v, { lines, updatedAt: now });
+      if (p.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
+      tdState(x, now); return tdPub(x);
+    }
+    case 'todoDelete': { const x = find(p.id); T.lists = T.lists.filter(o => o !== x); T.vals = T.vals.filter(o => o.list !== x.id); return true; }
+  }
+  throw new ApiError('unknown_action');
+}
+
 async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
   if ((ADMIN.includes(a) || (a === 'setPseudo' && p.id)) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
@@ -277,11 +363,17 @@ async function mock(a, p) {
       u.role = p.role; out = aview(u); break;
     }
     case 'setPseudo': { const u = p.id ? M.users.find(x => uid(x) === p.id) : me(); if (!u) throw new ApiError('not_found'); u.pseudo = str(p.pseudo, 2, 32); out = p.id ? aview(u) : u; break; }
-    case 'warStart': { if (M.war.active) throw new ApiError('war_active'); M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now }; out = M.war; break; }
+    case 'warStart': {
+      if (M.war.active) throw new ApiError('war_active');
+      if (p.faction && !['W', 'C'].includes(p.faction)) throw new ApiError('invalid_text');
+      M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now, faction: p.faction || M.war.faction || 'W' }; out = M.war; break;
+    }
+    case 'setFaction': { if (!['W', 'C'].includes(p.faction)) throw new ApiError('invalid_text'); M.war.faction = p.faction; out = M.war; break; }
     case 'warEnd': {
       if (!M.war.active) throw new ApiError('war_inactive');
       M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;
       if (M.stock) { M.stock.piles = []; M.stock.journal = []; } // stockpiles archivés puis vidés, objectifs gardés
+      if (M.todo) { M.todo.lists = []; M.todo.vals = []; }        // todolists archivées puis vidées
       break;
     }
     default: throw new ApiError('unknown_action');

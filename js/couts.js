@@ -86,14 +86,27 @@ function index() {
   if (!D.batiments.some(b => b.id === ST.b)) ST.b = 'Factory';
 }
 
-// ligne de commande du calculateur pour produire n objets du stock (clé Code ou Code:c, q unités par caisse), ou null
-export async function orderFor(key, n, q) {
+// ligne de commande du calculateur pour produire n objets du stock (clé Code ou Code:c, q unités par caisse), ou null ; mpf : recette de la MPF d'abord
+export async function orderFor(key, n, q, mpf) {
   await load();
   const crate = key.endsWith(':c'), c = crate ? key.slice(0, -2) : key, all = [...R.values()].filter(r => r.c === c);
-  const r = crate ? all.find(x => x.u === 'crate' && !x.mpf) || all.find(x => x.u === 'crate') || all.find(x => x.u === 'out') : all.find(x => x.u === 'veh' || x.u === 'struct');
+  const r = crate ? (mpf && all.find(x => x.u === 'crate' && x.mpf)) || all.find(x => x.u === 'crate' && !x.mpf) || all.find(x => x.u === 'crate') || all.find(x => x.u === 'out')
+    : all.find(x => x.u === 'veh' || x.u === 'struct');
   if (!r || n <= 0) return null;
   const big = r.g === 'Vehicles' || r.g === 'Structures';
   return [r.k, r.u === 'out' ? n * (q || 1) : r.mpf && big ? Math.ceil(n / (r.per || 1)) : n];
+}
+
+// pour les todolists : objets fabriqués en Factory et en MPF, règles des commandes MPF, raffinerie (ressource et quantité par unité produite)
+export async function makers() {
+  await load();
+  const fac = new Set(), mpf = new Set(), ref = new Map();
+  for (const b of D.batiments) {
+    if (b.type === 'usine' || b.type === 'mpf') for (const g of b.groupes) for (const c of g.codes) if ((obj(c).cout || []).length) (b.type === 'usine' ? fac : mpf).add(c);
+    if (b.type === 'raffinerie') for (const x of b.recettes) if (!ref.has(x.s[0][0])) ref.set(x.s[0][0], [x.e[0][0], x.e[0][1] / (x.s[0][1] || 1)]);
+  }
+  const per = c => { const o = obj(c); return D.mpf.parCaisse + (o.bonus || 0); };
+  return { fac, mpf, ref, rules: D.mpf, per, name: c => nameRaw(c), icon: c => obj(c).i, cols: COLS };
 }
 
 /* ---------- calculs ---------- */
