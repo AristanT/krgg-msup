@@ -548,6 +548,207 @@ function warEnd_() {
   });
 }
 
+/* ---------- Discord : message des MSUP, mis a jour par un webhook ----------
+   1. Apps Script > Parametres du projet > Proprietes du script :
+      DISCORD_WEBHOOK = adresse du webhook du salon (secrete : jamais sur GitHub)
+      DISCORD_EMOJIS  = codes des emojis du serveur, <:krgg_tunnel:123...> etc. (facultatif)
+   2. Lancer discordSetup() une fois depuis l'editeur. discordStop() arrete les mises a jour. */
+const DISCORD_EVERY_MIN = 5; // 1, 5, 10, 15 ou 30
+const DISCORD_SITE = 'https://aristant.github.io/krgg-msup/';
+const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite', noHex: 'Hors hexagone' };
+const DISCORD_DOT = { red: '🔴', orange: '🟡', green: '🟢', dark: '🟢', empty: '⚫' }; // remplaces par les emojis krgg_red, krgg_orange... s'ils existent
+const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0x45e07f, dark: 0x1f7a43, empty: 0x6b6560 };
+
+function discordSetup() {
+  discordHook_();
+  discordStop();
+  ScriptApp.newTrigger('discordSync').timeBased().everyMinutes(DISCORD_EVERY_MIN).create();
+  discordSync(true);
+  Logger.log('OK - message Discord a jour, puis toutes les ' + DISCORD_EVERY_MIN + ' min');
+}
+
+function discordStop() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'discordSync') ScriptApp.deleteTrigger(t);
+  });
+}
+
+/* Appelee par le declencheur : ne touche a Discord que si le message change (saisie, changement d'etat). */
+function discordSync(e) {
+  const force = e === true;
+  const hook = discordHook_();
+  const lock = LockService.getDocumentLock() || LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    const p = PropertiesService.getScriptProperties();
+    const msgs = discordBuild_(Date.now());
+    const sig = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(msgs), Utilities.Charset.UTF_8));
+    let st = null;
+    try { st = JSON.parse(p.getProperty('DISCORD_STATE') || 'null'); } catch (x) { st = null; }
+    if (!st || st.w !== hook.id || !Array.isArray(st.ids)) st = { w: hook.id, ids: [], h: '' };
+    if (!force && st.h === sig && st.ids.length === msgs.length) return;
+    try {
+      discordSend_(hook, msgs, st);
+      st.h = sig;
+    } finally {
+      p.setProperty('DISCORD_STATE', JSON.stringify(st));
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function discordHook_() {
+  const raw = String(PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK') || '').trim();
+  const m = raw.match(/^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/(\d+)\/([\w-]+)/);
+  if (!m) throw new Error('DISCORD_WEBHOOK absent ou invalide : Parametres du projet > Proprietes du script');
+  return { id: m[1], url: 'https://discord.com/api/v10/webhooks/' + m[1] + '/' + m[2] };
+}
+
+// codes colles depuis Discord : <:krgg_tunnel:123> -> { tunnel: '<:krgg_tunnel:123>' }
+function discordEmojis_() {
+  const out = {};
+  const raw = String(PropertiesService.getScriptProperties().getProperty('DISCORD_EMOJIS') || '');
+  const re = /<a?:(\w+):(\d+)>/g;
+  let m;
+  while ((m = re.exec(raw))) out[m[1].toLowerCase().replace(/^krgg_/, '')] = m[0];
+  return out;
+}
+
+// meme calcul que l'app (hoursLeft)
+function discordHours_(s, now) {
+  if (!s.updatedAt) return 0;
+  if (!s.conso) return s.msup > 0 ? Infinity : 0;
+  return s.msup / s.conso - (now - s.updatedAt) / 36e5;
+}
+
+/* Un champ par hexagone (ordre alphabetique), structures de la plus urgente a la moins urgente.
+   Limites Discord : 1024 caracteres par champ, 25 champs et 6000 caracteres par message. */
+function discordBuild_(now) {
+  const em = discordEmojis_();
+  const dot = function (k) { return em[k] || DISCORD_DOT[k]; };
+  const w = war_();
+  const title = DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '');
+  const url = DISCORD_SITE + '#/carte';
+  const items = structures_().map(function (s) {
+    const h = discordHours_(s, now);
+    return { s: s, h: h, st: h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : 'dark' };
+  });
+  if (!items.length) return [{ embeds: [{ title: title, url: url, color: 0xfd8c26, description: DISCORD_TXT.none }] }];
+
+  const n = { red: 0, orange: 0, green: 0, dark: 0, empty: 0 };
+  let last = 0;
+  items.forEach(function (x) { n[x.st]++; if (x.s.updatedAt > last) last = x.s.updatedAt; });
+  const decayed = items.some(function (x) { return x.st === 'empty' && x.s.updatedAt; });
+  const worst = ['red', 'orange', 'green', 'dark'].filter(function (k) { return n[k]; })[0];
+  const color = DISCORD_COLOR[decayed ? 'red' : worst || 'empty'];
+  const parts = [];
+  ['red', 'orange', 'green', 'dark', 'empty'].forEach(function (k) {
+    if (!n[k]) return;
+    const d = dot(k), prev = parts[parts.length - 1];
+    if (prev && prev.d === d) prev.c += n[k]; else parts.push({ d: d, c: n[k] });
+  });
+  const desc = parts.map(function (o) { return o.d + ' ' + o.c; }).join('   ');
+
+  const groups = {};
+  items.forEach(function (x) { const r = x.s.region || DISCORD_TXT.noHex; (groups[r] = groups[r] || []).push(x); });
+  const rank = function (x) { return !x.s.updatedAt ? 3 : x.h === Infinity ? 2 : x.h <= 0 ? 0 : 1; };
+  const hexes = Object.keys(groups).sort(function (a, b) {
+    return (a === DISCORD_TXT.noHex) - (b === DISCORD_TXT.noHex) || a.localeCompare(b, 'fr');
+  });
+  const fields = [];
+  hexes.forEach(function (r) {
+    groups[r].sort(function (a, b) {
+      return rank(a) - rank(b) || (rank(a) <= 1 ? a.h - b.h : 0) || a.s.name.localeCompare(b.s.name, 'fr');
+    });
+    let val = '', part = 0;
+    groups[r].forEach(function (x) {
+      const line = discordLine_(x, em);
+      if (val && val.length + 1 + line.length > 1024) { fields.push({ name: part++ ? r + ' (' + DISCORD_TXT.more + ')' : r, value: val }); val = ''; }
+      val += (val ? '\n' : '') + line;
+    });
+    if (val) fields.push({ name: part ? r + ' (' + DISCORD_TXT.more + ')' : r, value: val });
+  });
+
+  const msgs = [];
+  let cur = null, size = 0;
+  const open = function () {
+    cur = { color: color, fields: [] };
+    size = 0;
+    if (!msgs.length) { cur.title = title; cur.url = url; cur.description = desc; size = title.length + desc.length; }
+    msgs.push({ embeds: [cur] });
+  };
+  open();
+  fields.forEach(function (f) {
+    const k = f.name.length + f.value.length;
+    if (cur.fields.length >= 25 || size + k > 5500) open();
+    cur.fields.push(f);
+    size += k;
+  });
+  if (last) { cur.footer = { text: DISCORD_TXT.last }; cur.timestamp = new Date(last).toISOString(); }
+  return msgs;
+}
+
+// pastille, icone, nom, puis le compte a rebours Discord <t:...:R> (heure locale et langue de chaque joueur)
+function discordLine_(x, em) {
+  const s = x.s;
+  const ic = em[s.type] ? em[s.type] + ' ' : '';
+  let t;
+  if (!s.updatedAt) t = DISCORD_TXT.never;
+  else if (x.h === Infinity) t = DISCORD_TXT.inf;
+  else if (!s.conso) t = DISCORD_TXT.empty;
+  else {
+    const end = Math.round((s.updatedAt + s.msup / s.conso * 36e5) / 1000);
+    t = x.h <= 0 ? DISCORD_TXT.empty + ' <t:' + end + ':R>' : '<t:' + end + ':R> · <t:' + end + (x.h < 24 ? ':t>' : ':f>');
+  }
+  return (em[x.st] || DISCORD_DOT[x.st]) + ' ' + ic + '**' + discordEsc_(s.name) + '** · ' + t;
+}
+
+function discordEsc_(v) {
+  return String(v).replace(/\s+/g, ' ').trim().replace(/[\\*_~`|<>\[\]]/g, '\\$&');
+}
+
+/* Modifie les messages deja postes ; un message supprime a la main : tout est reposte pour garder l'ordre. */
+function discordSend_(hook, msgs, st) {
+  const body = function (m, post) {
+    const b = { embeds: m.embeds, allowed_mentions: { parse: [] } };
+    if (post) { b.username = 'KRGG HOME'; b.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
+    return b;
+  };
+  let lost = false;
+  for (let i = 0; i < st.ids.length && i < msgs.length; i++) {
+    if (!discordCall_('patch', hook.url + '/messages/' + st.ids[i], body(msgs[i]))) { lost = true; break; }
+  }
+  if (lost) {
+    while (st.ids.length) { discordCall_('delete', hook.url + '/messages/' + st.ids[st.ids.length - 1]); st.ids.pop(); }
+  }
+  while (st.ids.length > msgs.length) { discordCall_('delete', hook.url + '/messages/' + st.ids[st.ids.length - 1]); st.ids.pop(); }
+  for (let i = st.ids.length; i < msgs.length; i++) {
+    const r = discordCall_('post', hook.url + '?wait=true', body(msgs[i], true));
+    if (!r || !r.id) throw new Error('Webhook Discord introuvable : verifier DISCORD_WEBHOOK');
+    st.ids.push(r.id);
+  }
+}
+
+function discordCall_(method, url, body) {
+  const opt = { method: method, muteHttpExceptions: true };
+  if (body) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(body); }
+  for (let k = 0; k < 3; k++) {
+    const r = UrlFetchApp.fetch(url, opt);
+    const c = r.getResponseCode();
+    if (c === 429) {
+      let wait = 1;
+      try { wait = Number(JSON.parse(r.getContentText()).retry_after) || 1; } catch (x) { wait = 1; }
+      Utilities.sleep(Math.min(15000, Math.ceil(wait * 1000) + 250));
+      continue;
+    }
+    if (c === 404) return null;
+    if (c >= 300) throw new Error('Discord ' + c + ' : ' + r.getContentText().slice(0, 300));
+    return c === 204 ? {} : JSON.parse(r.getContentText() || '{}');
+  }
+  throw new Error('Discord : trop de requetes, reessayer plus tard');
+}
+
 /* ---------- Outils ---------- */
 let SS_ = null;
 function ss_() {
