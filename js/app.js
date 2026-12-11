@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
 import { call, isMock, session, initMock } from './api.js';
 import * as W from './warapi.js';
-import { EDGE, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
+import { EDGE, FULL, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
 import * as BK from './bunker.js';
 import * as CO from './couts.js';
 import * as SK from './stock.js';
@@ -26,7 +26,7 @@ const S = {
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: new Set(), moveIds: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
-  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
+  api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null, techLog: techLogEmpty(),
   bk: null, stock: { view: '', hex: '', town: '' }, navHex: ''
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
@@ -41,6 +41,7 @@ const I = {
   tech: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9.5" y="7" width="5" height="10" rx="1.2"/><path d="M9.5 12.5h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5.5 4 4L16 14l4 4"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
   admin: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.4 3.2 7.9 7.5 9 4.3-1.1 7.5-4.6 7.5-9V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>',
   logout: '<svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>',
   login: '<svg viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 7l5 5-5 5M19 12H8"/></svg>',
@@ -184,7 +185,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -223,7 +224,7 @@ function enter() {
   if (stockOn()) SK.load().then(stockData).catch(() => {});
   TD.load().then(todoNav).catch(() => {});
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
-  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {}); } }, 60000), setInterval(tick, 30000),
+  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {}); } }, 60000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
@@ -309,7 +310,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null; S.bk = null; SK.reset(); TD.reset();
+  session.clear(); S.user = null; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset();
   gate();
 }
 
@@ -490,6 +491,7 @@ function tick() {
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
   else if (S.page === 'stock') SK.tick();
   else if (S.page === 'todo') TD.tick();
+  else if (S.page === 'tech') techTick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
 }
 
@@ -1527,9 +1529,12 @@ function pageTech() {
       <section class="tres" id="tres" aria-live="polite"></section>
       ${T ? '<section class="box tdet" id="tdet"></section>' : ''}
     </div>
+    <section class="box tlog" id="tlog"></section>
+    <section class="box ttrack" id="ttrack" hidden></section>
     <section class="box thow"><h3>${te('tech.how')}</h3><ol class="tsteps">${[1, 2, 3].map(i => `<li><b>${te(`tech.s${i}t`)}</b><span>${te(`tech.s${i}`)}</span></li>`).join('')}</ol></section></div>`;
   if (T) { $('#tstage').prepend(T.img.canvas); $('#tline').prepend(T.strip); }
-  bindTech(); drawTech();
+  bindTech(); drawTech(); bindTechLog(); drawTechLog(); bindTips($('#tech'));
+  techLogLoad().catch(() => {});
 }
 function bindTech() {
   const T = S.tech, inp = $('#tfile');
@@ -1605,9 +1610,13 @@ function drawTech() {
     <b class="tval">${ok ? `${esc(pct3(r.pct))}<small>%</small>` : '—'}</b>
     <span class="tmeter"><i style="width:${ok ? (r.done / r.total * 100).toFixed(2) : 0}%"></i></span>
     <p class="tmsg">${!T ? te('tech.wait') : ok ? te('tech.px', { d: nf1(r.done), n: nf(r.total) }) : te(r.big ? 'tech.big' : 'tech.none')}</p>
-    ${ok ? `<button class="btn tcopy" id="tcopy" type="button">${I.copy}<span>${te('tech.copy')}</span></button>` : ''}`;
-  if (ok) $('#tcopy').addEventListener('click', () => navigator.clipboard.writeText(t('tech.copyText', { p: pct3(r.pct) }))
-    .then(() => toast(t('tech.copied')), () => toast(t('err.other', { e: 'clipboard' }), 'err')));
+    ${ok ? `<div class="tacts"><button class="btn tsave" id="tsave" type="button">${I.save}<span>${te('tech.save')}</span></button>
+      <button class="btn tcopy" id="tcopy" type="button">${I.copy}<span>${te('tech.copy')}</span></button></div>` : ''}`;
+  if (ok) {
+    $('#tsave').addEventListener('click', techSaveDialog);
+    $('#tcopy').addEventListener('click', () => navigator.clipboard.writeText(t('tech.copyText', { p: pct3(r.pct) }))
+      .then(() => toast(t('tech.copied')), () => toast(t('err.other', { e: 'clipboard' }), 'err')));
+  }
   if (!T) return;
   const n = T.img.w - Math.floor(T.x), f = T.x / T.img.w, line = $('#tline'), st = $('#tstage');
   line.hidden = !!r.big;  // grande capture : pas de ligne avant le clic
@@ -1632,6 +1641,207 @@ function drawTech() {
     <dt>${te('tech.dProfile')}</dt><dd>${r.kind ? te('tech.k_' + r.kind) : '—'}</dd>
     <dt>${te('tech.dLine')}</dt><dd>${r.big ? '—' : te('tech.lineV', { n })}</dd>
     <dt>${te('tech.dSize')}</dt><dd>${te('tech.size', { w: nf(T.img.w), h: nf(T.img.h) })}</dd></dl>`;
+}
+
+/* ---------- scanner tech : relevés partagés (onglet Tech du Sheet) ----------
+   Tout membre enregistre un résultat avec son arbre (armes ou véhicules) et son tier. En dessous : les relevés de la guerre,
+   puis l'avancement par arbre (tier en cours, vitesse, fin estimée, barres par tier) et la courbe de tous les relevés. */
+const TREES = ['armes', 'vehicules'];
+const TIERS = 15;    // tiers proposés à l'enregistrement : T1 à T15 (le script en accepte jusqu'à 30)
+const TREE_IMG = { armes: 'img/stock-cat/SmallArms.png', vehicules: 'img/stock-cat/Vehicles.png' };
+const TL_SHOW = 8;   // relevés affichés avant « Voir les N relevés »
+const tierName = (tree, k) => `T${k} · ${t('tech.tr.' + tree)}`;
+function techLogEmpty() { return { rows: null, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }
+// relevés de la guerre en cours ; relus au plus une fois par minute, sauf force
+function techLogLoad(force = false) {
+  const L = S.techLog;
+  if (L.busy) return L.busy;
+  if (!force && L.rows && Date.now() - L.at < 6e4) return Promise.resolve(L.rows);
+  L.busy = call('techList').then(d => {
+    L.rows = (d.rows || []).filter(x => TREES.includes(x.tree)); L.at = Date.now(); L.err = '';
+    return L.rows;
+  }).catch(x => { L.err = errText(x); throw x; }).finally(() => { L.busy = null; drawTechLog(); });
+  return L.busy;
+}
+function techTick() {
+  $$('#tech [data-ago]').forEach(el => { el.textContent = ago(+el.dataset.ago); });
+  drawTechLog();
+}
+function bindTechLog() {
+  $('#tlog').addEventListener('click', e => {
+    const d = e.target.closest('[data-del]');
+    if (d) { techDel(d.dataset.del); return; }
+    if (!e.target.closest('#tmore')) return;
+    S.techLog.all = !S.techLog.all; drawTechLog(true);
+    if ($('#tmore')) $('#tmore').focus();
+  });
+  $('#ttrack').addEventListener('click', e => {
+    const b = e.target.closest('[data-tree]'); if (!b) return;
+    const k = b.dataset.tree;
+    S.techLog.tree = k;
+    try { localStorage.setItem('krgg.techView', JSON.stringify(k)); } catch (er) { /* rien */ }
+    drawTechLog(true);
+    const nb = $(`#ttrack [data-tree="${k}"]`); if (nb) nb.focus();
+  });
+}
+// redessinés seulement si les relevés ont changé (le suivi aussi chaque minute, pour la fin estimée) ;
+// une mise à jour automatique attend que le clavier ait quitté la section
+function drawTechLog(force = false) {
+  const a = $('#tlog'), b = $('#ttrack'); if (!a || !b) return;
+  const L = S.techLog, rows = L.rows, held = el => !force && !!el.dataset.sig && el.contains(document.activeElement);
+  if (!TREES.includes(L.tree)) L.tree = '';
+  const sa = [lang(), rows ? rows.map(x => x.id).join() : '-', L.err, L.all, L.fresh, isAdmin()].join('|');
+  if (a.dataset.sig !== sa && !held(a)) { a.dataset.sig = sa; a.innerHTML = techListHTML(); }
+  const has = !!(rows && rows.length), sb = [sa, L.tree, Math.floor(now() / 6e4)].join('|');
+  b.hidden = !has;
+  if (has && b.dataset.sig !== sb && !held(b)) { b.dataset.sig = sb; b.innerHTML = techTrackHTML(); }
+}
+function techListHTML() {
+  const L = S.techLog, rows = L.rows;
+  const head = `<h3>${te('tech.log')}${rows && rows.length ? `<small>${te(rows.length > 1 ? 'tech.nLogN' : 'tech.nLog1', { n: nf(rows.length) })}</small>` : ''}</h3>
+    <p class="note">${te('tech.logNote')}</p>`;
+  if (!rows) return head + `<p class="empty">${L.err ? esc(L.err) : '…'}</p>`;
+  if (!rows.length) return head + `<p class="empty">${te('tech.logEmpty')}</p>`;
+  const list = [...rows].sort((x, y) => y.at - x.at), shown = L.all ? list : list.slice(0, TL_SHOW);
+  return head + `<ol class="tlist">${shown.map(x => `<li class="tli t-${x.tree}${x.id === L.fresh ? ' fresh' : ''}">
+      <span class="ttag"><img src="${TREE_IMG[x.tree]}" alt=""><b>T${esc(x.tier)}</b><span>${te('tech.tr.' + x.tree)}</span></span>
+      <span class="tlv"><b>${esc(pct3(x.pct))} %</b><span class="tlm" aria-hidden="true"><i style="width:${Math.min(100, x.pct / FULL * 100).toFixed(1)}%"></i></span></span>
+      <span class="tlw"><b>${esc(x.who)}</b><small data-ago="${x.at}" title="${esc(fdate(x.at))}">${esc(ago(x.at))}</small></span>
+      ${x.mine || isAdmin() ? `<button class="icon-btn tdel" type="button" data-del="${esc(x.id)}" title="${te('tech.del')}" aria-label="${te('tech.del')}">${I.trash}</button>` : '<span></span>'}</li>`).join('')}</ol>
+    ${list.length > TL_SHOW ? `<button class="link tmore" type="button" id="tmore" aria-expanded="${L.all}">${L.all ? te('tech.less') : te('tech.more', { n: nf(list.length) })}</button>` : ''}`;
+}
+// état d'un arbre : tier en cours (le plus haut relevé), dernier relevé, vitesse et fin estimée sur ce tier, dernier relevé de chaque tier
+function treeState(rows, tree) {
+  const R = rows.filter(x => x.tree === tree).sort((a, b) => a.at - b.at);
+  if (!R.length) return null;
+  const cur = Math.max(...R.map(x => x.tier)), C = R.filter(x => x.tier === cur), last = C[C.length - 1];
+  // vitesse : pente (moindres carrés) des relevés du tier en cours sur ses 48 dernières heures, s'ils couvrent au moins 30 min
+  const P = C.filter(x => x.at >= last.at - 48 * 36e5);
+  let rate = null;
+  if (P.length >= 2 && last.at - P[0].at >= 30 * 6e4) {
+    const xs = P.map(x => (x.at - P[0].at) / 36e5), mx = xs.reduce((s, v) => s + v, 0) / xs.length, my = P.reduce((s, x) => s + x.pct, 0) / P.length;
+    let nu = 0, de = 0;
+    P.forEach((x, i) => { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) ** 2; });
+    rate = de ? Math.max(0, nu / de) : 0;
+  }
+  const eta = rate > 0.01 && last.pct < FULL ? last.at + (FULL - last.pct) / rate * 36e5 : 0;
+  const tiers = Array.from({ length: cur }, (_, i) => { const L = R.filter(x => x.tier === i + 1); return { k: i + 1, last: L.length ? L[L.length - 1] : null, done: i + 1 < cur }; });
+  return { cur, last, rate, eta, tiers };
+}
+function treeCard(st, tree) {
+  const head = `<header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>
+    ${st ? `<span class="ttier" title="${te('tech.cur')}">T${st.cur}</span>` : ''}</header>`;
+  if (!st) return `<article class="tcard t-${tree} off">${head}<p class="empty">${te('tech.none2')}</p></article>`;
+  const L = st.last, left = (st.eta - now()) / 36e5;
+  const rate = st.rate === null ? te('tech.rateNone') : st.rate > 0.01 ? te('tech.rateV', { v: nf1(st.rate) }) : te('tech.rateZero');
+  // fin estimée : retour à la ligne seulement au « · » (jamais au milieu de la date ni de la durée)
+  const eta = L.pct >= FULL - 0.01 ? te('tech.full') : !st.eta ? '—' : left <= 0 ? te('tech.etaPast')
+    : t('tech.etaV', { d: fdate(st.eta), h: dur(left) }).split(' · ').map(v => `<span class="tnw">${esc(v)}</span>`).join(' · ');
+  const bars = [...st.tiers, { k: st.cur + 1, next: true }].map(x => {
+    const v = x.done ? 100 : x.next ? 0 : Math.min(100, x.last.pct / FULL * 100);
+    const tv = x.next ? t('tech.tNext') : x.done ? (x.last ? t('tech.tDoneLast', { p: pct3(x.last.pct) }) : t('tech.tDone')) : pct3(x.last.pct) + ' %';
+    return `<div class="tb${x.done ? ' done' : x.next ? ' next' : ' cur'}" tabindex="0" data-tip="${esc(tierName(tree, x.k))}" data-tv="${esc(tv)}">
+      <span class="tbv">${x.done ? I.check : x.next ? '' : esc(nf(x.last.pct)) + ' %'}</span><span class="tbt"><i style="height:${v.toFixed(1)}%"></i></span><span class="tbn">T${x.k}</span></div>`;
+  }).join('');
+  const aria = st.tiers.map(x => `T${x.k} ${x.done ? t('tech.tDone') : pct3(x.last.pct) + ' %'}`).join(', ');
+  return `<article class="tcard t-${tree}">${head}
+    <div class="tcv"><b>${esc(pct3(L.pct))}<small>%</small></b><span>${esc(L.who)} · <span data-ago="${L.at}">${esc(ago(L.at))}</span></span></div>
+    <span class="tmeter2" aria-hidden="true"><i style="width:${Math.min(100, L.pct / FULL * 100).toFixed(1)}%"></i></span>
+    <dl class="tcs"><dt>${te('tech.rate')}</dt><dd>${rate}</dd><dt>${te('tech.eta')}</dt><dd>${eta}</dd></dl>
+    <div class="tbars" role="group" aria-label="${esc(aria)}">${bars}</div></article>`;
+}
+// courbe : un point par relevé, une ligne par arbre et par tier (couleur de l'arbre, nom du tier au bout)
+function techChartHTML(rows, sel) {
+  const R = rows.filter(x => !sel || x.tree === sel).sort((a, b) => a.at - b.at);
+  if (!R.length) return `<p class="empty">${te('tech.none2')}</p>`;
+  const T = now(), first = R[0].at, span = Math.max(36e5, T - first), from = first - span * 0.03, to = T + span * 0.02;
+  const W = 1000, H = 300, X = v => (v - from) / (to - from) * 100, G = new Map();
+  R.forEach(x => { const k = x.tree + x.tier; if (!G.has(k)) G.set(k, []); G.get(k).push(x); });
+  const lines = [...G.values()];
+  const paths = lines.map(g => `<path class="tcl t-${g[0].tree}" d="${g.map((x, i) => `${i ? 'L' : 'M'}${(X(x.at) * W / 100).toFixed(1)} ${(H - x.pct / 100 * H).toFixed(1)}`).join('')}"/>`).join('');
+  const names = lines.map(g => { const x = g[g.length - 1]; return `<span class="tcn t-${x.tree}" style="left:${X(x.at).toFixed(2)}%;bottom:${x.pct.toFixed(2)}%">T${x.tier}</span>`; }).join('');
+  const dots = R.map(x => `<i class="tcd t-${x.tree}" style="left:${X(x.at).toFixed(2)}%;bottom:${x.pct.toFixed(2)}%" tabindex="0"
+    data-tv="${esc(pct3(x.pct) + ' %')}" data-tip="${esc(tierName(x.tree, x.tier) + ' · ' + x.who + ' · ' + fdate(x.at))}"></i>`).join('');
+  return `<div class="tch" role="group" aria-label="${te('tech.chart')}">
+    <div class="tch-y" aria-hidden="true">${[0, 25, 50, 75, 100].map(v => `<span style="bottom:${v}%">${v} %</span>`).join('')}</div>
+    <div class="tch-p"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="tch-g" d="${[0, 25, 50, 75, 100].map(v => `M0 ${(H - v / 100 * H).toFixed(1)}H${W}`).join('')}"/>${paths}</svg>${names}${dots}</div>
+    <div class="tch-t" aria-hidden="true">${SK.timeTicks(from, to).map(([x, l]) => `<span style="left:${X(x).toFixed(2)}%">${esc(l)}</span>`).join('')}</div></div>
+    <div class="legend tleg">${TREES.filter(k => !sel || k === sel).map(k => `<span class="t-${k}"><i></i>${te('tech.tr.' + k)}</span>`).join('')}</div>`;
+}
+function techTrackHTML() {
+  const L = S.techLog, rows = L.rows, sel = L.tree;
+  const filt = `<div class="sk-fbar tfilt" role="group" aria-label="${te('tech.tree')}">${['', ...TREES].map(k => `<button type="button" data-tree="${k}" class="${k === sel ? 'on' : ''}" aria-pressed="${k === sel}">${k ? `<img src="${TREE_IMG[k]}" alt="">` : ''}${te(k ? 'tech.tr.' + k : 'tech.both')}</button>`).join('')}</div>`;
+  return `<h3>${te('tech.track')}</h3><p class="note">${te('tech.trackNote')}</p>
+    <div class="ttrees">${TREES.map(k => treeCard(treeState(rows, k), k)).join('')}</div>
+    <div class="tevo"><div class="tevo-h"><div><h4>${te('tech.evo')}</h4><p class="note">${te('tech.evoNote')}</p></div>${filt}</div>${techChartHTML(rows, sel)}</div>`;
+}
+// enregistrer le résultat affiché : arbre et tier choisis dans une fenêtre (préremplis avec l'arbre habituel et son tier en cours)
+async function techSaveDialog() {
+  const r = S.tech && S.tech.res;
+  if (!r || !r.total || $('.modal')) return;
+  const snap = { pct: Math.round(r.pct * 1000) / 1000, done: r.done, total: r.total, kind: r.kind }, L = S.techLog;
+  if (!L.rows) {
+    const btn = $('#tsave'); if (btn) btn.disabled = true;
+    try { await techLogLoad(true); } catch (x) { toast(errText(x), 'err'); return; } finally { if ($('#tsave')) $('#tsave').disabled = false; }
+  }
+  const rows = L.rows, latest = [...rows].sort((a, b) => b.at - a.at)[0];
+  const curOf = k => rows.reduce((m, x) => x.tree === k ? Math.max(m, x.tier) : m, 0);
+  let tree = load('krgg.techTree', '');
+  if (!TREES.includes(tree)) tree = latest ? latest.tree : TREES[0];
+  let tier = Math.min(TIERS, Math.max(1, curOf(tree))), touched = false;
+  const w = document.createElement('div');
+  w.className = 'modal';
+  w.innerHTML = `<div class="plate mbox sk-m tsm" role="dialog" aria-modal="true" aria-labelledby="tsmt"><div class="in">
+    <div class="sk-mh"><h3 id="tsmt">${te('tech.saveT')}</h3><button type="button" class="icon-btn" data-close aria-label="${te('sk.close')}">${I.close}</button></div>
+    <p class="note">${te('tech.saveNote')}</p>
+    <div class="tsm-v"><b>${esc(pct3(snap.pct))}<small>%</small></b><span>${te('tech.px', { d: nf1(snap.done), n: nf(snap.total) })}</span></div>
+    ${snap.kind === 'base' ? `<p class="tsm-w">${te('tech.hBase')}</p>` : ''}
+    <form id="tsf"><fieldset><legend>${te('tech.tree')}</legend><div class="tsm-trees">${TREES.map(k => `<label class="tsm-tree t-${k}"><input type="radio" name="tree" value="${k}">
+        <img src="${TREE_IMG[k]}" alt=""><span><b>${te('tech.tr.' + k)}</b><small>${te('tech.trS.' + k)}</small></span></label>`).join('')}</div></fieldset>
+      <fieldset><legend>${te('tech.tier')}</legend><div class="tsm-tiers">${Array.from({ length: TIERS }, (_, i) => `<label><input type="radio" name="tier" value="${i + 1}"><span>T${i + 1}</span></label>`).join('')}</div>
+        <p class="tsm-h" id="tsmh" aria-live="polite"></p></fieldset>
+      <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass" type="submit">${I.save}<span>${te('tech.save')}</span></button></div></form></div></div>`;
+  document.body.appendChild(w);
+  const F = $('#tsf', w), sub = $('[type="submit"]', F);
+  const close = () => { w.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', key);
+  w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) close(); });
+  // repères : tier en cours de l'arbre, dernier relevé du tier choisi, tier déjà dépassé ou valeur plus basse que le dernier relevé
+  const show = () => {
+    F.tree.value = tree; F.tier.value = String(tier); F.className = 't-' + tree;
+    const cur = curOf(tree), name = tierName(tree, tier);
+    $$('.tsm-tiers label', F).forEach((l, i) => { l.classList.toggle('cur', i + 1 === cur); l.title = i + 1 === cur ? t('tech.cur') : ''; });
+    const same = rows.filter(x => x.tree === tree && x.tier === tier).sort((a, b) => b.at - a.at)[0];
+    const warn = cur && tier < cur ? t('tech.hPast', { t: name, c: 'T' + cur }) : same && snap.pct < same.pct - 2 ? t('tech.hLower') : '';
+    $('#tsmh', w).innerHTML = esc(same ? t('tech.hLast', { t: name, p: pct3(same.pct), who: same.who, ago: ago(same.at) }) : t('tech.hFirst', { t: name }))
+      + (warn ? `<b>${esc(warn)}</b>` : '');
+  };
+  F.addEventListener('change', e => {
+    if (e.target.name === 'tree') { tree = e.target.value; if (!touched) tier = Math.min(TIERS, Math.max(1, curOf(tree))); }
+    if (e.target.name === 'tier') { tier = +e.target.value; touched = true; }
+    show();
+  });
+  F.addEventListener('submit', async e => {
+    e.preventDefault();
+    sub.disabled = true;
+    try {
+      const x = await call('techSave', { tree, tier, pct: snap.pct, done: snap.done, total: snap.total });
+      try { localStorage.setItem('krgg.techTree', JSON.stringify(tree)); } catch (er) { /* rien */ }
+      L.rows = [...(L.rows || []).filter(o => o.id !== x.id), x]; L.fresh = x.id;
+      setTimeout(() => { if (L.fresh === x.id) L.fresh = ''; }, 4000);
+      close(); toast(t('tech.saved', { t: tierName(tree, tier), p: pct3(x.pct) }));
+      drawTechLog(true);
+    } catch (x) { toast(errText(x), 'err'); sub.disabled = false; }
+  });
+  show();
+  sub.focus();
+}
+async function techDel(id) {
+  const L = S.techLog, x = L.rows && L.rows.find(o => o.id === id); if (!x) return;
+  if (!await ask({ title: t('tech.delQ', { t: tierName(x.tree, x.tier), p: pct3(x.pct) }), ok: t('card.delete'), danger: true })) return;
+  try { await call('techDelete', { id }); L.rows = L.rows.filter(o => o.id !== id); toast(t('tech.deleted')); drawTechLog(true); }
+  catch (e) { toast(errText(e), 'err'); if (e.code === 'not_found') techLogLoad(true).catch(() => {}); }
 }
 
 /* ---------- plans de bunker (propriétaire seulement pendant les tests) ----------

@@ -582,7 +582,7 @@ const valueAt = (pts, t0) => { let v = pts[0].v; for (const p of pts) { if (p.t 
 const clip = (pts, from, to) => [{ t: from, v: valueAt(pts, from) }, ...pts.filter(p => p.t > from && p.t < to), { t: to, v: valueAt(pts, to) }];
 function niceStep(max) { const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return Math.max(1, (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p); }
 const compact = v => new Intl.NumberFormat(locale(), v >= 10000 ? { notation: 'compact', maximumFractionDigits: 1 } : {}).format(v);
-function timeTicks(from, to) {
+export function timeTicks(from, to) {
   const span = to - from, out = [];
   if (span <= 2 * 864e5) {
     const h = span <= 864e5 ? 4 : 6, f = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }), d = new Date(from);

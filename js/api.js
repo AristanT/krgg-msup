@@ -326,10 +326,51 @@ function todoMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+/* ---------- Démo : relevés du scanner tech (mêmes règles que le script : tout membre enregistre, chacun supprime les siens, un admin tous) ---------- */
+const TECH_TREES = ['armes', 'vehicules'];
+function techSeed() {
+  if (M.tech && M.tech.v === 1) return M.tech;
+  const now = Date.now(), H = 36e5, R = rng(91), X = M.tech = { v: 1, rows: [] };
+  const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
+  // [arbre, tier, début et fin du tier en heures avant maintenant (fin 0 : en cours, arrêté au pourcentage donné), relevés]
+  [['armes', 1, 140, 104, 4], ['armes', 2, 104, 70, 5], ['armes', 3, 70, 30, 6], ['armes', 4, 30, 0, 6, 61],
+    ['vehicules', 1, 138, 92, 4], ['vehicules', 2, 92, 41, 6], ['vehicules', 3, 41, 0, 7, 44]].forEach(([tree, tier, a, b, n, end = 99]) => {
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.4 + R() * 0.5) / n, h = a - (a - b) * f, done = Math.min(68, Math.max(0, Math.round(f * end / 99 * 68 + (R() - 0.5) * 2)));
+      const who = people[Math.floor(R() * people.length)];
+      X.rows.push({ id: 'DR' + X.rows.length, at: Math.round(now - h * H), email: who.toLowerCase() + '@example.com', pseudo: who, tree, tier,
+        pct: Math.round(done / 68 * 99 * 1000) / 1000, done, total: 68, war: M.war.n });
+    }
+  });
+  X.rows.sort((x, y) => x.at - y.at);
+  return X;
+}
+const techPub = x => ({ id: x.id, at: x.at, who: x.pseudo, tree: x.tree, tier: x.tier, pct: x.pct, done: x.done, total: x.total, mine: x.email === me().email });
+function techMock(a, p, now) {
+  const X = techSeed();
+  switch (a) {
+    case 'techList': return { now, war: M.war, rows: X.rows.filter(x => x.war === M.war.n).map(techPub) };
+    case 'techSave': {
+      if (!TECH_TREES.includes(p.tree)) throw new ApiError('invalid_text');
+      const tier = Math.round(num(p.tier, 1, 30)), pct = Math.round(num(p.pct, 0, 100) * 1000) / 1000;
+      const total = Math.round(num(p.total, 1, 1e5)), done = Math.round(num(p.done, 0, total) * 10) / 10;
+      const x = { id: 'DR' + now.toString(36), at: now, email: me().email, pseudo: me().pseudo, tree: p.tree, tier, pct, done, total, war: M.war.n };
+      X.rows.push(x); return techPub(x);
+    }
+    case 'techDelete': {
+      const x = X.rows.find(o => o.id === p.id); if (!x) throw new ApiError('not_found');
+      if (x.email !== me().email && !admin()) throw new ApiError('forbidden');
+      X.rows = X.rows.filter(o => o !== x); return true;
+    }
+  }
+  throw new ApiError('unknown_action');
+}
+
 async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('tech')) { const out = techMock(a, p, now); save(); return wait(out); }
   if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
@@ -399,6 +440,7 @@ async function mock(a, p) {
       M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;
       if (M.stock) { M.stock.piles = []; M.stock.journal = []; } // stockpiles archivés puis vidés, objectifs gardés
       if (M.todo) { M.todo.lists = []; M.todo.vals = []; }        // todolists archivées puis vidées
+      if (M.tech) M.tech.rows = [];                               // relevés tech archivés puis vidés
       break;
     }
     default: throw new ApiError('unknown_action');

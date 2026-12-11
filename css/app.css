@@ -547,8 +547,12 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .tres.off .tmeter{background:var(--panel3)}
 .tmsg{margin:0;font-size:14px;font-weight:500}
 .tres.off .tmsg{color:var(--text2);font-weight:400}
-.tcopy{align-self:flex-start;margin-top:6px;background:var(--ink);color:var(--text)}
-.tcopy:hover{background:#2f2824}
+.tacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.tsave{background:var(--ink);color:var(--text)}
+.tsave:hover{background:#2f2824}
+.tsave svg{color:var(--accent);stroke-width:2.2}
+.tcopy{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px rgba(28,21,18,.45)}
+.tcopy:hover{background:rgba(28,21,18,.1)}
 .tdl{display:grid;grid-template-columns:auto auto;margin:0;font-size:14px}
 .tdl dt,.tdl dd{padding:10px 0;border-bottom:1px solid var(--line2)}
 .tdl dt{color:var(--text3)}
@@ -560,6 +564,122 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .tsteps li::before{content:counter(st);grid-row:span 2;width:34px;height:34px;display:grid;place-items:center;border-radius:999px;background:var(--accent);color:var(--ink);font:700 15px/1 var(--f-body)}
 .tsteps b{font:700 17px/1.2 var(--f-head);padding-top:6px}
 .tsteps span{font-size:13px;color:var(--text2)}
+/* relevés partagés : Armes orange, Véhicules bleu (icône et nom, jamais la couleur seule) */
+.t-armes{--tc:var(--accent);--tb:rgba(253,140,38,.15)}.t-vehicules{--tc:#3fa7ff;--tb:rgba(63,167,255,.15)}
+.tlist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tli{display:grid;grid-template-columns:minmax(170px,auto) minmax(0,1fr) minmax(0,auto) 36px;grid-template-areas:"g v w d";align-items:center;gap:6px 18px;
+  padding:7px 8px 7px 10px;border-radius:14px;background:var(--panel2)}
+.tli.fresh{animation:tfresh 2.6s ease-out}
+@keyframes tfresh{from{background:var(--tb);box-shadow:inset 0 0 0 2px var(--tc)}}
+.ttag{grid-area:g;display:flex;align-items:center;gap:9px;min-width:0;font-size:13px;color:var(--text2)}
+.ttag img{width:30px;height:30px;flex:none}
+.ttag b{display:inline-grid;place-items:center;min-width:38px;height:26px;padding:0 9px;border-radius:999px;background:var(--tc);color:var(--ink);font:700 13px/1 var(--f-body)}
+.ttag>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tlv{grid-area:v;display:flex;align-items:center;gap:14px;min-width:0}
+.tlv b{min-width:86px;font:600 16px var(--f-body);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tlm{flex:1;max-width:240px;height:6px;border-radius:99px;background:var(--panel3);overflow:hidden}
+.tlm i{display:block;height:100%;border-radius:99px;background:var(--tc)}
+.tlw{grid-area:w;display:flex;flex-direction:column;align-items:flex-end;min-width:0;text-align:right;font-size:13px;line-height:1.3}
+.tlw b{max-width:100%;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tlw small{color:var(--text3);font-size:12px;white-space:nowrap}
+.tdel{grid-area:d;width:34px;height:34px}.tdel svg{width:17px;height:17px}
+.tdel:hover{color:#ff8e84;background:rgba(240,70,58,.12)}
+.tmore{margin-top:12px}
+/* avancement par arbre : tier en cours, vitesse, fin estimée, une barre par tier */
+.ttrees{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.tcard{display:flex;flex-direction:column;gap:12px;min-width:0;padding:18px 20px 16px;border-radius:20px;background:linear-gradient(150deg,var(--tb),transparent 58%),var(--panel2)}
+.tcard header{display:flex;align-items:center;gap:12px}
+.tcard header img{width:42px;height:42px;padding:6px;border-radius:13px;background:var(--panel3);flex:none}
+.tcard header div{flex:1;min-width:0}
+.tcard header b{display:block;font:700 19px/1.15 var(--f-head);letter-spacing:-.01em}
+.tcard header small{display:block;font-size:12px;color:var(--text3)}
+.ttier{display:inline-grid;place-items:center;height:32px;padding:0 13px;border-radius:999px;background:var(--tc);color:var(--ink);font:700 15px/1 var(--f-body)}
+.tcard.off .empty{margin:0}
+.tcv{display:flex;align-items:baseline;justify-content:space-between;gap:4px 14px;flex-wrap:wrap}
+.tcv b{font:800 42px/1 var(--f-head);letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tcv b small{font-size:20px;font-weight:700;letter-spacing:0;margin-left:5px}
+.tcv>span{font-size:13px;color:var(--text3)}
+.tmeter2{display:block;height:8px;border-radius:99px;background:var(--panel3);overflow:hidden}
+.tmeter2 i{display:block;height:100%;border-radius:99px;background:var(--tc)}
+.tcs{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 14px;margin:2px 0 0;font-size:13px}
+.tcs dt{color:var(--text3)}
+.tcs dd{margin:0;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.tnw{white-space:nowrap}
+.tbars{display:flex;align-items:stretch;gap:6px;height:132px;margin-top:4px;padding-top:12px;border-top:1px solid var(--line2)}
+.tb{flex:1 1 0;min-width:0;max-width:60px;display:flex;flex-direction:column;align-items:center;gap:5px;border-radius:10px;outline:0}
+.tb:focus-visible{box-shadow:0 0 0 2px var(--accent-hi)}
+.tbv{display:grid;place-items:center;height:16px;font-size:11px;font-weight:700;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbv svg{width:14px;height:14px;color:var(--tc);stroke-width:2.8}
+.tbt{position:relative;flex:1;width:100%;border-radius:8px;background:var(--panel3);overflow:hidden}
+.tbt i{position:absolute;left:0;right:0;bottom:0;background:var(--tc)}
+.tb.done .tbt i{opacity:.45}
+.tb.next .tbt{background:none;border:1.5px dashed var(--line)}
+.tbn{font-size:12px;font-weight:600;color:var(--text2)}
+.tb.cur .tbn{color:var(--tc)}
+.tb.next .tbn{color:var(--text3)}
+/* courbe : tracé SVG étiré (traits d'épaisseur fixe), points et textes en HTML */
+.tevo{margin-top:24px}
+.tevo-h{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
+.tevo h4{margin:0;font:700 17px/1.2 var(--f-head)}
+.tevo-h .note{margin:2px 0 0}
+.tfilt button{display:inline-flex;align-items:center;gap:7px}
+.tfilt img{width:18px;height:18px}
+.tfilt button.on img{filter:invert(1) brightness(.2)}
+.tch{display:grid;grid-template-columns:46px minmax(0,1fr) 34px;grid-template-rows:240px 26px}
+.tch-y{position:relative}
+.tch-y span{position:absolute;right:10px;transform:translateY(50%);font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tch-p{position:relative}
+.tch-p svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tch-g{fill:none;stroke:var(--line2);stroke-width:1;vector-effect:non-scaling-stroke}
+.tcl{fill:none;stroke:var(--tc);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.tcd{position:absolute;width:9px;height:9px;margin:0 0 -4.5px -4.5px;border-radius:50%;background:var(--tc);box-shadow:0 0 0 2px var(--panel);outline:0;transition:transform .12s}
+.tcd::before{content:'';position:absolute;inset:-7px;border-radius:50%}
+.tcd:hover,.tcd:focus-visible{transform:scale(1.6)}
+.tcd:focus-visible{box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--accent-hi)}
+.tcn{position:absolute;transform:translate(9px,50%);padding:1px 7px;border-radius:999px;background:var(--panel);color:var(--tc);box-shadow:inset 0 0 0 1px var(--tc);
+  font:700 11px/1.4 var(--f-body);white-space:nowrap;pointer-events:none}
+.tch-t{grid-column:2;position:relative;border-top:1px solid var(--line)}
+.tch-t span{position:absolute;top:7px;transform:translateX(-50%);font-size:11px;color:var(--text3);white-space:nowrap}
+.tleg{margin-top:12px}
+.tleg i{background:var(--tc)}
+/* fenêtre « Enregistrer le relevé » */
+.tsm fieldset{min-width:0;margin:18px 0 0;padding:0;border:0}
+.tsm legend{padding:0;margin-bottom:8px;font-size:13px;font-weight:600;color:var(--text2)}
+.tsm-v{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:14px;padding:14px 18px;border-radius:16px;background:var(--accent);color:var(--ink)}
+.tsm-v b{font:800 38px/1 var(--f-head);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.tsm-v b small{font-size:18px;letter-spacing:0;margin-left:4px}
+.tsm-v span{font-size:13px;font-weight:500}
+.mbox .tsm-w{margin:10px 0 0;padding:10px 14px;border-radius:12px;background:rgba(245,197,24,.12);color:#ffd447;font-size:13px}
+.tsm input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.tsm-trees{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tsm-tree{position:relative;display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;border-radius:16px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
+.tsm-tree:hover{background:var(--panel3)}
+.tsm-tree img{width:36px;height:36px;flex:none}
+.tsm-tree span{min-width:0}
+.tsm-tree b{display:block;font-size:15px}
+.tsm-tree small{display:block;font-size:12px;color:var(--text3);line-height:1.3}
+.tsm-tree:has(input:checked){background:linear-gradient(150deg,var(--tb),transparent 70%),var(--panel2);box-shadow:inset 0 0 0 2px var(--tc)}
+.tsm label:has(input:focus-visible){outline:2px solid var(--accent-hi);outline-offset:2px}
+.tsm-tiers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.tsm-tiers label{position:relative;border-radius:12px;cursor:pointer}
+.tsm-tiers span{display:grid;place-items:center;height:40px;border-radius:12px;background:var(--panel2);color:var(--text2);font:600 14px var(--f-body)}
+.tsm-tiers label:hover span{background:var(--panel3);color:var(--text)}
+.tsm-tiers input:checked+span{background:var(--tc);color:var(--ink);font-weight:700}
+.tsm-tiers label.cur span::after{content:'';position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--tc)}
+.tsm-tiers label.cur input:checked+span::after{background:var(--ink)}
+.mbox .tsm-h{min-height:20px;margin:10px 0 0;font-size:13px;color:var(--text3)}
+.tsm-h b{display:block;margin-top:4px;color:#ffd447;font-weight:600}
+@media (max-width:760px){.ttrees{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){
+  .tli{grid-template-columns:minmax(0,1fr) auto 34px;grid-template-areas:"g w d" "v v d";gap:6px 10px;padding:9px 6px 9px 10px}
+  .tlv b{min-width:0}
+  .tlm{max-width:none}
+  .tcard{padding:16px}
+  .tcv b{font-size:36px}
+  .tch{grid-template-columns:38px minmax(0,1fr) 30px;grid-template-rows:200px 26px}
+  .tch-t span:nth-child(even){display:none}
+}
+@media (max-width:420px){.tsm-tree{gap:10px;padding:10px 12px}.tsm-tree img{width:28px;height:28px}}
 
 /* ---------- admin ---------- */
 .admin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px;align-items:start}

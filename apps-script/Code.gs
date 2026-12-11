@@ -30,7 +30,8 @@ const HEAD = {
   Utilisateurs: ['compte', 'pseudo', 'role', 'cree_le', 'vu_le', 'discord', 'photo', 'grade', 'roles', 'arrive_le', 'compte_discord_le', 'discord_lu_le'],
   Historique: ['date', 'email', 'pseudo', 'structure_id', 'structure', 'action', 'msup_estime_avant', 'msup', 'conso', 'ajout_estime', 'guerre'],
   Config: ['cle', 'valeur'],
-  Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par']
+  Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par'],
+  Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre']
 };
 
 /* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
@@ -99,6 +100,7 @@ function route_(req) {
   if (a === 'delete') return delete_(u, req);
   if (String(a).indexOf('stock') === 0) return stock_(u, a, req); // stockpiles : roles verifies dans stock_
   if (String(a).indexOf('todo') === 0) return todo_(u, a, req);   // todolists : tout membre voit et valide, les admins gerent
+  if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
@@ -811,7 +813,7 @@ function warEnd_() {
     const w = war_();
     if (!w.active) throw new Error('war_inactive');
     const ss = ss_();
-    ['Structures', 'Historique', 'Points'].forEach(function (n) {
+    ['Structures', 'Historique', 'Points', 'Tech'].forEach(function (n) {
       let name = 'Guerre ' + w.n + ' - ' + n;
       let k = 2;
       while (ss.getSheetByName(name)) name = 'Guerre ' + w.n + ' - ' + n + ' (' + (k++) + ')';
@@ -822,6 +824,74 @@ function warEnd_() {
     setConfig_('guerre_active', false);
     stockWarEnd_(w.n);
     return war_();
+  });
+}
+
+/* ---------- Scanner tech : releves partages ----------
+   Onglet Tech : un releve par ligne (avancement d'une tech mesure sur une capture par le site), visible par tous les membres.
+   arbre : armes (armes et structures) ou vehicules ; tier : ligne de l'arbre en jeu (1 = T1) ; pct : avancement, carre plein = 99.
+   Chaque membre supprime ses releves, un admin les supprime tous. Fin de guerre : copie dans « Guerre N - Tech », puis vide. */
+const TECH_TREES = ['armes', 'vehicules'];
+const TECH_TIERS = 30; // tier le plus haut accepte (le site en propose moins)
+
+function tech_(u, a, req) {
+  switch (a) {
+    case 'techList': return techList_(u);
+    case 'techSave': return techSave_(u, req);
+    case 'techDelete': return techDelete_(u, req);
+  }
+  throw new Error('unknown_action');
+}
+
+function techRows_() {
+  return rows_('Tech').map(function (r, i) {
+    return {
+      row: i + 2, id: String(r[0]), at: ms_(r[1]), email: String(r[2] || '').toLowerCase(), pseudo: String(r[3] || ''),
+      tree: String(r[4] || ''), tier: Number(r[5]) || 0, pct: Number(r[6]) || 0, done: Number(r[7]) || 0, total: Number(r[8]) || 0, war: Number(r[9]) || 0
+    };
+  }).filter(function (x) { return x.id; });
+}
+
+// qui : nom actuel sur le serveur (celui du releve s'il a quitte l'appli) ; mine : le membre peut le supprimer
+function techPub_(x, u) {
+  return {
+    id: x.id, at: x.at, who: names_()[x.email] || x.pseudo || '?', tree: x.tree, tier: x.tier, pct: x.pct, done: x.done, total: x.total,
+    mine: x.email === u.email
+  };
+}
+
+// releves de la guerre en cours
+function techList_(u) {
+  const w = war_();
+  return { now: Date.now(), war: w, rows: techRows_().filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }) };
+}
+
+function techSave_(u, req) {
+  const tree = String(req.tree || '');
+  if (TECH_TREES.indexOf(tree) < 0) throw new Error('invalid_text');
+  const tier = Math.round(num_(req.tier, 1, TECH_TIERS));
+  const pct = Math.round(num_(req.pct, 0, 100) * 1000) / 1000;
+  const total = Math.round(num_(req.total, 1, 1e5));
+  const done = Math.round(num_(req.done, 0, total) * 10) / 10;
+  return locked_(function () {
+    const now = Date.now();
+    const x = {
+      id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), at: now, email: u.email, pseudo: u.pseudo,
+      tree: tree, tier: tier, pct: pct, done: done, total: total, war: war_().n
+    };
+    sheet_('Tech').appendRow([x.id, new Date(now), x.email, safe_(x.pseudo), x.tree, x.tier, x.pct, x.done, x.total, x.war]);
+    return techPub_(x, u);
+  });
+}
+
+// supprimer un releve : le sien, ou n'importe lequel pour un admin
+function techDelete_(u, req) {
+  return locked_(function () {
+    const x = techRows_().filter(function (r) { return r.id === String(req.id || ''); })[0];
+    if (!x) throw new Error('not_found');
+    if (x.email !== u.email && u.role !== 'admin') throw new Error('forbidden');
+    sheet_('Tech').deleteRow(x.row);
+    return true;
   });
 }
 
