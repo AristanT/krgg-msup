@@ -233,15 +233,17 @@ export function variants(pieces, an, t, k, s, skip = -1) {
     const b = bestFace(c, an, skip);
     return [0, 1, 2, 3].map(n => ({ ...c, f: (b + n) & 3 }));
   }
-  const opts = P.shape === 'corner' ? (s.w ? [s.d + 4, s.d + 6] : [0, 2, 4, 6].map(o => o + (s.d & 1)))
-    : (s.w ? [s.d, s.d + 2, s.d + 6] : [0, 2, 4, 6].map(o => o + (s.d & 1)));
-  const out = [];
-  opts.forEach((o, n) => {
-    const q = { ...c, d: o & 7 };
+  // [orientation, recul vers le mur] ; coin contre un mur : collé par un côté droit, ou par sa face coupée
+  // (orientation s.d + 1, centre plus près du mur de C : face coupée contre face coupée, ou contre une case)
+  const opts = (P.shape === 'corner' ? (s.w ? [s.d + 4, s.d + 6, [s.d + 1, C]] : [0, 2, 4, 6].map(o => o + (s.d & 1)))
+    : (s.w ? [s.d, s.d + 2, s.d + 6] : [0, 2, 4, 6].map(o => o + (s.d & 1)))).map(o => (Array.isArray(o) ? o : [o, 0]));
+  const out = [], e = DV(s.d);
+  opts.forEach(([o, r], n) => {
+    const q = { ...c, d: o & 7, x: s.x - e[0] * r, y: s.y - e[1] * r };
     if (!fits(pieces, an, q, skip)) return;
     const L = linksOf(q, an, skip), links = L.filter(i => i >= 0).length;
-    // coin : le coin coupé à l'opposé du bunker ; base : dans l'ordre proposé
-    out.push({ q, sc: links * 10 + (P.shape === 'corner' ? dot(DV(o + 3), away(q, an, L)) : -n * .01) });
+    // coin : d'abord droit (aligné sur la grille), puis le coin coupé à l'opposé du bunker ; base : dans l'ordre proposé
+    out.push({ q, sc: links * 10 + (P.shape === 'corner' ? (o & 1 ? 0 : 5) + dot(DV(o + 3), away(q, an, L)) : -n * .01) });
   });
   return out.sort((a, b) => (Math.abs(b.sc - a.sc) < 1e-9 ? 0 : b.sc - a.sc)).map(v => v.q);
 }
