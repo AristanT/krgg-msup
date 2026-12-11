@@ -1507,17 +1507,21 @@ function renderStats() {
     <section class="box span5"><h3>${te('stats.heat')}</h3><p class="note">${te('stats.heatNote')}</p>${heat}</section>
     <section class="box"><h3>${te('stats.top')}</h3><p class="note">${te('stats.topNote')}</p>${board}</section>`;
 }
+// ravitaillements : stock saisi moins le stock estimé juste avant ; la 1re saisie d'une structure compte en entier (rien avant) ;
+// les saisies d'une même personne à moins de 30 min d'écart comptent pour une (faute de frappe corrigée comprise) ;
+// une structure supprimée moins d'une heure après sa création est une erreur : ignorée
 function supplyEvents(rows) {
-  const by = {}, out = [];
-  rows.filter(r => r[4] === 'stock').sort((a, b) => a[0] - b[0]).forEach(r => (by[r[2]] = by[r[2]] || []).push(r));
+  const by = {}, out = [], made = {}, gone = new Set();
+  rows.forEach(r => { if (r[4] === 'create') made[r[2]] = r[0]; });
+  rows.forEach(r => { if (r[4] === 'delete' && made[r[2]] !== undefined && r[0] - made[r[2]] < 36e5) gone.add(r[2]); });
+  rows.filter(r => r[4] === 'stock' && !gone.has(r[2])).sort((a, b) => a[0] - b[0]).forEach(r => (by[r[2]] = by[r[2]] || []).push(r));
   Object.values(by).forEach(list => {
     for (let i = 0; i < list.length; i++) {
-      const first = list[i];
+      const first = list[i], b = first[5] === null || first[5] === undefined ? 0 : first[5];
       let last = first;
       while (i + 1 < list.length && list[i + 1][1] === first[1] && list[i + 1][0] - last[0] < 30 * 6e4) last = list[++i];
-      if (first[5] === null || first[5] === undefined) continue;
-      const d = last[6] - first[5];
-      if (d > Math.max(5, first[5] * 0.02)) out.push({ who: first[1], t: last[0], d });
+      const d = last[6] - b;
+      if (d > Math.max(5, b * 0.02)) out.push({ who: first[1], t: last[0], d });
     }
   });
   return out;
