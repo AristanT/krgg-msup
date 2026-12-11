@@ -23,7 +23,7 @@ const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAI
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
   offset: 0, lastSync: 0, sync: 'busy', page: 'home', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
-  hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: null, mode: null, map: null, mlayer: null,
+  hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: new Set(), moveIds: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null,
@@ -72,7 +72,8 @@ const I = {
   stock: '<svg viewBox="0 0 24 24"><path d="M3 10 12 5l9 5"/><path d="M5 9.5V20h14V9.5"/><rect x="8" y="13" width="4" height="4" rx=".6"/><rect x="12" y="13" width="4" height="4" rx=".6"/><rect x="10" y="9.5" width="4" height="3.5" rx=".6"/></svg>',
   hexs: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
   dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>',
-  todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>'
+  todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>',
+  merge: '<svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
 const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
@@ -124,7 +125,7 @@ function gauge(s, n = 12, per = 6) {
   return `<span class="gauge" data-g="${esc(s.id)}" aria-hidden="true"><i style="width:${p.toFixed(1)}%"></i></span>`;
 }
 // en-tête de fiche : ligne colorée, titre, ligne grise, image à droite (textes déjà échappés)
-const cardHead = (kicker, title, sub, pic = '', extra = '') => `<div class="card-h"><div class="ctop"><span class="ctype">${kicker}</span>${closeBtn()}</div>
+const cardHead = (kicker, title, sub, pic = '', extra = '', close = true) => `<div class="card-h"><div class="ctop"><span class="ctype">${kicker}</span>${close ? closeBtn() : ''}</div>
   <div class="chead"><div><h2 class="cname">${title}</h2>${sub ? `<p class="creg">${sub}</p>` : ''}</div>${pic}</div>${extra}</div>`;
 const okBtn = label => `<button class="btn brass full" type="submit">${label}<span class="ok">${I.check}</span></button>`;
 function errText(x) {
@@ -472,7 +473,13 @@ function onData() {
     updateMarkers(); updateReserves(); renderReserveList();
     const sig = S.points.filter(p => p.kind === 'api').map(p => p.apiKey + p.color + p.reserve).sort().join();
     if (sig !== S.marksSig) { S.marksSig = sig; if (S.apiLayer) S.apiLayer.redraw(); }
-    if (S.card && S.card.k === 'structure' && !byId(S.card.id)) closeCard(); else refreshCard();
+    if (S.card && S.card.k === 'structure') {
+      // fiche modifiée ailleurs (saisie, fusion, suppression) : réaffichée si personne n'y tape
+      const ids = S.card.ids.filter(byId), live = !S.mode && $('#cardin .cmem') && cardIdle();
+      if (!ids.length) closeCard();
+      else if (live && (ids.length < S.card.ids.length || S.card.sig !== cardSig(ids.map(byId)))) openCard(ids, false);
+      else refreshCard();
+    } else refreshCard();
   }
   else if (S.page === 'stats' && S.hist) renderStats();
   else if (S.page === 'admin' && !S.exporting && !(document.activeElement && document.activeElement.closest('#adm'))) renderAdmin();
@@ -501,7 +508,7 @@ function pageHome() {
   const urgent = counts.red + counts.empty, ok = counts.dark + counts.green;
   const name = S.user.pseudo || '?';
   const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
-  const tag = r => r[4] === 'stock' ? ['tag.stock', 'var(--accent)'] : r[4] === 'conso' ? ['tag.conso', '#3fa7ff'] : ['tag.create', '#45e07f'];
+  const tag = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#c084fc'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#45e07f'];
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
     <section class="hero">
       <div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
@@ -621,7 +628,7 @@ function leaveMap() {
   if (!S.map) return;
   S.view = { c: S.map.getCenter(), z: S.map.getZoom() };
   S.map.remove(); S.map = null; S.mlayer = null; S.rlayer = null; S.apiLayer = null; S.circle = null; S.tip = null;
-  S.markers.clear(); S.rmarkers.clear(); S.ghost = null; S.sel = null; S.card = null; S.mode = null;
+  S.markers.clear(); S.rmarkers.clear(); S.ghost = null; S.sel = new Set(); S.moveIds = null; S.card = null; S.mode = null;
 }
 async function loadApi(force) {
   if (S.api.loading) return S.api.loading;
@@ -663,37 +670,76 @@ function hover(it) {
   S.tip.setLatLng(ll(it.x, it.y)).setContent(`<b>${esc(W.nameOf(it.t, lang()))}</b><span>${esc(teamName(it.team))}${m && m.color ? ', ' + esc(t('api.used')) : ''}</span>${W.linkType(it.t) ? `<span class="tl">${te('link.hover')}</span>` : ''}`);
   if (!S.map.hasLayer(S.tip)) S.tip.addTo(S.map);
 }
-function icon(s, st, sel) {
-  const c = s.conso ? nf1(s.conso) + '/h' : '–';
-  return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
-    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${isLong(s) ? ' long' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="img/types/${esc(s.type)}.png" alt=""></span>${esc(c)}</span><span class="lab">${esc(s.name)}</span></div>` });
+/* structures fusionnées = même position exacte (x, y) : une seule icône avec leur nombre, une fiche qui les montre toutes */
+const posKey = s => s.x + ',' + s.y;
+const urgent = (a, b) => (hoursLeft(a) - hoursLeft(b)) || a.name.localeCompare(b.name);
+// structures affichées, regroupées par position ; celles qu'on déplace forment leur propre icône
+function mapGroups() {
+  const g = new Map();
+  for (const s of S.structures) {
+    if (!visible(s, statusOf(s)) && !S.sel.has(s.id)) continue;
+    const k = S.moveIds && S.moveIds.includes(s.id) ? 'mv' : posKey(s);
+    if (g.has(k)) g.get(k).push(s); else g.set(k, [s]);
+  }
+  return [...g.values()].map(a => a.sort(urgent));
 }
+// une structure et celles fusionnées avec elle, comme sur la carte
+function together(id) {
+  const s = byId(id); if (!s) return [];
+  return S.structures.filter(x => posKey(x) === posKey(s) && (x.id === id || S.sel.has(x.id) || visible(x, statusOf(x)))).map(x => x.id);
+}
+const markerOf = id => [...S.markers.values()].find(m => m._ids && m._ids.includes(id));
+// g : structures d'une icône, la plus urgente d'abord (sa couleur), conso additionnée, nombre en haut à gauche
+function icon(g, sel) {
+  const s = g[0], st = statusOf(s), n = g.length, c = g.reduce((a, x) => a + (Number(x.conso) || 0), 0);
+  return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
+    html: `<div class="mk s-${st}${s.updatedAt ? ' known' : ''}${isLong(s) ? ' long' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="img/types/${esc(s.type)}.png" alt=""></span>${esc(c ? nf1(c) + '/h' : '–')}</span>${n > 1 ? `<span class="cnt">${n}</span>` : ''}<span class="lab">${esc(g.map(x => x.name).join(' · '))}</span></div>` });
+}
+const tipHTML = g => g.map(s => `<div class="ti"><b>${esc(s.name)}</b><span>${esc(leftText(s))}${s.conso ? ', ' + esc(nf1(s.conso)) + ' MSUP/h' : ''}</span></div>`).join('');
 function updateMarkers() {
   if (!S.map) return;
   const seen = new Set();
-  for (const s of S.structures) {
-    const st = statusOf(s), sel = s.id === S.sel;
-    if (!visible(s, st) && !sel) continue;
-    seen.add(s.id);
-    const key = [st, s.type, sel, !!s.updatedAt, s.name, s.conso, isLong(s)].join('|');
-    let mk = S.markers.get(s.id);
+  for (const g of mapGroups()) {
+    const s = g[0], st = statusOf(s), ids = g.map(x => x.id), mid = [...ids].sort().join('+'), sel = ids.some(id => S.sel.has(id));
+    const key = [st, s.type, sel, !!s.updatedAt, isLong(s), g.map(x => x.name + ':' + x.conso).join('|')].join('|');
+    seen.add(mid);
+    let mk = S.markers.get(mid);
     if (!mk) {
-      mk = L.marker(ll(s.x, s.y), { icon: icon(s, st, sel), riseOnHover: true, alt: s.name });
+      mk = L.marker(ll(s.x, s.y), { icon: icon(g, sel), riseOnHover: true, alt: s.name });
       mk.bindTooltip('', { direction: 'top', offset: [0, -20], className: 'tip' });
-      mk.on('click', () => { if (!S.mode) openCard(s.id); });
-      mk.on('dragend', () => moved(s.id));
-      mk._k = key; mk.addTo(S.mlayer); S.markers.set(s.id, mk);
+      mk.on('click', e => markerClick(mk, e));
+      mk.on('contextmenu', () => markerPick(mk));
+      mk.on('dragend', () => moved(mk));
+      mk._k = key; mk.addTo(S.mlayer); S.markers.set(mid, mk);
     } else {
-      if (mk._k !== key) { mk.setIcon(icon(s, st, sel)); mk._k = key; }
-      if (!(S.mode === 'move' && sel)) mk.setLatLng(ll(s.x, s.y));
+      if (mk._k !== key) { mk.setIcon(icon(g, sel)); mk._k = key; }
+      if (!mk._mv) mk.setLatLng(ll(s.x, s.y));
     }
+    mk._ids = ids;
     mk.setZIndexOffset(sel ? 1000 : st === 'red' ? 400 : st === 'empty' ? 300 : 0);
-    mk.setTooltipContent(`<b>${esc(s.name)}</b><span>${esc(leftText(s))}${s.conso ? ', ' + esc(nf1(s.conso)) + ' MSUP/h' : ''}</span>`);
+    mk.setTooltipContent(tipHTML(g));
   }
-  for (const [id, mk] of S.markers) if (!seen.has(id)) { mk.remove(); S.markers.delete(id); }
+  for (const [k, mk] of S.markers) if (!seen.has(k)) { mk.remove(); S.markers.delete(k); }
   const sig = [...S.links.values()].filter(s => visible(s, statusOf(s))).map(s => s.apiKey).sort().join();
   if (sig !== S.linkSig) { S.linkSig = sig; if (S.apiLayer) S.apiLayer.redraw(); }
   if ($('#mapbar')) counts();
+}
+// clic : fiche de l'icône ; Ctrl + clic, clic droit ou appui long : l'ajoute à la fiche ouverte, ou l'en retire, pour fusionner
+// (le clic ou le menu qui peut suivre aussitôt, selon le système, est ignoré)
+const justPicked = mk => Date.now() - (mk._pickT || 0) < 400;
+function markerPick(mk) {
+  if (S.mode || justPicked(mk)) return;
+  mk._pickT = Date.now(); pickMore(mk._ids);
+}
+function markerClick(mk, e) {
+  if (S.mode || justPicked(mk)) return;
+  const o = e && e.originalEvent;
+  if (o && (o.ctrlKey || o.metaKey)) markerPick(mk); else openCard(mk._ids);
+}
+function pickMore(ids) {
+  const cur = S.card && S.card.k === 'structure' ? S.card.ids : [];
+  const next = ids.every(id => cur.includes(id)) ? cur.filter(id => !ids.includes(id)) : [...cur, ...ids.filter(id => !cur.includes(id))];
+  if (next.length) openCard(next, false); else closeCard();
 }
 function rIcon(p, sel) {
   const ring = p.color ? ` style="--rc:${esc(p.color)};--rcf:${rgbaHex(p.color, .3)}"` : '';
@@ -808,11 +854,13 @@ function hint(text) {
 }
 function startMode(mode, text) { closeCard(); S.mode = mode; $('#map').classList.add('adding'); hint(text); }
 function cancelMode() {
-  if (S.mode === 'move' && S.sel) { const mk = S.markers.get(S.sel), s = byId(S.sel); if (mk) { mk.dragging.disable(); if (s) mk.setLatLng(ll(s.x, s.y)); } }
+  const wasMove = S.mode === 'move';
+  if (wasMove) { const mk = S.moveIds && markerOf(S.moveIds[0]); if (mk) { mk.dragging.disable(); mk._mv = false; } }
   if (S.mode === 'moveReserve' && S.card) { const mk = S.rmarkers.get(S.card.id), p = S.points.find(x => x.id === S.card.id); if (mk) { mk.dragging.disable(); if (p) mk.setLatLng(ll(p.x, p.y)); } }
   if (S.ghost) { S.ghost.remove(); S.ghost = null; }
   const wasCreate = S.mode === 'create' || S.mode === 'createReserve';
-  S.mode = null; hint(); if ($('#map')) $('#map').classList.remove('adding');
+  S.mode = null; S.moveIds = null; hint(); if ($('#map')) $('#map').classList.remove('adding');
+  if (wasMove) { updateMarkers(); if (S.card && S.card.k === 'structure') showRanges(S.card.ids.map(byId).filter(Boolean)); }
   if (wasCreate) closeCard();
 }
 function ghost(x, y) {
@@ -822,7 +870,7 @@ function ghost(x, y) {
 
 /* ---------- fiches ---------- */
 function setCard(c) {
-  S.card = c; S.sel = c && c.k === 'structure' ? c.id : null;
+  S.card = c; S.sel = new Set(c && c.k === 'structure' ? c.ids : []);
   clearRange();
   const card = $('#card');
   if (card) card.hidden = !c;
@@ -841,71 +889,131 @@ function closeCard() {
   if (S.mode === 'move' || S.mode === 'moveReserve') cancelMode();
   setCard(null);
 }
+const circleOf = (s, m) => { const col = SC[statusOf(s)]; return L.circle(ll(s.x, s.y), { radius: m * W.PX_PER_M / Math.pow(2, S.meta.maxZoom), color: col, weight: 2, dashArray: '7 5', fillColor: col, fillOpacity: .1, interactive: false }); };
 function showRange(s, m = rangeOf(s)) {
   clearRange();
   if (!S.map || !(m > 0)) return;
-  const col = SC[statusOf(s)];
-  S.circle = L.circle(ll(s.x, s.y), { radius: m * W.PX_PER_M / Math.pow(2, S.meta.maxZoom), color: col, weight: 2, dashArray: '7 5', fillColor: col, fillOpacity: .1, interactive: false }).addTo(S.map);
+  S.circle = circleOf(s, m).addTo(S.map);
+}
+// portée de chaque structure de la fiche
+function showRanges(list) {
+  clearRange();
+  if (!S.map) return;
+  S.circle = L.layerGroup(list.filter(s => rangeOf(s) > 0).map(s => { const c = circleOf(s, rangeOf(s)); c._sid = s.id; return c; })).addTo(S.map);
 }
 function clearRange() { if (S.circle) { S.circle.remove(); S.circle = null; } }
-function openCard(id) {
-  const s = byId(id); if (!s) return;
+// fiche d'une ou plusieurs structures : un id seul l'ouvre avec celles fusionnées avec lui
+function openCard(ids, pan = true) {
+  const list = (Array.isArray(ids) ? ids : together(ids)).map(byId).filter(Boolean);
+  if (!list.length) return;
   if (S.mode === 'create' || S.mode === 'createReserve') cancelMode();
-  setCard({ k: 'structure', id });
-  showRange(s);
-  if (S.map && !phone()) S.map.panInside(ll(s.x, s.y), { paddingTopLeft: [S.rail ? 40 : 130, 110], paddingBottomRight: [440, 60] });
-  $('#cardin').innerHTML = cardHTML(s);
-  keepVisible(ll(s.x, s.y));
+  const many = list.length > 1, merged = many && list.every(s => posKey(s) === posKey(list[0]));
+  if (merged) list.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  setCard({ k: 'structure', ids: list.map(s => s.id) });
+  S.card.sig = cardSig(list);
+  showRanges(list);
+  const p = ll(list[0].x, list[0].y);
+  if (pan && S.map && !phone()) S.map.panInside(p, { paddingTopLeft: [S.rail ? 40 : 130, 110], paddingBottomRight: [440, 60] });
+  $('#cardin').innerHTML = (many ? grpHTML(list, merged) : '') + list.map(s => cardHTML(s, many)).join('');
+  if (pan) keepVisible(p);
   $('#cclose').addEventListener('click', closeCard);
-  $('#cform').addEventListener('submit', e => saveCard(e, id));
-  if (canManage(s)) {
-    $('#cedit').addEventListener('click', () => editCard(id));
-    if ($('#cmove')) $('#cmove').addEventListener('click', () => startMove(id));
-    $('#cdel').addEventListener('click', () => removeStructure(id));
-  }
+  if ($('#gmerge')) $('#gmerge').addEventListener('click', () => doMerge(list.map(s => s.id)));
+  if ($('#gmove')) $('#gmove').addEventListener('click', () => startMove(S.structures.filter(x => posKey(x) === posKey(list[0])).map(x => x.id)));
+  $$('#cardin .cmem').forEach(sec => {
+    const id = sec.dataset.id;
+    $('form', sec).addEventListener('submit', e => saveCard(e, id));
+    $$('[data-a]', sec).forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.a === 'edit') editCard(id); else if (b.dataset.a === 'move') startMove([id]); else removeStructure(id);
+    }));
+  });
 }
-function cardHTML(s) {
-  const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null;
+// ce qui change le contenu fixe de la fiche (le reste est mis à jour par refreshCard)
+const cardSig = list => list.map(s => [s.id, s.x, s.y, s.name, s.type, s.note, s.region, s.range, s.mine, s.apiKey, s.msup, s.conso, s.updatedAt, s.updatedBy, together(s.id).length].join('|')).join('#');
+const cardIdle = () => !$$('#cardin input, #cardin textarea').some(i => i.value || i === document.activeElement);
+// en-tête de plusieurs structures : sélection (bouton Fusionner) ou structures déjà fusionnées
+function grpHTML(list, merged) {
+  const n = list.length, plan = merged ? null : mergePlan(list);
+  const all = merged ? S.structures.filter(x => posKey(x) === posKey(list[0])) : [];
+  const act = merged ? (all.every(s => canManage(s) && !s.apiKey) ? `<button class="btn ghost" type="button" id="gmove">${te('grp.move')}</button>` : '')
+    : plan.err ? `<p class="ferr">${esc(plan.err)}</p>`
+    : `<p class="gtxt">${te('grp.mergeT', { s: plan.to.name })}</p><button class="btn brass full" type="button" id="gmerge">${te('grp.merge')}<span class="ok">${I.merge}</span></button>`;
+  return `<div class="cgrp"><div class="ctop"><span class="ctype">${I.merge}${te(merged ? 'grp.merged' : 'grp.selected', { n })}</span>${closeBtn()}</div>${act}</div>`;
+}
+// fusion : une structure de la carte de guerre ou qu'on ne peut pas gérer reste en place et les autres la rejoignent ;
+// sinon l'endroit qui en réunit le plus, puis la première choisie
+function mergePlan(list) {
+  const fixed = list.filter(s => s.apiKey || !canManage(s)), spots = [...new Set(fixed.map(posKey))];
+  if (spots.length > 1) return { err: t('grp.fixed', { a: fixed.find(s => posKey(s) === spots[0]).name, b: fixed.find(s => posKey(s) === spots[1]).name }) };
+  let to = fixed[0];
+  if (!to) {
+    const n = {}; list.forEach(s => { n[posKey(s)] = (n[posKey(s)] || 0) + 1; });
+    const best = Math.max(...Object.values(n)); to = list.find(s => n[posKey(s)] === best);
+  }
+  return { to, go: list.filter(s => posKey(s) !== posKey(to)) };
+}
+async function doMerge(ids) {
+  const plan = mergePlan(ids.map(byId).filter(Boolean));
+  if (plan.err) { toast(plan.err, 'err'); return; }
+  const b = $('#gmerge'); if (b) b.disabled = true;
+  try {
+    for (const s of plan.go) upsert(await call('move', { id: s.id, x: plan.to.x, y: plan.to.y, region: plan.to.region }));
+    toast(t('grp.done'));
+  } catch (x) { toast(errText(x), 'err'); sync(); }
+  openCard(plan.to.id, false);
+}
+function cardHTML(s, many = false) {
+  const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null, id = esc(s.id);
   const meta = it ? (W.nameOf(it.t, lang()) === t('type.' + s.type) ? '' : W.nameOf(it.t, lang()) + t('sep')) + teamName(it.team) : '';
-  return `${cardHead(te('type.' + s.type), esc(s.name), esc(s.region + t('sep') + t('card.rangeShort', { m: rangeOf(s) })),
+  return `<section class="cmem" data-id="${id}">${cardHead(te('type.' + s.type), esc(s.name), esc(s.region + t('sep') + t('card.rangeShort', { m: rangeOf(s) })),
       `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`, (meta ? `<p class="cmeta">${esc(meta)}</p>` : '') + (s.note ? `<p class="cnote">${esc(s.note)}</p>` : '')
-      + (s.createdAt ? `<p class="cmeta">${te('res.by', { who: s.createdBy || '?', d: fday(s.createdAt) })}</p>` : ''))}
-    <div class="cblock s-${st}" data-sc="${esc(s.id)}"><p class="lbl">${te('card.left')}</p>
-      <p class="cleft" data-left="${esc(s.id)}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
-      <p class="cwhen" data-when="${esc(s.id)}">${esc(whenText(s))}</p></div>
+      + (s.createdAt ? `<p class="cmeta">${te('res.by', { who: s.createdBy || '?', d: fday(s.createdAt) })}</p>` : ''), !many)}
+    <div class="cblock s-${st}" data-sc="${id}"><p class="lbl">${te('card.left')}</p>
+      <p class="cleft" data-left="${id}">${esc(leftText(s))}</p>${gauge(s, 24, 3)}
+      <p class="cwhen" data-when="${id}">${esc(whenText(s))}</p></div>
     ${s.updatedAt ? `<div class="cboxes"><div class="cbox"><span>${te('card.lastShort')}</span><b>${nf(s.msup)}</b><span>${esc(ago(s.updatedAt))}, ${esc(s.updatedBy || '?')}</span></div>
-      <div class="cbox est"><span>${te('card.estShort')}</span><b data-est="${esc(s.id)}">${nf(est(s))}</b><span>${te('card.consoShort', { v: s.conso ? nf1(s.conso) : '-' })}</span></div></div>`
+      <div class="cbox est"><span>${te('card.estShort')}</span><b data-est="${id}">${nf(est(s))}</b><span>${te('card.consoShort', { v: s.conso ? nf1(s.conso) : '-' })}</span></div></div>`
       : `<p class="cmeta">${te('card.never')}</p>`}
-    <form class="cform" id="cform" novalidate autocomplete="off">
+    <form class="cform" novalidate autocomplete="off">
       <div class="csec"><label class="field"><span>${te('card.newStock')}</span><input name="msup" inputmode="numeric" placeholder="${s.updatedAt ? esc(nf(est(s))) : '0'}"></label>
         <label class="field"><span>${te('card.newConso')}</span><input name="conso" inputmode="decimal" placeholder="${s.conso ? esc(nf1(s.conso)) : '0'}"></label></div>
-      <p class="ferr" id="ferr" role="alert"></p>
+      <p class="ferr" role="alert"></p>
       ${okBtn(te('card.save'))}
     </form>
-    ${canManage(s) ? `<div class="cadmin"><button class="btn ghost" id="cedit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" id="cmove">${te('card.move')}</button>`}<button class="btn danger" id="cdel">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}`;
+    ${canManage(s) ? `<div class="cadmin"><button class="btn ghost" type="button" data-a="edit">${te('card.edit')}</button>${s.apiKey ? '' : `<button class="btn ghost" type="button" data-a="move">${te(together(s.id).length > 1 ? 'grp.split' : 'card.move')}</button>`}<button class="btn danger" type="button" data-a="del">${te(s.apiKey ? 'link.stop' : 'card.delete')}</button></div>` : ''}
+    ${many ? '' : `<p class="ctip">${I.merge}<span class="k">${te('grp.tip')}</span><span class="t">${te('grp.tipTouch')}</span></p>`}</section>`;
 }
 function refreshCard() {
-  if (!S.card || S.card.k !== 'structure' || !$('#card') || $('#card').hidden || !$('#cform')) return;
-  const s = byId(S.card.id); if (!s) return;
-  const st = statusOf(s);
-  $$('#cardin [data-sc]').forEach(el => { STATUSES.forEach(k => el.classList.remove('s-' + k)); el.classList.add('s-' + st); });
-  const l = $('#cardin [data-left]'); if (l) l.textContent = leftText(s);
-  const w = $('#cardin [data-when]'); if (w) w.textContent = whenText(s);
-  const e = $('#cardin [data-est]'); if (e) e.textContent = nf(est(s));
-  const g = $('#cardin [data-g]'); if (g) g.outerHTML = gauge(s, 24, 3);
-  if (S.circle) S.circle.setStyle({ color: SC[st], fillColor: SC[st] });
+  if (!S.card || S.card.k !== 'structure' || !$('#card') || $('#card').hidden || !$('#cardin .cmem')) return;
+  for (const id of S.card.ids) {
+    const s = byId(id); if (!s) continue;
+    const st = statusOf(s), q = a => $(`#cardin [${a}="${CSS.escape(id)}"]`);
+    $$(`#cardin [data-sc="${CSS.escape(id)}"]`).forEach(el => { STATUSES.forEach(k => el.classList.remove('s-' + k)); el.classList.add('s-' + st); });
+    const l = q('data-left'); if (l) l.textContent = leftText(s);
+    const w = q('data-when'); if (w) w.textContent = whenText(s);
+    const e = q('data-est'); if (e) e.textContent = nf(est(s));
+    const g = q('data-g'); if (g) g.outerHTML = gauge(s, 24, 3);
+  }
+  if (S.circle && S.circle.eachLayer) S.circle.eachLayer(c => { const s = byId(c._sid); if (s) { const col = SC[statusOf(s)]; c.setStyle({ color: col, fillColor: col }); } });
+}
+// réaffiche la fiche en gardant ce qui est tapé dans les autres structures
+function reopen(except) {
+  if (!S.card || S.card.k !== 'structure') return;
+  const vals = {};
+  $$('#cardin .cmem').forEach(sec => { if (sec.dataset.id !== except) vals[sec.dataset.id] = [$('[name=msup]', sec).value, $('[name=conso]', sec).value]; });
+  openCard(S.card.ids, false);
+  $$('#cardin .cmem').forEach(sec => { const v = vals[sec.dataset.id]; if (v) { $('[name=msup]', sec).value = v[0]; $('[name=conso]', sec).value = v[1]; } });
 }
 const clean = v => v.replace(/[\s  ']/g, '').replace(',', '.');
 async function saveCard(e, id) {
   e.preventDefault();
-  const f = e.target, m = clean(f.msup.value), c = clean(f.conso.value), err = $('#ferr');
+  const f = e.target, m = clean(f.msup.value), c = clean(f.conso.value), err = $('.ferr', f);
   err.textContent = '';
   if (!m && !c) { err.textContent = t('card.noChange'); return; }
   if ((m && !(Number(m) >= 0)) || (c && !(Number(c) >= 0))) { err.textContent = t('err.invalid_number'); return; }
   const b = $('button[type=submit]', f); b.disabled = true;
   try {
     const s = await call('update', { id, msup: m || undefined, conso: c || undefined });
-    upsert(s); toast(t('card.saved')); openCard(id); sync();
+    upsert(s); toast(t('card.saved')); reopen(id); sync();
   } catch (x) { err.textContent = errText(x); b.disabled = false; }
 }
 function typePicker(cur) {
@@ -925,6 +1033,7 @@ function bindPicker(form, onRange) {
 }
 function editCard(id) {
   const s = byId(id); if (!s) return;
+  const back = S.card && S.card.k === 'structure' ? S.card.ids : [id];
   $('#cardin').innerHTML = `${cardHead(te('card.edit'), esc(s.name), esc(s.region), `<img class="cpic" src="img/types/${esc(s.type)}.png" alt="">`)}
     <form class="cform" id="eform" data-type="${esc(s.type)}" novalidate autocomplete="off">
       ${s.apiKey ? '' : `<div class="field"><span>${te('f.type')}</span>${typePicker(s.type)}</div>
@@ -935,36 +1044,50 @@ function editCard(id) {
       ${okBtn(te('card.editSave'))}
     </form>`;
   const f = $('#eform');
+  showRange(s);
   bindPicker(f, m => showRange(s, m));
-  $('#cclose').addEventListener('click', () => openCard(id));
+  $('#cclose').addEventListener('click', () => openCard(back, false));
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
       upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined }));
-      toast(t('admin.saved')); openCard(id);
+      toast(t('admin.saved')); openCard(back, false);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
   f.name.focus();
 }
-function startMove(id) {
-  const mk = S.markers.get(id); if (!mk) return;
-  S.mode = 'move'; mk.dragging.enable(); hint(t('map.moveHint')); clearRange();
+// déplacer une structure (la sortir d'une fusion : « Séparer »), ou toutes celles fusionnées au même endroit
+function startMove(ids) {
+  const s = byId(ids[0]); if (!s) return;
+  const txt = ids.length > 1 ? t('grp.moveHint') : together(s.id).length > 1 ? t('grp.splitHint', { s: s.name }) : t('map.moveHint');
+  S.mode = 'move'; S.moveIds = ids; clearRange();
+  updateMarkers();
+  const mk = markerOf(ids[0]);
+  if (!mk) { cancelMode(); return; }
+  mk._mv = true; mk.dragging.enable(); hint(txt);
 }
-async function moved(id) {
-  if (S.mode !== 'move') return;
-  const mk = S.markers.get(id), p = xy(mk.getLatLng()), region = regionAt(p.x, p.y);
+async function moved(mk) {
+  if (S.mode !== 'move' || !mk._mv) return;
+  const ids = S.moveIds || [], p = xy(mk.getLatLng()), region = regionAt(p.x, p.y);
   if (!region) { toast(t('map.outside'), 'err'); cancelMode(); return; }
   mk.dragging.disable(); S.mode = null; hint();
-  try { upsert(await call('move', { id, x: Math.round(p.x), y: Math.round(p.y), region })); toast(t('card.moved')); openCard(id); }
-  catch (x) { toast(errText(x), 'err'); const s = byId(id); if (s) mk.setLatLng(ll(s.x, s.y)); }
+  const x = Math.round(p.x), y = Math.round(p.y);
+  try { for (const id of ids) upsert(await call('move', { id, x, y, region })); toast(t('card.moved')); }
+  catch (e) { toast(errText(e), 'err'); sync(); }
+  mk._mv = false; S.moveIds = null;
+  openCard(ids[0], false);
 }
 async function removeStructure(id) {
   const s = byId(id); if (!s) return;
   const lk = !!s.apiKey;
   if (!await ask({ title: t(lk ? 'link.stopQ' : 'card.deleteQ', { s: s.name }), text: t(lk ? 'link.stopT' : 'card.deleteT'), ok: t(lk ? 'link.stop' : 'card.delete'), danger: true })) return;
-  try { await call('delete', { id }); dropStructure(id); closeCard(); toast(t(s.apiKey ? 'link.stopped' : 'card.deleted')); }
-  catch (x) { toast(errText(x), 'err'); }
+  try {
+    await call('delete', { id }); dropStructure(id);
+    const rest = S.card && S.card.k === 'structure' ? S.card.ids.filter(x => x !== id && byId(x)) : [];
+    if (rest.length) openCard(rest, false); else closeCard();
+    toast(t(s.apiKey ? 'link.stopped' : 'card.deleted'));
+  } catch (x) { toast(errText(x), 'err'); }
 }
 function openCreate(x, y, region) {
   setCard({ k: 'create' }); S.mode = 'create'; hint(); $('#map').classList.remove('adding'); ghost(x, y);

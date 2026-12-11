@@ -22,15 +22,15 @@ export async function call(action, p = {}) {
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */
-const KEY = 'krgg.demo.v3';
+const KEY = 'krgg.demo.v4';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const DEMO_MEMBER = new URLSearchParams(location.search).get('demo') === 'member'; // ?demo=member : vue d'un membre
 
 export function initMock(meta) {
-  try { M = JSON.parse(localStorage.getItem(KEY)); } catch (e) { M = null; }
-  if (M && M.v === 3) { if (!M.war.faction) M.war.faction = 'W'; return; }
+  try { M = JSON.parse(localStorage.getItem(KEY)); localStorage.removeItem('krgg.demo.v3'); } catch (e) { M = null; }
+  if (M && M.v === 4) { if (!M.war.faction) M.war.faction = 'W'; return; }
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
   const seed = [
@@ -47,10 +47,12 @@ export function initMock(meta) {
     ['bunker', 'Bunker du carrefour', 'Mooring County', -60, -90, 520, 27, 1, ''],
     ['bunker', 'Bunker des falaises', 'Basin Sionnach', -240, 300, 2800, 20, 12, ''],
     ['encampment', 'Avant-poste du fleuve', 'Linn of Mercy', 300, -200, 330, 23, 3, ''],
-    ['tunnel', 'Tunnel de la côte', 'Clanshead Valley', -100, 150, 1100, 30, 10, '']
+    ['tunnel', 'Tunnel de la côte', 'Clanshead Valley', -100, 150, 1100, 30, 10, ''],
+    // même endroit que le premier : deux tunnels fusionnés
+    ['tunnel', 'Tunnel du pont nord, entrée est', 'Deadlands', -380, -260, 940, 17, 2, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 3, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [],
+  M = { v: 4, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [],
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
       { email: 'kaelen@example.com', pseudo: 'Kaelen', role: 'admin', createdAt: now - 30 * 24 * H, lastSeen: now - 2 * H },

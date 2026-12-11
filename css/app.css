@@ -233,10 +233,12 @@ textarea{resize:vertical;min-height:76px}
 .rl{display:none}
 #map.far .rl{display:block}
 .rl span{display:block;transform:translate(-50%,-50%);white-space:nowrap;font:700 13px/1 var(--f-head);letter-spacing:.02em;color:#f7efe4;text-shadow:0 0 3px #000,0 0 8px #000,0 0 2px #000;pointer-events:none}
-.mk{position:relative;width:38px;height:38px}
-.mk .pin{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px 0 3px;border-radius:999px;background:var(--sc);color:var(--so);
+.mk{position:relative;width:38px;height:38px;-webkit-touch-callout:none}
+.mk .pin{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px 0 6px;border-radius:999px;background:var(--sc);color:var(--so);
   box-shadow:0 6px 18px rgba(0,0,0,.45);font:700 13px/1 var(--f-body);white-space:nowrap;font-variant-numeric:tabular-nums}
-.mk .pic{width:32px;height:32px;border-radius:999px;background:var(--paper);display:grid;place-items:center;flex:none}
+.mk .pic{width:26px;height:26px;display:grid;place-items:center;flex:none}
+/* structures fusionnées : leur nombre en haut à gauche */
+.mk .cnt{position:absolute;left:-6px;top:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--pink);color:#fff;box-shadow:0 0 0 2px var(--paper),0 3px 8px rgba(0,0,0,.45);font:800 11px/18px var(--f-head);text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
 .mk .pic img{width:24px;height:24px}
 /* icônes pixel art (grille 24 px) : rendu net à 24, 48 px… sans flou */
 img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$="img/supplies.png"]{image-rendering:pixelated}
@@ -258,6 +260,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .leaflet-tooltip.tip b{display:block;font-size:14px;font-weight:600}
 .leaflet-tooltip.tip span{color:var(--text2)}
 .leaflet-tooltip.tip span.tl{display:block;margin-top:2px;color:var(--accent-hi);font-size:12px}
+.leaflet-tooltip.tip .ti+.ti{margin-top:6px}
 .leaflet-tooltip-top.tip::before{border-top-color:var(--line)}
 #map.names .leaflet-tooltip.tip:not(.api){display:none}
 .leaflet-bar{border:0!important;box-shadow:none!important;display:flex;flex-direction:column;gap:6px}
@@ -364,6 +367,17 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .cblock.lite{background:var(--paper2);color:var(--pink)}
 .cblock.lite .lbl{color:var(--pmute)}
 .ctitle{font-size:26px}
+/* fiche de plusieurs structures : sélection à fusionner ou structures fusionnées, l'une sous l'autre */
+.cmem{display:flex;flex-direction:column;gap:14px}
+.cmem+.cmem{padding-top:20px;border-top:2px dashed var(--paper3)}
+.cgrp{display:flex;flex-direction:column;gap:10px;padding:12px 12px 14px 16px;border-radius:18px;background:var(--paper2)}
+.cgrp .ctype{display:flex;align-items:center;gap:8px;font-size:14px}
+.cgrp .ctype svg{width:20px;height:20px;flex:none}
+.gtxt{margin:0;font-size:14px;color:var(--pink)}
+.ctip{display:flex;align-items:flex-start;gap:8px;margin:0;font-size:12.5px;line-height:1.35;color:var(--pmute)}
+.ctip svg{width:16px;height:16px;flex:none;margin-top:1px}
+.ctip .t{display:none}
+@media (hover:none){.ctip .k{display:none}.ctip .t{display:inline}}
 
 /* ---------- statistiques ---------- */
 .stats{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px}
