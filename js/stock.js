@@ -1,4 +1,4 @@
-// Stockpiles (bêta, admins seulement) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques.
+// Stockpiles (bêta, tous les membres validés ; suppression, objectifs et export : admins) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques.
 // Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
 import { t, lang, locale } from './i18n.js';
 import { call } from './api.js';
@@ -344,7 +344,7 @@ function render() {
   if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
   const piles = DATA.piles.filter(p => (!r.hex || p.hs === r.hex) && (!r.town || p.ts === r.town));
   if (r.hex && !piles.length) {
-    box.innerHTML = `${ctx.demoBar()}${beta()}<section class="box"><h3>${te('sk.noneHere')}</h3><p class="note">${te('sk.noneHereT')}</p><a class="btn ghost" href="#/stock">${te('sk.back')}</a></section>`;
+    box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('sk.noneHere')}</h3><p class="note">${te('sk.noneHereT')}</p><a class="btn ghost" href="#/stock">${te('sk.back')}</a></section>`;
     return;
   }
   if (r.town) box.innerHTML = pageTown(piles);
@@ -358,7 +358,6 @@ function render() {
   if (r.town) piles.forEach(p => history(p));
   if (focus) { const inp = $(`[data-q="${CSS.escape(focus)}"]`, box); if (inp) inp.focus(); }
 }
-const beta = () => `<p class="sk-beta"><b>${te('sk.beta')}</b>${te('sk.betaT')}</p>`;
 const kp = (label, val, sub, cls = '') => `<div class="kp ${cls}"><span>${label}</span><b>${val}</b><em>${sub}</em></div>`;
 
 function kpis(piles, goals) {
@@ -379,7 +378,7 @@ function kpis(piles, goals) {
 
 function pageAll(piles) {
   const items = sum(piles), hexes = tree();
-  return `${ctx.demoBar()}${beta()}${kpis(piles, DATA.goals)}
+  return `${ctx.demoBar()}${kpis(piles, DATA.goals)}
     ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), where: true })}
     ${goalsBox(DATA.goals, '', te('sk.goals'), te('sk.goalsT'))}
     <section class="box sk-list"><h3>${te('sk.piles')}<small>${te('sk.pilesT')}</small></h3>
@@ -393,7 +392,7 @@ const empty = () => `<div class="sk-empty"><p>${te('sk.empty')}</p><button class
 function pageHex(piles) {
   const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
   const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
-  return `${ctx.demoBar()}${beta()}${crumbs()}${kpis(piles, gl)}
+  return `${ctx.demoBar()}${crumbs()}${kpis(piles, gl)}
     ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(p0.hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
     ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
@@ -404,7 +403,7 @@ function pageHex(piles) {
 
 function pageTown(piles) {
   const p0 = piles[0], gl = DATA.goals.filter(g => sc(g.scope).t === 'V' && inScope(p0, g.scope));
-  return `${ctx.demoBar()}${beta()}${crumbs()}
+  return `${ctx.demoBar()}${crumbs()}
     ${gl.length || DATA.admin ? goalsBox(gl, townScope(p0), te('sk.goalsTown', { t: esc(p0.townName) }), te('sk.goalsTownT'), true) : ''}
     ${sortPiles(piles).map(p => `<section class="sk-pile" id="pile-${esc(p.id)}">
       ${inv('p' + p.id, p.items, { pile: p, all: PREF.empty })}
@@ -716,7 +715,7 @@ function pageStats() {
     moves = ev.length ? `<ol class="sk-mvl">${ev.slice(-12).reverse().map(p => { const ch = p.r[8] && p.r[8][k];
       return `<li><span class="sk-mvd ${p.d > 0 ? 'up' : 'dn'}">${p.d > 0 ? '▲' : '▼'} ${esc(sign(p.d))}</span><span><b>${esc(rowLabel(p.r))}</b><small>${esc(p.r[4])} · ${esc(fdate(p.t))}</small></span><span class="sk-mva">${ch ? `${nf(ch[0])} → ${nf(ch[1])}` : te('sk.act.' + p.r[5])}</span></li>`; }).join('')}</ol>` : `<p class="empty">${te('sk.sNoData')}</p>`;
   }
-  return `${ctx.demoBar()}${beta()}<p class="note sk-intro">${te('sk.sT')}</p>
+  return `${ctx.demoBar()}<p class="note sk-intro">${te('sk.sT')}</p>
     <div class="sk-mats" role="group" aria-label="${te('sk.sMats')}">${tiles}</div>${perBar}
     <div class="stats sk-stats">
       <section class="box span8"><h3>${te('sk.sEvo', { m: esc(name) })}</h3><p class="note">${te('sk.sEvoT', { m: esc(name) })}</p>${evo}</section>

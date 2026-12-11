@@ -1,7 +1,7 @@
 const D = {
   fr: {
     'nav.home': 'Accueil', 'nav.map': 'Carte de consommation', 'nav.stats': 'Statistiques', 'nav.admin': 'Admin', 'nav.stockpile': 'Stockpile', 'nav.stockpileTip': 'Ouvrir Foxhole Logi Manager (nouvel onglet)',
-    'nav.stock': 'Stockpile all', 'sk.beta': 'Bêta', 'sk.betaT': ' : visible par les admins seulement pendant les tests. Coller un export remplace tout le contenu du stockpile, l’ancien reste dans l’historique.',
+    'nav.stock': 'Stockpile all', 'sk.beta': 'Bêta',
     'sk.navOpen': 'Afficher les villes de {h}', 'sk.navClose': 'Masquer les villes de {h}', 'sk.add': 'Ajouter au stock', 'sk.close': 'Fermer', 'sk.save': 'Enregistrer', 'sk.saved': 'Enregistré.',
     'sk.cat.all': 'Tout', 'sk.cat.SmallArms': 'Armes légères', 'sk.cat.HeavyArms': 'Armes lourdes', 'sk.cat.HeavyAmmo': 'Munitions lourdes', 'sk.cat.Utility': 'Utilitaires', 'sk.cat.Medical': 'Médical',
     'sk.cat.Supplies': 'Ravitaillement', 'sk.cat.Uniforms': 'Uniformes', 'sk.cat.Parts': 'Pièces d’avion', 'sk.cat.Vehicles': 'Véhicules', 'sk.cat.Structures': 'Structures', 'sk.cat.': 'Autres',
@@ -22,7 +22,7 @@ const D = {
     'sk.act.suppression': 'a supprimé', 'sk.more': '+{n} autres', 'sk.created': 'Première saisie.', 'sk.noChange': 'Rien n’a changé.', 'sk.copied': 'Code {v} copié.',
     'sk.perCrate': '{n} par caisse', 'sk.nowhere': 'Dans aucun stockpile.', 'sk.editT': 'Type, code et note · {s}', 'sk.codeL': 'Code d’accès (stockpile réservé)', 'sk.noteL': 'Note',
     'sk.codeT': 'Le code est visible par tous ceux qui ont accès aux stockpiles.', 'sk.deleteQ': 'Supprimer {s} ?', 'sk.deleteT': 'Le stockpile et son onglet sont retirés du Sheet. Le journal des saisies reste.',
-    'sk.deleted': 'Stockpile supprimé.', 'sk.addT': 'Copie le contenu du stockpile depuis la carte du jeu (fiche épinglée), puis colle-le ici. Tu peux coller plusieurs stockpiles à la suite.',
+    'sk.deleted': 'Stockpile supprimé.', 'sk.addT': 'Copie le contenu du stockpile depuis la carte du jeu (fiche épinglée), puis colle-le ici. Tu peux coller plusieurs stockpiles à la suite. Coller un export remplace tout le contenu du stockpile, l’ancien reste dans l’historique.',
     'sk.addPh': 'Deadlands - Abandoned Ward - Dépôt - Public - X: … Y: …,AAAA.MM.JJ-HH.MM.SS\nNo.2 Loughcaster (Caisse),31\n…', 'sk.saveN': 'Enregistrer les {n} stockpiles', 'sk.savedN': '{n} stockpiles enregistrés.', 'sk.saved1': 'Stockpile enregistré.',
     'sk.pvDiff': 'Depuis la dernière saisie : {up} objets en hausse, {down} en baisse', 'sk.pvSame': 'Rien n’a changé depuis la dernière saisie',
     'sk.pvNeg': 'Export de variation (nombres négatifs) : copie le contenu du stockpile, pas la variation.', 'sk.pvOld': 'Plus ancien que la saisie déjà enregistrée ({d}) : ignoré.',
@@ -291,7 +291,7 @@ const D = {
   },
   en: {
     'nav.home': 'Home', 'nav.map': 'Consumption map', 'nav.stats': 'Statistics', 'nav.admin': 'Admin', 'nav.stockpile': 'Stockpile', 'nav.stockpileTip': 'Open Foxhole Logi Manager (new tab)',
-    'nav.stock': 'All stockpiles', 'sk.beta': 'Beta', 'sk.betaT': ': visible to admins only during testing. Pasting an export replaces the whole stockpile; the previous content stays in the history.',
+    'nav.stock': 'All stockpiles', 'sk.beta': 'Beta',
     'sk.navOpen': 'Show the towns of {h}', 'sk.navClose': 'Hide the towns of {h}', 'sk.add': 'Add to stock', 'sk.close': 'Close', 'sk.save': 'Save', 'sk.saved': 'Saved.',
     'sk.cat.all': 'All', 'sk.cat.SmallArms': 'Small arms', 'sk.cat.HeavyArms': 'Heavy arms', 'sk.cat.HeavyAmmo': 'Heavy ammunition', 'sk.cat.Utility': 'Utility', 'sk.cat.Medical': 'Medical',
     'sk.cat.Supplies': 'Supplies', 'sk.cat.Uniforms': 'Uniforms', 'sk.cat.Parts': 'Aircraft parts', 'sk.cat.Vehicles': 'Vehicles', 'sk.cat.Structures': 'Structures', 'sk.cat.': 'Other',
@@ -312,7 +312,7 @@ const D = {
     'sk.act.suppression': 'deleted', 'sk.more': '+{n} more', 'sk.created': 'First update.', 'sk.noChange': 'Nothing changed.', 'sk.copied': 'Code {v} copied.',
     'sk.perCrate': '{n} per crate', 'sk.nowhere': 'In no stockpile.', 'sk.editT': 'Type, code and note · {s}', 'sk.codeL': 'Access code (reserved stockpile)', 'sk.noteL': 'Note',
     'sk.codeT': 'Everyone with access to the stockpiles can see the code.', 'sk.deleteQ': 'Delete {s}?', 'sk.deleteT': 'The stockpile and its tab are removed from the Sheet. The update log stays.',
-    'sk.deleted': 'Stockpile deleted.', 'sk.addT': 'Copy the stockpile content from the game map (pinned tooltip), then paste it here. You can paste several stockpiles in a row.',
+    'sk.deleted': 'Stockpile deleted.', 'sk.addT': 'Copy the stockpile content from the game map (pinned tooltip), then paste it here. You can paste several stockpiles in a row. Pasting an export replaces the whole stockpile; the previous content stays in the history.',
     'sk.addPh': 'Deadlands - Abandoned Ward - Storage Depot - Public - X: … Y: …,YYYY.MM.DD-HH.MM.SS\nNo.2 Loughcaster (Crate),31\n…', 'sk.saveN': 'Save the {n} stockpiles', 'sk.savedN': '{n} stockpiles saved.', 'sk.saved1': 'Stockpile saved.',
     'sk.pvDiff': 'Since the last update: {up} items up, {down} down', 'sk.pvSame': 'Nothing changed since the last update',
     'sk.pvNeg': 'Change export (negative numbers): copy the stockpile content, not the changes.', 'sk.pvOld': 'Older than the saved update ({d}): skipped.',
@@ -579,7 +579,7 @@ const D = {
   },
   zh: {
     'nav.home': '首页', 'nav.map': '消耗地图', 'nav.stats': '统计', 'nav.admin': '管理', 'nav.stockpile': '仓库', 'nav.stockpileTip': '打开 Foxhole Logi Manager（新标签页）',
-    'nav.stock': '全部仓库', 'sk.beta': '测试版', 'sk.betaT': '：测试期间仅管理员可见。粘贴导出内容会替换整个仓库，旧内容保留在历史记录中。',
+    'nav.stock': '全部仓库', 'sk.beta': '测试版',
     'sk.navOpen': '显示 {h} 的城镇', 'sk.navClose': '隐藏 {h} 的城镇', 'sk.add': '添加库存', 'sk.close': '关闭', 'sk.save': '保存', 'sk.saved': '已保存。',
     'sk.cat.all': '全部', 'sk.cat.SmallArms': '轻武器', 'sk.cat.HeavyArms': '重武器', 'sk.cat.HeavyAmmo': '重型弹药', 'sk.cat.Utility': '工具', 'sk.cat.Medical': '医疗',
     'sk.cat.Supplies': '补给', 'sk.cat.Uniforms': '制服', 'sk.cat.Parts': '飞行器部件', 'sk.cat.Vehicles': '载具', 'sk.cat.Structures': '建筑', 'sk.cat.': '其他',
@@ -600,7 +600,7 @@ const D = {
     'sk.act.suppression': '删除了仓库', 'sk.more': '还有 {n} 项', 'sk.created': '首次录入。', 'sk.noChange': '没有变化。', 'sk.copied': '已复制密码 {v}。',
     'sk.perCrate': '每箱 {n} 个', 'sk.nowhere': '不在任何仓库中。', 'sk.editT': '类型、密码和备注 · {s}', 'sk.codeL': '访问密码（预留仓库）', 'sk.noteL': '备注',
     'sk.codeT': '所有能访问仓库的人都能看到密码。', 'sk.deleteQ': '删除 {s}？', 'sk.deleteT': '仓库及其表格页会从表格中移除，录入日志会保留。',
-    'sk.deleted': '仓库已删除。', 'sk.addT': '在游戏地图上从固定的提示框复制仓库内容，然后粘贴到这里。可以连续粘贴多个仓库。',
+    'sk.deleted': '仓库已删除。', 'sk.addT': '在游戏地图上从固定的提示框复制仓库内容，然后粘贴到这里。可以连续粘贴多个仓库。粘贴导出内容会替换整个仓库，旧内容保留在历史记录中。',
     'sk.addPh': 'Deadlands - Abandoned Ward - 储备站 - Public - X: … Y: …,YYYY.MM.DD-HH.MM.SS\nNo.2 Loughcaster (箱装),31\n…', 'sk.saveN': '保存 {n} 个仓库', 'sk.savedN': '已保存 {n} 个仓库。', 'sk.saved1': '仓库已保存。',
     'sk.pvDiff': '自上次录入：{up} 项增加，{down} 项减少', 'sk.pvSame': '自上次录入以来没有变化',
     'sk.pvNeg': '这是变化量导出（含负数）：请复制仓库内容，而不是变化量。', 'sk.pvOld': '早于已保存的录入（{d}）：已忽略。',

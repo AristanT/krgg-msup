@@ -895,7 +895,7 @@ function techDelete_(u, req) {
   });
 }
 
-/* ---------- Stockpiles (beta : admins seulement) ----------
+/* ---------- Stockpiles (beta, ouverte a tous les membres valides ; suppression et objectifs : admins) ----------
    Sheet a part « KRGG HOME - Stockpiles », cree par stockSetup() (lancer une fois depuis l'editeur ;
    son identifiant va dans la propriete du script STOCK_SHEET_ID). Onglets :
      Stockpiles : un stockpile par ligne, contenu actuel en JSON (lu par l'app)
@@ -904,7 +904,7 @@ function techDelete_(u, req) {
      Todolists, Validations : todolists des admins (craft, farm, deplacement) et ce que les joueurs disent avoir fait
      puis un onglet par stockpile : une ligne par objet deja vu, une colonne par saisie (la plus recente a gauche).
    Une saisie = l'export du jeu colle dans l'app : il remplace tout le contenu du stockpile. */
-const STOCK_ROLES = ['admin']; // apres la beta : ['admin', 'member']
+const STOCK_ROLES = ['admin', 'member']; // tous les membres valides depuis le 12/12/2026 (toujours en beta)
 const STOCK_HEAD = {
   Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu'],
   Journal: ['date', 'date_jeu', 'stockpile_id', 'stockpile', 'email', 'pseudo', 'action', 'objets', 'caisses', 'changements', 'guerre'],

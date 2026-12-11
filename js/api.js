@@ -136,7 +136,7 @@ function apply(s, v, now) {
   return s;
 }
 
-/* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : bêta réservée aux admins) ---------- */
+/* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : tout membre validé ; suppression et objectifs : admins) ---------- */
 const SK_SEED = [ // hexagone, ville, bâtiment, nom, x, y, heures depuis la saisie, code, type
   ['Reaching Trail', 'Brodytown', 'StorageFacility', 'Public', 0.4709, 0.3476, 2, '', 'back'],
   ['Reaching Trail', 'Brodytown', 'StorageFacility', 'DEMO-BT-01', 0.4709, 0.3476, 5, '482913', 'back'],
@@ -192,10 +192,10 @@ const skPub = p => ({ id: p.id, hex: p.hex, town: p.town, place: p.place || p.to
 const skScope = s => { s = String(s ?? '').trim(); if (s && !/^H:[^|]{1,60}$/.test(s) && !/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new ApiError('invalid_text'); return s; };
 function skFind(id) { const p = M.stock.piles.find(x => x.id === id); if (!p) throw new ApiError('not_found'); return p; }
 function stockMock(a, p, now) {
-  if (!admin()) throw new ApiError('forbidden');
+  if ((a === 'stockDelete' || a === 'stockGoal') && !admin()) throw new ApiError('forbidden');
   const st = skSeed();
   switch (a) {
-    case 'stockList': return { now, war: M.war, piles: st.piles.map(skPub), goals: st.goals.map(x => ({ ...x })), admin: true };
+    case 'stockList': return { now, war: M.war, piles: st.piles.map(skPub), goals: st.goals.map(x => ({ ...x })), admin: admin() };
     case 'stockSave': {
       if (!Array.isArray(p.piles) || !p.piles.length || p.piles.length > 20) throw new ApiError('invalid_text');
       return p.piles.map(q => {

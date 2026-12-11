@@ -1085,7 +1085,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
   .search,.shell.p-map .search{flex:0 0 auto;margin-left:auto}
   .search>label{width:42px;padding:0 12px;transition:width .15s}
   .search>label:focus-within{width:min(62vw,320px)}
-  .topbar:has(.search:focus-within) h1,.topbar:has(.search:focus-within) .war-chip{display:none}
+  .topbar:has(.search:focus-within) h1,.topbar:has(.search:focus-within) .war-chip,.topbar:has(.search:focus-within) .tbeta{display:none}
   .tbacts .btn span{display:none}
   .tbacts .btn{width:40px;padding:0}
   .wrap{padding:6px 14px 30px}
@@ -1135,6 +1135,8 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .nsub2{display:flex;flex-direction:column;gap:1px;padding-bottom:4px}
 .ngrp.in>a,.ngrp.in>.nrow>a{color:var(--text)}
 .ngrp.in>a svg,.ngrp.in>.nrow>a svg{color:var(--accent)}
+.tbeta{flex:none;padding:2px 8px;border-radius:999px;background:var(--accent-lo);color:#ffe2c6;font:700 10px/1.5 var(--f-body);letter-spacing:.05em;text-transform:uppercase}
+@media (max-width:600px){.tbeta{display:none}}   /* téléphone : le titre garde la place, la pastille reste dans le menu */
 .nbeta{flex:none;margin:0 4px 0 2px;padding:2px 8px;border-radius:999px;background:var(--accent-lo);color:#ffe2c6;font:700 10px/1.5 var(--f-body);letter-spacing:.05em;text-transform:uppercase}
 .ntog{flex:none;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:999px;background:none;color:var(--text3);cursor:pointer}
 .ntog:hover{background:var(--panel2);color:var(--text)}
@@ -1150,8 +1152,6 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .sk{display:grid;gap:18px;align-content:start}
 .sk>*{min-width:0}
 .sk .demo{margin:0}
-.sk-beta{display:block;margin:0;padding:10px 16px;border-radius:14px;background:var(--panel);font-size:13px;color:var(--text2)}
-.sk-beta b{color:var(--accent-hi)}
 .sk-kpis{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))!important}
 .kp.warn b{color:var(--accent-hi)}
 .kp.txt b{font-size:24px;line-height:1.2}

@@ -17,8 +17,8 @@ const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'te
 const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', admin: 'admin' };
 const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', admin: 'nav.admin' };
 const PAGES = ['home', 'map', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'admin'];
-// Stockpile all : bêta visible par les admins seulement
-const stockOn = () => isAdmin();
+// Stockpile all : bêta ouverte à tous les membres validés (comme STOCK_ROLES dans Code.gs)
+const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
@@ -351,11 +351,11 @@ const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}"
 function shell() {
   if (phone()) S.rail = false;
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
-  // Statistiques des MSUP : sous-menu de la carte de consommation ; Stockpile all (bêta admins) : hexagones puis villes
+  // Statistiques des MSUP : sous-menu de la carte de consommation ; Stockpile all (bêta) : hexagones puis villes ; Todolist et Stockpile all : pastille Bêta
   const nav = navLink('home', 'nav.home')
     + `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
     + navLink('tech', 'nav.tech') + navLink('bunker', 'nav.bunker') + navLink('costs', 'nav.costs')
-    + `<a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a>`
+    + `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
     + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
     + `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>`
     + (isAdmin() ? navLink('admin', 'nav.admin') : '');
@@ -375,7 +375,7 @@ function shell() {
     <main class="main">
       <header class="topbar">
         <button class="icon-btn tb-burger" id="burger2" aria-label="${te('menu.open')}">${I.burger}</button>
-        <h1 id="ptitle"></h1><span class="war-chip" id="warchip"></span>
+        <h1 id="ptitle"></h1><span class="tbeta" id="pbeta" hidden>${te('sk.beta')}</span><span class="war-chip" id="warchip"></span>
         ${searchHTML()}
         <span class="tbacts" id="tbacts"></span>
         <span class="sync" id="sync"></span>
@@ -469,6 +469,7 @@ function route() {
   markNav();
   const title = page === 'stock' ? SK.title(S.stock) : t(TITLE[page]);
   $('#ptitle').textContent = title;
+  $('#pbeta').hidden = page !== 'stock' && page !== 'todo';   // outils en bêta
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
   ({ home: pageHome, map: pageMap, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, admin: pageAdmin })[page]();
