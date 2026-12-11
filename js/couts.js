@@ -23,6 +23,7 @@ const SV = {
 };
 
 let D = null, P = null, R = null;   // données, chargement en cours, recettes par clé
+let VIA = new Map();                // matériau raffiné -> [ressource brute, quantité pour 1] (raffinerie)
 let ui = null;                      // { el, api } quand la page est affichée
 let qTimer = 0, io = null, sumSeen = true;
 const ST = Object.assign({ b: 'Factory', fac: '', cat: '', q: '', order: [] }, readStore());
@@ -35,6 +36,7 @@ function store() { try { localStorage.setItem(KEY, JSON.stringify({ b: ST.b, fac
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const te = (k, v) => esc(t(k, v));
 const nf = v => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v);
+const nc = v => new Intl.NumberFormat(locale(), { maximumFractionDigits: v < 1 ? 2 : 1 }).format(v);   // nombre de caisses
 const fold = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const li = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
 const nameRaw = c => { const n = D.noms[c]; return n ? (n[li()] || n[0]) : c; };
@@ -81,6 +83,9 @@ function index() {
       for (const m of b.mods || []) for (const x of m.recettes) put(x, m);
     }
   }
+  VIA = new Map();
+  const ref = D.batiments.find(b => b.type === 'raffinerie');
+  if (ref) for (const x of ref.recettes) if (!VIA.has(x.s[0][0])) VIA.set(x.s[0][0], x.e[0]);
   // commande gardée : on oublie les lignes qui n'existent plus après une mise à jour du jeu
   ST.order = ST.order.filter(l => l && R.has(l.k) && l.n > 0);
   if (!D.batiments.some(b => b.id === ST.b)) ST.b = 'Factory';
@@ -162,12 +167,9 @@ export function totals(order = ST.order) {
   }
   deficit.sort(rank); surplus.sort(rank);
   // équivalent en ressources brutes, d'après les rendements de la raffinerie
-  const ref = D.batiments.find(b => b.type === 'raffinerie');
-  const via = new Map();
-  if (ref) for (const x of ref.recettes) if (!via.has(x.s[0][0])) via.set(x.s[0][0], x.e[0]);
   let conv = false;
   for (const [k, v] of deficit) {
-    const src = !k.includes('|') && via.get(k);
+    const src = !k.includes('|') && VIA.get(k);
     if (src) { add(raw, src[0], src[1] * v); conv = true; } else if (!k.includes('|')) add(raw, k, v);
   }
   return { deficit, surplus, save: [...save].sort(rank), raw: conv ? [...raw].sort(rank) : [], time, crates, lines };
@@ -199,6 +201,25 @@ function chip(c, q, f, title = '') {
   return `<span class="co-c" title="${esc(tip)}">${ci(c)}<b>${nf(q)}</b>${unit}</span>`;
 }
 const chips = list => list.map(([c, q, f]) => chip(c, q, f)).join('');
+// coût d'une ligne de commande : matériaux en caisses (bmat 100, emat 40…), le reste en unités, puis l'équivalent en ressources brutes
+function costChip(c, q, f) {
+  const n = obj(c).qte;
+  if (f || !(n > 1) || obj(c).cout) return chip(c, q, f);
+  return `<span class="co-c" title="${esc(nameRaw(c) + ' · ' + nf(q) + ' · ' + t('co.perCrate', { n: nf(n) }))}">${ci(c)}<b>${nc(q / n)}</b> <em>${SV.crate}</em></span>`;
+}
+function lineCost(x) {
+  if (!x.e.length) return '';
+  const raw = new Map();
+  let conv = false;
+  for (const [c, q, f] of x.e) {
+    if (f === 2) continue;   // liquides : pas d'équivalent brut
+    const u = qVal(c, q, f), src = VIA.get(c), k = src ? src[0] : c;
+    if (src) conv = true;
+    raw.set(k, (raw.get(k) || 0) + (src ? src[1] * u : u));
+  }
+  const rw = conv ? [...raw].sort(rank).map(([c, v]) => chip(c, v)).join('') : '';
+  return `<div class="co-lc">${x.e.map(([c, q, f]) => costChip(c, q, f)).join('')}${rw ? `<span class="co-lr" title="${te('co.rawNote')}"><span class="co-tag">${te('co.rawTag')}</span>${rw}</span>` : ''}</div>`;
+}
 const facTag = c => { const f = obj(c).fac; return f ? `<em class="co-f ${f === 'W' ? 'w' : 'c'}" title="${te('co.fac.' + f)}">${f}</em>` : ''; };
 const bName = b => nameOf(b.id);   // déjà échappé
 function unitLabel(r, n) {
@@ -331,8 +352,8 @@ function renderList() {
   }
   box.innerHTML = sections.join('') || `<p class="co-none">${te('co.none')}</p>`;
 }
-function lineMeta(r, n) {
-  const x = calc(r, n), m = [`<span>${bName(r.b)}${r.mod ? ' · ' + esc(r.mod.nom[li()] || r.mod.nom[0]) : ''}</span>`];
+function lineMeta(r, n, x = calc(r, n)) {
+  const m = [`<span>${bName(r.b)}${r.mod ? ' · ' + esc(r.mod.nom[li()] || r.mod.nom[0]) : ''}</span>`];
   if (r.u === 'crate') m.push(`<span>${te('co.gives', { n: nf(r.s[0][1] * n) })}</span>`);
   if (r.u === 'run' && r.s.length) m.push(`<span>→ ${esc(r.s.map(([c, q, f]) => nf(q * n) + (f === 2 ? ' L ' : ' ') + nameRaw(c)).join(', '))}${r.caisse ? ' · ' + te('co.inCrate') : ''}</span>`);
   if (x.t) m.push(`<span>${esc(fmtTime(x.t))}</span>`);
@@ -349,20 +370,21 @@ function renderOrder() {
   const box = ui.el.querySelector('#coord'); if (!box) return;
   const T = totals(), has = ST.order.length > 0;
   const need = T.deficit.map(([k, v]) => {
-    const [c, l] = k.split('|'), q = obj(c).qte;
-    const extra = !l && q > 1 && obj(c).cat && !FIRST.includes(c) && v % q === 0 ? ` <small>(${te('co.crates', { n: nf(v / q) })})</small>` : '';
+    // en caisses : toujours pour les matériaux (bmat 100, emat 40…), seulement si le compte est rond pour les objets
+    const [c, l] = k.split('|'), q = obj(c).qte, n = !l && q > 1 ? v / q : 0;
+    const extra = n && (!obj(c).cout || Number.isInteger(n)) ? ` <small>(${te(n === 1 ? 'co.crates1' : 'co.crates', { n: nc(n) })})</small>` : '';
     return `<div class="co-nd"><span class="ic">${ci(c)}</span><b>${nf(v)}${l ? ' L' : ''}</b><span>${nameOf(c)}${extra}</span></div>`;
   }).join('');
   const lines = ST.order.map(l => {
     const r = R.get(l.k); if (!r) return '';
-    const step = r.step || 1, n = bulk(r);
+    const step = r.step || 1, n = bulk(r), x = calc(r, l.n);
     const tipL = t('co.less') + (n ? '\n' + t('co.shiftTipLess', { n }) : ''), tipM = t('co.more') + (n ? '\n' + t('co.shiftTip', { n }) : '');
     return `<div class="co-ln" data-k="${esc(l.k)}">
       <span class="ic">${r.c ? ci(r.c) : `<span class="pw">${SV.bolt}</span>`}</span>
       <div class="co-lt"><b>${esc(title(r))}</b><small>${esc(unitLabel(r, l.n))}</small></div>
       <div class="co-qty"><button type="button" data-dec title="${esc(tipL)}" aria-label="${te('co.less')}">${SV.minus}</button><input type="number" inputmode="numeric" min="0" step="${step}" value="${l.n}" aria-label="${te('co.qty')} : ${esc(title(r))}"><button type="button" data-inc title="${esc(tipM)}" aria-label="${te('co.more')}">${SV.plus}</button></div>
       <button type="button" class="icon-btn co-x" data-del title="${te('co.remove')}" aria-label="${te('co.remove')}">${SV.close}</button>
-      <div class="co-lx">${lineMeta(r, l.n)}</div></div>`;
+      <div class="co-lx">${lineMeta(r, l.n, x)}</div>${lineCost(x)}</div>`;
   }).join('');
   const list = (rows, unitL = true) => rows.map(([k, v]) => { const [c, l] = k.split('|'); return `<li>${ci(c)}<span>${nameOf(c)}</span><b>${nf(v)}${unitL && l ? ' L' : ''}</b></li>`; }).join('');
   const kpis = [];

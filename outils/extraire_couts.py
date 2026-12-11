@@ -781,6 +781,10 @@ class Extract:
             cat = (d.get('ItemCategory') or '').split('::')[-1]
             if cat:
                 o['cat'] = cat
+            if cat == 'Supplies' and 'qte' not in o:  # materiaux : unites par caisse (bmat 100, emat 40...)
+                n = (IDD.get(c.lower()) or {}).get('QuantityPerCrate') or 0
+                if n > 1:
+                    o['qte'] = n
             if d.get('VehiclesPerCrateBonusQuantity'):  # vehicules en plus par caisse de MPF (Falchion)
                 o['bonus'] = d['VehiclesPerCrateBonusQuantity']
             ic = d.get('Icon')
