@@ -7,11 +7,12 @@ import * as BK from './bunker.js';
 import * as CO from './couts.js';
 import * as SK from './stock.js';
 import * as TD from './todo.js';
+import { burst, shower } from './confetti.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
-const STATUSES = ['dark', 'green', 'orange', 'red', 'empty'];
+const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
 const ROUTES = { accueil: 'home', carte: 'map', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', admin: 'admin' };
 const SLUG = { home: 'accueil', map: 'carte', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', admin: 'admin' };
 const TITLE = { home: 'nav.home', map: 'nav.map', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', admin: 'nav.admin' };
@@ -107,9 +108,11 @@ function hoursLeft(s) {
   return s.msup / s.conso - (now() - s.updatedAt) / 36e5;
 }
 const est = s => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now() - s.updatedAt) / 36e5);
-// plus de 6 jours de MSUP : ovale bleu sur la carte, volontairement absent des légendes et filtres
-const LONG_H = 144, isLong = s => !!s.updatedAt && hoursLeft(s) > LONG_H;
-function statusOf(s) { const h = hoursLeft(s); return h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : 'dark'; }
+// plus de 10 jours de MSUP (conso renseignée) : état « or » ; ensuite, plus de 6 jours (conso à 0 comprise) : ovale bleu
+// sur la carte, volontairement absent des légendes et filtres
+const GOLD_H = 240, LONG_H = 144;
+const isLong = s => { const h = hoursLeft(s); return !!s.updatedAt && h > LONG_H && !(h > GOLD_H && h !== Infinity); };
+function statusOf(s) { const h = hoursLeft(s); return h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : h > GOLD_H && h !== Infinity ? 'gold' : 'dark'; }
 function leftText(s) {
   if (!s.updatedAt) return t('left.never');
   const h = hoursLeft(s);
@@ -163,10 +166,38 @@ const langsHTML = () => `<div class="langs" role="group" aria-label="Langue">${L
 function bindLangs(root, after) {
   $$('[data-l]', root).forEach(b => b.addEventListener('click', () => { if (b.dataset.l === lang()) return; leaveMap(); setLang(b.dataset.l); after(); }));
 }
-function upsert(s) { const i = S.structures.findIndex(x => x.id === s.id); if (i >= 0) S.structures[i] = s; else S.structures.push(s); relink(); }
+function upsert(s) { const i = S.structures.findIndex(x => x.id === s.id); if (i >= 0) S.structures[i] = s; else S.structures.push(s); relink(); goldCheck(); }
 // structures liées à une icône de l'API (clé API -> structure)
 function relink() { S.links = new Map(S.structures.filter(s => s.apiKey).map(s => [s.apiKey, s])); }
 function dropStructure(id) { S.structures = S.structures.filter(x => x.id !== id); relink(); }
+/* ---------- or : plus de 10 jours de MSUP ---------- */
+// chaque navigateur fête une seule fois une structure qui passe en or (liste gardée dans le navigateur) ;
+// si elle repasse sous les 10 jours, elle sort de la liste et sera fêtée de nouveau
+const goldKey = () => isMock() ? 'krgg.gold.demo' : 'krgg.gold';
+function goldCheck() {
+  if (!S.lastSync) return;   // tant que la liste du Sheet n'est pas arrivée
+  const cur = S.structures.filter(s => statusOf(s) === 'gold').map(s => s.id), was = load(goldKey(), null);
+  try { localStorage.setItem(goldKey(), JSON.stringify(cur)); } catch (e) { return; }
+  if (!Array.isArray(was)) return;   // première visite : rien à fêter
+  const fresh = cur.filter(id => !was.includes(id)).map(byId).filter(Boolean);
+  if (fresh.length) setTimeout(() => celebrate(fresh), 250);
+}
+// toast, icône qui rebondit et confettis : depuis l'icône si une seule structure est à l'écran, sinon depuis les coins
+function celebrate(list) {
+  toast(list.length > 1 ? t('gold.many', { n: list.length }) : t('gold.one', { s: list[0].name }), 'gold');
+  let at = null;
+  if (S.page === 'map' && S.map) {
+    updateMarkers();
+    const box = S.map.getContainer().getBoundingClientRect();
+    list.forEach(s => {
+      const mk = markerOf(s.id), el = mk && mk.getElement() && $('.mk', mk.getElement());
+      if (el) { el.classList.remove('gnew'); void el.offsetWidth; el.classList.add('gnew'); setTimeout(() => el.classList.remove('gnew'), 1500); }
+      const p = S.map.latLngToContainerPoint(ll(s.x, s.y));
+      if (!at && p.x >= 0 && p.y >= 0 && p.x <= box.width && p.y <= box.height) at = [box.left + p.x, box.top + p.y];
+    });
+  }
+  if (at && list.length === 1) burst(at[0], at[1]); else shower();
+}
 
 /* ---------- démarrage et accès ---------- */
 async function boot() {
@@ -458,7 +489,7 @@ function sync() {
   S.sync = 'busy'; syncLabel();
   syncing = call('list').then(d => {
     S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
-    S.lastSync = Date.now(); S.sync = 'ok'; onData();
+    S.lastSync = Date.now(); S.sync = 'ok'; onData(); goldCheck();
   }).catch(x => {
     if (x.code === 'blocked' || OUT.includes(x.code)) { lost(x, t('err.auth')); return; }
     if (x.code === 'forbidden') { call('me').then(u => { S.user = u; enter(); }).catch(() => {}); return; }
@@ -493,6 +524,7 @@ function tick() {
   else if (S.page === 'todo') TD.tick();
   else if (S.page === 'tech') techTick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
+  goldCheck();   // le temps qui passe ne fait que sortir des structures de l'or
 }
 
 /* ---------- accueil ---------- */
@@ -507,7 +539,7 @@ function pageHome() {
   const counts = Object.fromEntries(STATUSES.map(k => [k, 0]));
   list.forEach(x => counts[x.st]++);
   const sorted = [...list].sort((a, b) => a.h - b.h);
-  const urgent = counts.red + counts.empty, ok = counts.dark + counts.green;
+  const urgent = counts.red + counts.empty, ok = counts.gold + counts.dark + counts.green;
   const name = S.user.pseudo || '?';
   const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
   const tag = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#c084fc'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#45e07f'];
@@ -542,7 +574,7 @@ const visible = (s, st) => !S.hide.types.includes(s.type) && !S.hide.statuses.in
 // une icône API suivie en MSUP est remplacée par le marqueur de la structure (tant que celui-ci est affiché)
 const shownLink = it => { const s = S.links.get(it.key); return !!s && visible(s, statusOf(s)); };
 const apiVisible = it => !S.hide.api.includes(W.catOf(it.t)) && !shownLink(it);
-const SC = { dark: '#1f7a43', green: '#45e07f', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
+const SC = { gold: '#e3ae35', dark: '#1f7a43', green: '#45e07f', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
 const PRESETS = ['#fd8c26', '#ffd447', '#45e07f', '#3fa7ff', '#c05cff', '#ff4fa3'];
 const CAT_ICON = { bases: 'TownBaseTier1', indus: 'Factory', logi: 'StorageFacility', res: 'Salvage', def: 'Fort' };
 const rgbaHex = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -1425,8 +1457,8 @@ function renderStats() {
       <div class="meter" role="img" aria-label="${te('stats.tShare', { p: share(b) })}"><b style="width:${share(b)}%"></b></div><span class="note">${te('stats.tShare', { p: share(b) })}</span></div>`;
   }).join('');
 
-  // autonomie : barres horizontales, repères à 15, 24, 48 et 72 h
-  const MAX = 96, G = [...L].sort((a, b) => a.h - b.h).slice(0, 14);
+  // autonomie : barres horizontales, repères à 15, 24, 48 et 72 h ; les 14 plus urgentes, puis celles en or (6 au plus)
+  const MAX = 96, byH = [...L].sort((a, b) => a.h - b.h), G = [...byH.slice(0, 14), ...byH.slice(14).filter(x => x.st === 'gold').slice(0, 6)];
   const tk = [15, 24, 48, 72].map(v => { const p = (v / MAX * 100).toFixed(2); return `linear-gradient(90deg,transparent ${p}%,var(--line) ${p}%,var(--line) calc(${p}% + 1px),transparent calc(${p}% + 1px))`; }).join(',');
   const gantt = G.length ? `<div class="gantt" style="--tk:${tk}">${G.map(x => {
       const w = x.h === Infinity ? 100 : Math.max(0, Math.min(100, x.h / MAX * 100));
@@ -1436,7 +1468,7 @@ function renderStats() {
 
   // les plus gourmandes
   const H = L.filter(x => x.c > 0).sort((a, b) => b.c - a.c).slice(0, 8);
-  const hungry = H.length ? `<div class="bars">${H.map(x => `<div class="bar"><span class="bl">${esc(x.s.name)}<small>${esc(x.s.region)}</small></span><span class="bt"><i style="width:${(x.c / H[0].c * 100).toFixed(1)}%"></i></span><b>${nf1(x.c)}/h</b></div>`).join('')}</div>` : empty;
+  const hungry = H.length ? `<div class="bars">${H.map(x => `<div class="bar${x.st === 'gold' ? ' s-gold' : ''}"><span class="bl">${esc(x.s.name)}<small>${esc(x.s.region)}</small></span><span class="bt"><i style="width:${(x.c / H[0].c * 100).toFixed(1)}%"></i></span><b>${nf1(x.c)}/h</b></div>`).join('')}</div>` : empty;
 
   // MSUP apportés par jour
   const d0 = new Date(T); d0.setHours(0, 0, 0, 0);
