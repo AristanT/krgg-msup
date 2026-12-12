@@ -86,6 +86,14 @@ export function initMock(meta) {
   save();
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(M)); }
+// liste de la carte, comme le script : version v, et « same » si le site a déjà cette version
+function listOut(now, v0) {
+  const d = { structures: M.structures.map(pub), recent: M.hist.slice(-15).reverse(), points: M.points };
+  const txt = JSON.stringify([d.structures, d.points, M.hist.length]);
+  let h = 2166136261; for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const v = h.toString(36);
+  return v0 && v0 === v ? { now, war: M.war, v, api: 2, same: true } : { now, war: M.war, v, api: 2, ...d };
+}
 const wait = v => new Promise(r => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 120));
 const est = (s, now) => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
 const find = id => { const s = M.structures.find(x => x.id === id); if (!s) throw new ApiError('not_found'); return s; };
@@ -402,8 +410,9 @@ async function mock(a, p) {
   let out;
   switch (a) {
     case 'me': out = pubMe(me()); break;
+    case 'boot': out = { user: pubMe(me()), list: listOut(now), api: 2 }; break;
     case 'logout': out = true; break;
-    case 'list': out = { now, war: M.war, structures: M.structures.map(pub), recent: M.hist.slice(-15).reverse(), points: M.points }; break;
+    case 'list': out = listOut(now, p.v); break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
     case 'update': out = pub(apply(find(p.id), vals(p), now)); break;
     case 'link': {
@@ -445,7 +454,11 @@ async function mock(a, p) {
       out = q; break;
     }
     case 'pointDelete': M.points = M.points.filter(x => x.id !== p.id); out = true; break;
-    case 'move': { const s = own(find(p.id)); if (s.apiKey) throw new ApiError('forbidden'); s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); out = pub(s); break; }
+    case 'move': {   // une structure (id) ou plusieurs (ids), tout ou rien
+      const list = (Array.isArray(p.ids) ? p.ids : [p.id]).map(id => { const s = own(find(id)); if (s.apiKey) throw new ApiError('forbidden'); return s; });
+      list.forEach(s => { s.x = Math.round(p.x); s.y = Math.round(p.y); s.region = p.region || ''; log(s, 'move', null, null); });
+      out = Array.isArray(p.ids) ? list.map(pub) : pub(list[0]); break;
+    }
     case 'delete': { const s = own(find(p.id)); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
     case 'users': out = M.users.map(aview); break;
     case 'setRole': {

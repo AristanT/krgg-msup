@@ -28,7 +28,10 @@ const S = {
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null, techLog: techLogEmpty(),
-  bk: null, stock: { view: '', hex: '', town: '' }, navHex: ''
+  bk: null, stock: { view: '', hex: '', town: '' }, navHex: '',
+  // listV : version de la liste reçue (le script répond « same » si rien n'a changé) ; apiV : 2 = script avec cache ;
+  // pend : saisies en cours d'envoi ; wgen : compteur d'écritures (une synchro partie avant une écriture est ignorée)
+  listV: '', apiV: 1, primed: null, pend: 0, wgen: 0, again: false, meAt: 0, meBusy: false
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
@@ -217,7 +220,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -231,15 +234,42 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   // photo Discord introuvable : initiale à la place
   document.addEventListener('error', e => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('avatar')) { const sp = document.createElement('span'); sp.className = i.className; sp.textContent = i.dataset.i || '?'; i.replaceWith(sp); } }, true);
-  if (isMock()) { window.__krgg = S; S.user = await call('me'); return enter(); }
+  // saisie pas encore envoyée : le navigateur demande avant de fermer la page
+  window.addEventListener('beforeunload', e => { if (S.pend) { e.preventDefault(); e.returnValue = ''; } });
+  if (isMock()) { window.__krgg = S; return start(); }
   const qs = new URLSearchParams(location.search);
   if (qs.has('code') || qs.has('error')) return discordBack(qs);
   if (!session.get()) return gate();
-  try { S.user = await call('me'); enter(); } catch (x) { lost(x); }
+  start();
+}
+// démarrage : utilisateur et liste en un seul appel (boot) ; script Google pas encore à jour : me, puis la liste
+async function start() {
+  try {
+    const d = await call('boot');
+    S.user = d.user; S.apiV = d.api || 1; S.primed = d.list || null;
+    enter();
+    setTimeout(() => meCheck(true), 3000);   // profil Discord et « vu le », en arrière-plan
+  } catch (x) {
+    if (x.code !== 'forbidden' && x.code !== 'unknown_action') return lost(x);
+    try { S.user = await call('me'); S.meAt = Date.now(); enter(); } catch (y) { lost(y); }
+  }
+}
+// profil Discord relu en arrière-plan, au plus toutes les 30 min (grade, photo ; accès retiré si la personne a quitté le serveur)
+function meCheck(force) {
+  if (isMock() || !S.user || S.meBusy || (!force && Date.now() - S.meAt < 30 * 60e3)) return;
+  S.meBusy = true;
+  call('me').then(u => {
+    S.meAt = Date.now();
+    const role = S.user && S.user.role;
+    S.user = u;
+    if (u.role !== role) enter();   // rôle changé : menu refait (ou page d'attente)
+  }).catch(x => { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x, t('err.auth')); })
+    .finally(() => { S.meBusy = false; });
 }
 // session refusée : bloqué, plus sur le serveur Discord, plus de grade, ou expirée
 const OUT = ['auth', 'not_member', 'no_role'];
 function lost(x, msg) {
+  S.listV = '';
   if (x.code === 'blocked') return blocked();
   if (OUT.includes(x.code)) session.clear();
   gate(x.code === 'auth' ? (msg || '') : loginErr(x));
@@ -252,11 +282,23 @@ function enter() {
   if (S.user.role === 'blocked') return blocked();
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
-  sync().then(route);
+  const first = S.primed; S.primed = null;
+  (first ? Promise.resolve().then(() => gotList(first)) : sync()).then(route);
   if (stockOn()) SK.load().then(stockData).catch(() => {});
   TD.load().then(todoNav).catch(() => {});
+  // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
-  S.timers.push(setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {}); } }, 60000), setInterval(tick, 30000),
+  let n = 0;
+  S.timers.push(setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    n++;
+    if (S.apiV >= 2 || n % 2 === 0) sync();
+    if (n % 2) return;
+    if (S.page === 'tech') techLogLoad(true).catch(() => {});
+    if (S.page === 'stock') SK.refresh();
+    if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
+    meCheck();
+  }, 30000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
@@ -278,7 +320,7 @@ async function discordBack(qs) {
   if (e) return e !== 'access_denied' && o.p === 'none' ? discordGo('consent') : gate(t('login.cancel'));
   if (!o.s || o.s !== qs.get('state')) return gate(t('login.state'));
   gate('', true);
-  try { const d = await call('login', { code: qs.get('code') }); session.set(d.session); S.user = d.user; enter(); }
+  try { const d = await call('login', { code: qs.get('code') }); session.set(d.session); S.user = d.user; S.meAt = Date.now(); enter(); }
   catch (x) { if (x.code === 'blocked') blocked(); else gate(loginErr(x)); }
 }
 
@@ -292,7 +334,7 @@ async function gate(msg = '', wait = false) {
     <p class="gate-err" id="gerr" role="alert">${esc(msg)}</p>
     ${langsHTML()}<a class="link gate-privacy" href="confidentialite.html">${te('privacy')}</a></div></div>`;
   bindLangs(document, () => gate(msg, wait));
-  if (isMock()) { $('#demo').addEventListener('click', async () => { S.user = await call('me'); enter(); }); return; }
+  if (isMock()) { $('#demo').addEventListener('click', () => start()); return; }
   const b = $('#dlogin'); if (b) b.addEventListener('click', () => { b.disabled = true; discordGo(); });
 }
 
@@ -342,7 +384,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset();
+  session.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset();
   gate();
 }
 
@@ -459,8 +501,8 @@ function warChip() {
 const warDay = () => S.war.start ? Math.max(1, Math.floor((now() - S.war.start) / 864e5) + 1) : 1;
 function syncLabel() {
   const el = $('#sync'); if (!el) return;
-  el.className = 'sync ' + S.sync;
-  el.textContent = S.sync === 'err' ? t('sync.err') : S.sync === 'busy' && !S.lastSync ? t('sync.busy') : t('sync.ok', { t: ago(S.lastSync + S.offset) });
+  el.className = 'sync ' + (S.pend ? 'busy' : S.sync);
+  el.textContent = S.pend ? t('sync.saving') : S.sync === 'err' ? t('sync.err') : S.sync === 'busy' && !S.lastSync ? t('sync.busy') : t('sync.ok', { t: ago(S.lastSync + S.offset) });
   el.title = el.textContent;
 }
 function route() {
@@ -498,18 +540,38 @@ function pageTodo() { TD.mount($('#view')); }
 /* ---------- synchronisation ---------- */
 let syncing = null;
 function sync() {
-  if (syncing) return syncing;
+  if (syncing) { S.again = true; return syncing; }
+  const gen = S.wgen;
   S.sync = 'busy'; syncLabel();
-  syncing = call('list').then(d => {
-    S.offset = d.now - Date.now(); S.war = d.war; S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
-    S.lastSync = Date.now(); S.sync = 'ok'; onData(); goldCheck();
+  syncing = call('list', S.listV ? { v: S.listV } : {}).then(d => {
+    // une saisie est partie pendant cette synchro : sa réponse est plus récente, nouvelle synchro juste après
+    if (S.pend || gen !== S.wgen) { S.again = true; return; }
+    gotList(d);
   }).catch(x => {
     if (x.code === 'blocked' || OUT.includes(x.code)) { lost(x, t('err.auth')); return; }
     if (x.code === 'forbidden') { call('me').then(u => { S.user = u; enter(); }).catch(() => {}); return; }
     S.sync = 'err';
-  }).finally(() => { syncing = null; syncLabel(); });
+  }).finally(() => {
+    syncing = null; syncLabel();
+    if (S.again && !S.pend && S.user) { S.again = false; sync(); }
+  });
   return syncing;
 }
+// liste reçue (synchro ou démarrage) ; same : rien n'a changé depuis la version qu'on a
+function gotList(d) {
+  S.offset = d.now - Date.now(); S.war = d.war; S.apiV = d.api || S.apiV;
+  S.lastSync = Date.now(); S.sync = 'ok'; syncLabel();
+  if (d.same) { warChip(); return; }
+  S.listV = d.v || '';
+  S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
+  onData(); goldCheck();
+}
+// écriture (saisie, déplacement…) : comptée pour la synchro et le libellé « Enregistrement… »
+async function write(a, p) {
+  S.wgen++; pend(1);
+  try { return await call(a, p); } finally { pend(-1); }
+}
+function pend(k) { S.pend = Math.max(0, S.pend + k); syncLabel(); }
 function onData() {
   warChip();
   if (!$('#view') || !$('#view').firstElementChild || $('#view .loading')) return;
@@ -1003,11 +1065,21 @@ async function doMerge(ids) {
   const plan = mergePlan(ids.map(byId).filter(Boolean));
   if (plan.err) { toast(plan.err, 'err'); return; }
   const b = $('#gmerge'); if (b) b.disabled = true;
-  try {
-    for (const s of plan.go) upsert(await call('move', { id: s.id, x: plan.to.x, y: plan.to.y, region: plan.to.region }));
-    toast(t('grp.done'));
-  } catch (x) { toast(errText(x), 'err'); sync(); }
+  const run = moveAll(plan.go.map(s => s.id), plan.to.x, plan.to.y, plan.to.region);
   openCard(plan.to.id, false);
+  try { await run; toast(t('grp.done')); } catch (x) { toast(errText(x), 'err'); sync(); openCard(plan.to.id, false); }
+}
+// déplacer une ou plusieurs structures au même endroit : affiché tout de suite, un seul appel avec le script à jour
+async function moveAll(ids, x, y, region) {
+  const prev = ids.map(byId).filter(Boolean);
+  prev.forEach(s => upsert({ ...s, x, y, region }));
+  if (S.page === 'map') updateMarkers();
+  try {
+    if (S.apiV >= 2 && ids.length > 1) (await write('move', { ids, x, y, region })).forEach(upsert);
+    else for (const id of ids) upsert(await write('move', { id, x, y, region }));
+    sync();
+  } catch (e) { prev.forEach(upsert); throw e; }
+  finally { if (S.page === 'map') { updateMarkers(); refreshCard(); } }
 }
 function cardHTML(s, many = false) {
   const st = statusOf(s), it = s.apiKey ? apiByKey(s.apiKey) : null, id = esc(s.id);
@@ -1058,11 +1130,22 @@ async function saveCard(e, id) {
   err.textContent = '';
   if (!m && !c) { err.textContent = t('card.noChange'); return; }
   if ((m && !(Number(m) >= 0)) || (c && !(Number(c) >= 0))) { err.textContent = t('err.invalid_number'); return; }
-  const b = $('button[type=submit]', f); b.disabled = true;
+  const prev = byId(id); if (!prev) return;
+  // affichée tout de suite, calculée comme le fera le script ; remise comme avant si le script refuse
+  const next = { ...prev, msup: m ? Math.round(Number(m)) : Math.round(est(prev)), conso: c ? Math.round(Number(c) * 10) / 10 : prev.conso, updatedAt: now(), updatedBy: S.user.pseudo };
+  upsert(next); toast(t('card.saved')); reopen(id); if (S.page === 'map') updateMarkers();
   try {
-    const s = await call('update', { id, msup: m || undefined, conso: c || undefined });
-    upsert(s); toast(t('card.saved')); reopen(id); sync();
-  } catch (x) { err.textContent = errText(x); b.disabled = false; }
+    const s = await write('update', { id, msup: m || undefined, conso: c || undefined });
+    if (byId(id) === next) upsert(s);   // pas de saisie plus récente sur la même structure entre-temps
+    if (S.page === 'map') { updateMarkers(); refreshCard(); }
+    sync();
+  } catch (x) {
+    if (byId(id) === next) upsert(prev);
+    if (S.page === 'map') updateMarkers();
+    const sec = S.card && S.card.k === 'structure' && S.card.ids.includes(id) ? (reopen(id), $(`#cardin .cmem[data-id="${CSS.escape(id)}"]`)) : null;
+    if (sec) { $('[name=msup]', sec).value = m; $('[name=conso]', sec).value = c; $('.ferr', sec).textContent = errText(x); }
+    else toast(errText(x), 'err');
+  }
 }
 function typePicker(cur) {
   const list = MAKE.includes(cur) ? MAKE : [...MAKE, cur];
@@ -1099,7 +1182,7 @@ function editCard(id) {
     e.preventDefault();
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      upsert(await call('edit', { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined }));
+      upsert(await write('edit', { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined }));
       toast(t('admin.saved')); openCard(back, false);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
@@ -1121,17 +1204,18 @@ async function moved(mk) {
   if (!region) { toast(t('map.outside'), 'err'); cancelMode(); return; }
   mk.dragging.disable(); S.mode = null; hint();
   const x = Math.round(p.x), y = Math.round(p.y);
-  try { for (const id of ids) upsert(await call('move', { id, x, y, region })); toast(t('card.moved')); }
-  catch (e) { toast(errText(e), 'err'); sync(); }
   mk._mv = false; S.moveIds = null;
+  const run = moveAll(ids, x, y, region);
   openCard(ids[0], false);
+  try { await run; toast(t('card.moved')); }
+  catch (e) { toast(errText(e), 'err'); sync(); openCard(ids[0], false); }
 }
 async function removeStructure(id) {
   const s = byId(id); if (!s) return;
   const lk = !!s.apiKey;
   if (!await ask({ title: t(lk ? 'link.stopQ' : 'card.deleteQ', { s: s.name }), text: t(lk ? 'link.stopT' : 'card.deleteT'), ok: t(lk ? 'link.stop' : 'card.delete'), danger: true })) return;
   try {
-    await call('delete', { id }); dropStructure(id);
+    await write('delete', { id }); dropStructure(id);
     const rest = S.card && S.card.k === 'structure' ? S.card.ids.filter(x => x !== id && byId(x)) : [];
     if (rest.length) openCard(rest, false); else closeCard();
     toast(t(s.apiKey ? 'link.stopped' : 'card.deleted'));
@@ -1158,7 +1242,7 @@ function openCreate(x, y, region) {
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      const s = await call('create', { type: f.dataset.type, name: f.name.value, note: f.note.value, region, x, y, range: f.dataset.type === 'tunnel' ? f.range.value : undefined });
+      const s = await write('create', { type: f.dataset.type, name: f.name.value, note: f.note.value, region, x, y, range: f.dataset.type === 'tunnel' ? f.range.value : undefined });
       upsert(s); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null; toast(t('create.done')); openCard(s.id);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
@@ -1180,7 +1264,7 @@ function openReserveCard(id) {
   $('#rmove').addEventListener('click', () => { const mk = S.rmarkers.get(id); if (!mk) return; S.mode = 'moveReserve'; mk.dragging.enable(); hint(t('map.moveHint')); });
   $('#rdel').addEventListener('click', async () => {
     if (!await ask({ title: t('res.deleteQ', { s: p.name }), ok: t('card.delete'), danger: true })) return;
-    try { await call('pointDelete', { id }); S.points = S.points.filter(x => x.id !== id); markIndex(); closeCard(); renderReserveList(); toast(t('res.deleted')); }
+    try { await write('pointDelete', { id }); S.points = S.points.filter(x => x.id !== id); markIndex(); closeCard(); renderReserveList(); toast(t('res.deleted')); }
     catch (x) { toast(errText(x), 'err'); }
   });
 }
@@ -1198,7 +1282,7 @@ function editReserve(id) {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
-    try { upsertPoint(await call('pointEdit', { id, name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '' })); toast(t('admin.saved')); updateReserves(); renderReserveList(); openReserveCard(id); }
+    try { upsertPoint(await write('pointEdit', { id, name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '' })); toast(t('admin.saved')); updateReserves(); renderReserveList(); openReserveCard(id); }
     catch (x) { $('#ferr').textContent = errText(x); }
   });
   f.name.focus();
@@ -1208,7 +1292,7 @@ async function movedReserve(id) {
   const mk = S.rmarkers.get(id), p = xy(mk.getLatLng()), region = regionAt(p.x, p.y);
   if (!region) { toast(t('map.outside'), 'err'); cancelMode(); return; }
   mk.dragging.disable(); S.mode = null; hint();
-  try { upsertPoint(await call('pointEdit', { id, x: Math.round(p.x), y: Math.round(p.y), region })); toast(t('card.moved')); updateReserves(); renderReserveList(); openReserveCard(id); }
+  try { upsertPoint(await write('pointEdit', { id, x: Math.round(p.x), y: Math.round(p.y), region })); toast(t('card.moved')); updateReserves(); renderReserveList(); openReserveCard(id); }
   catch (x) { toast(errText(x), 'err'); const q = S.points.find(z => z.id === id); if (q) mk.setLatLng(ll(q.x, q.y)); }
 }
 function openCreateReserve(x, y, region) {
@@ -1227,7 +1311,7 @@ function openCreateReserve(x, y, region) {
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      const p = await call('pointCreate', { kind: 'reserve', name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '', region, x, y });
+      const p = await write('pointCreate', { kind: 'reserve', name: f.name.value, note: f.note.value, color: f.used.checked ? f.color.value : '', region, x, y });
       upsertPoint(p); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null;
       toast(t('res.created')); updateReserves(); renderReserveList(); openReserveCard(p.id);
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
@@ -1278,7 +1362,7 @@ function openApiCard(key) {
   f.reserve.addEventListener('change', () => { $('.resname', f).hidden = !f.reserve.checked; });
   const done = msg => { markIndex(); if (S.apiLayer) S.apiLayer.redraw(); renderReserveList(); toast(msg); openApiCard(key); };
   if ($('#aunmark')) $('#aunmark').addEventListener('click', async () => {
-    try { await call('pointDelete', { id: m.id }); S.points = S.points.filter(x => x.id !== m.id); done(t('api.removed')); }
+    try { await write('pointDelete', { id: m.id }); S.points = S.points.filter(x => x.id !== m.id); done(t('api.removed')); }
     catch (x) { $('#ferr').textContent = errText(x); }
   });
   f.addEventListener('submit', async e => {
@@ -1288,8 +1372,8 @@ function openApiCard(key) {
     const data = { color: used ? f.color.value : '', reserve, name: reserve ? f.name.value.trim() : '', note: f.note.value };
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
-      const p = m ? await call('pointEdit', { id: m.id, ...data })
-        : await call('pointCreate', { kind: 'api', apiKey: key, region, x: Math.round(it.x), y: Math.round(it.y), ...data });
+      const p = m ? await write('pointEdit', { id: m.id, ...data })
+        : await write('pointCreate', { kind: 'api', apiKey: key, region, x: Math.round(it.x), y: Math.round(it.y), ...data });
       upsertPoint(p); done(t('api.saved'));
     } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
   });
@@ -1307,7 +1391,7 @@ function bindLink(it, type) {
     const b = $('button[type=submit]', f); b.disabled = true;
     try {
       const name = (await W.placeName(it)) || it.region;
-      const s = await call('link', { apiKey: it.key, type, name, region: it.region, x: Math.round(it.x), y: Math.round(it.y), msup: m, conso: c });
+      const s = await write('link', { apiKey: it.key, type, name, region: it.region, x: Math.round(it.x), y: Math.round(it.y), msup: m, conso: c });
       upsert(s); toast(t('link.done')); openCard(s.id); sync();
     } catch (x) { err.textContent = errText(x); b.disabled = false; }
   });
@@ -2448,7 +2532,7 @@ function bindAdmin() {
   if (we) we.addEventListener('click', async () => {
     const n = S.war.n;
     if (!await ask({ title: t('admin.warEndQ', { n }), text: t('admin.warEndT', { n }), ok: t('admin.warEnd'), danger: true })) return;
-    try { S.war = await call('warEnd'); S.hist = null; S.points = []; markIndex(); toast(t('admin.warEnded', { n })); await sync(); renderAdmin(); }
+    try { S.war = await call('warEnd'); S.hist = null; S.points = []; S.listV = ''; markIndex(); toast(t('admin.warEnded', { n })); await sync(); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   });
   $$('[data-r]', box).forEach(b => b.addEventListener('click', () => setRole(b.dataset.e, b.dataset.r)));
@@ -2456,7 +2540,7 @@ function bindAdmin() {
   $$('[data-del]', box).forEach(b => b.addEventListener('click', async () => {
     const s = byId(b.dataset.del); if (!s) return;
     if (!await ask({ title: t('card.deleteQ', { s: s.name }), text: t('card.deleteT'), ok: t('card.delete'), danger: true })) return;
-    try { await call('delete', { id: s.id }); dropStructure(s.id); toast(t('card.deleted')); renderAdmin(); }
+    try { await write('delete', { id: s.id }); dropStructure(s.id); toast(t('card.deleted')); renderAdmin(); }
     catch (x) { toast(errText(x), 'err'); }
   }));
 }

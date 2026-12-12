@@ -19,8 +19,16 @@ const DC_RANKS = [
 // admins de l'appli d'office : admin, modo, Foxhole GM, Officer FOX
 const DC_ADMINS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];
 const DC_NAMES = { '1063679626884436050': 'Admin', '1447590668083003493': 'Modo' }; // noms de secours (le reste : DC_RANKS)
-const DC_SYNC = 30 * 6e4;                                   // profil Discord relu au plus toutes les 30 min
+const DC_SYNC = 30 * 6e4;                                   // profil Discord relu au plus toutes les 30 min (action me, appelee en arriere-plan par le site)
+const DC_SYNC_MAX = 2 * 36e5;                               // autres actions : profil relu seulement s'il date de plus de 2 h (le site n'attend pas Discord)
 const SESSION_DAYS = 30;
+const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
+/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech.
+   Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
+   dans le Sheet des stockpiles : visible au plus tard apres CACHE_TTL, ou tout de suite en lancant viderCache() depuis l'editeur. */
+const CACHE_TTL = 600;                                      // 10 min
+const CACHE_PART = 30000;                                   // caracteres par morceau (CacheService : 100 Ko par cle)
+const CACHE_MAX = 40;                                       // morceaux au plus par donnee
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const LINKS = ['townhall', 'relic', 'safehouse']; // batiments de la carte de guerre suivis par les membres
 const MAKE = ['tunnel', 'bunker', 'encampment']; // structures qu'un membre pose a la main sur la carte
@@ -58,6 +66,7 @@ function setup() {
     setConfig_('guerre_active', false);
     setConfig_('guerre_debut', '');
   }
+  viderCache();
   Logger.log('OK - onglets prets, proprietaire (Discord) : ' + DC_OWNER);
 }
 
@@ -74,7 +83,20 @@ function doPost(e) {
   } catch (err) {
     out = { ok: false, error: String((err && err.message) || err) };
   }
+  try { flushDirty_(); } catch (err) { console.warn('Cache : ' + err); }
   return json_(out);
+}
+
+// modification faite a la main dans le Sheet principal : le site la voit tout de suite
+function onEdit() {
+  try { viderCache(); } catch (err) { /* le cache expire tout seul apres CACHE_TTL */ }
+}
+
+// a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
+function viderCache() {
+  const all = [];
+  ['U', 'C', 'L', 'SK', 'TD', 'TK'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  cache_().removeAll(all);
 }
 
 function json_(o) {
@@ -84,12 +106,15 @@ function json_(o) {
 function route_(req) {
   const a = req.action;
   if (a === 'login') return login_(req);
-  const u = auth_(req.session);
-  touch_(u);
-  if (a === 'me') return pub_(u);
-  if (a === 'logout') { PropertiesService.getScriptProperties().deleteProperty('s_' + req.session); return true; }
+  prefetch_(req.session, a);
+  // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour
+  const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
+  if (a === 'me') { touch_(u); return pub_(u); }
+  // boot : demarrage du site, utilisateur et liste en un seul appel
+  if (a === 'boot') return { user: pub_(u), list: u.role === 'member' || u.role === 'admin' ? list_(u, req) : null, api: API_V };
+  if (a === 'logout') { dropSession_(req.session); return true; }
   if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
-  if (a === 'list') return list_(u);
+  if (a === 'list') return list_(u, req);
   if (a === 'update') return update_(u, req);
   if (a === 'link') return link_(u, req);
   if (a === 'history') return { now: Date.now(), war: war_(), rows: history_() };
@@ -133,6 +158,7 @@ function login_(req) {
   dcTokSave_(id, tk.json);
   return locked_(function () {
     const key = 'd:' + id;
+    dirty_('U'); // lecture a jour du Sheet (numeros de ligne), cache vide a la fin
     let u = getUser_(key);
     if (!u) {
       usersHead_();
@@ -143,52 +169,88 @@ function login_(req) {
     if (u.role === 'blocked') throw new Error('blocked');
     purgeSessions_();
     const sid = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-    PropertiesService.getScriptProperties().setProperty('s_' + sid, JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 }));
+    const raw = JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 });
+    PropertiesService.getScriptProperties().setProperty('s_' + sid, raw);
+    try { cache_().put('s_' + sid, raw, 21600); } catch (e) { /* relue dans les proprietes */ }
     return { session: sid, user: pub_(u) };
   });
 }
 
-function auth_(sid) {
+// max : age au-dela duquel le profil Discord est relu (DC_SYNC pour me, DC_SYNC_MAX pour le reste)
+function auth_(sid, max) {
   if (!sid) throw new Error('auth');
-  const p = PropertiesService.getScriptProperties();
-  const raw = p.getProperty('s_' + sid);
-  if (!raw) throw new Error('auth');
-  const s = JSON.parse(raw);
-  if (s.x < Date.now()) { p.deleteProperty('s_' + sid); throw new Error('auth'); }
+  const s = session_(sid);
+  if (!s) throw new Error('auth');
+  if (s.x < Date.now()) { dropSession_(sid); throw new Error('auth'); }
   const u = getUser_(s.e);
   // anciennes sessions Google : fermees, il faut se reconnecter avec Discord
-  if (!u || String(s.e).indexOf('d:') !== 0) { p.deleteProperty('s_' + sid); throw new Error('auth'); }
+  if (!u || String(s.e).indexOf('d:') !== 0) { dropSession_(sid); throw new Error('auth'); }
   if (u.role === 'blocked') throw new Error('blocked');
-  return dcFresh_(u);
+  return dcFresh_(u, max || DC_SYNC_MAX);
+}
+
+// session : dans le cache (6 h), sinon dans les proprietes du script
+function session_(sid) {
+  const k = 's_' + sid;
+  let raw = cacheGet1_(k);
+  if (!raw) {
+    raw = PropertiesService.getScriptProperties().getProperty(k);
+    if (raw) { try { cache_().put(k, raw, 21600); } catch (e) { /* relue la prochaine fois */ } }
+  }
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+function dropSession_(sid) {
+  PropertiesService.getScriptProperties().deleteProperty('s_' + sid);
+  try { cache_().remove('s_' + sid); } catch (e) { /* expire tout seul */ }
 }
 
 function purgeSessions_() {
   const p = PropertiesService.getScriptProperties();
   const all = p.getProperties();
-  const now = Date.now();
+  const now = Date.now(), gone = [];
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('s_') !== 0) return;
-    try { if (JSON.parse(all[k]).x < now) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+    let dead = true;
+    try { dead = JSON.parse(all[k]).x < now; } catch (e) { dead = true; }
+    if (dead) { p.deleteProperty(k); gone.push(k); }
   });
+  if (gone.length) { try { cache_().removeAll(gone); } catch (e) { /* expire tout seul */ } }
 }
 
 function killSessions_(email) {
   const p = PropertiesService.getScriptProperties();
-  const all = p.getProperties();
+  const all = p.getProperties(), gone = [];
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('s_') !== 0) return;
-    try { if (JSON.parse(all[k]).e === email) p.deleteProperty(k); } catch (e) { p.deleteProperty(k); }
+    let kill = true;
+    try { kill = JSON.parse(all[k]).e === email; } catch (e) { kill = true; }
+    if (kill) { p.deleteProperty(k); gone.push(k); }
   });
+  if (gone.length) { try { cache_().removeAll(gone); } catch (e) { /* expire tout seul */ } }
 }
 
+// « vu le » : au plus toutes les 10 min, seulement si la ligne est toujours celle de la personne (lignes supprimees a la main)
 function touch_(u) {
-  if (Date.now() - u.lastSeen > 6e5) sheet_('Utilisateurs').getRange(u.row, 5).setValue(new Date());
+  if (Date.now() - u.lastSeen <= 6e5) return;
+  const sh = sheet_('Utilisateurs');
+  if (String(sh.getRange(u.row, 1).getValue()).toLowerCase() !== u.email) return;
+  sh.getRange(u.row, 5).setValue(new Date());
 }
 
 /* ---------- Utilisateurs ---------- */
+// onglet Utilisateurs : en cache ; une ecriture appelle dirty_('U') avant de lire, pour avoir les bons numeros de ligne
+let USERS_ = null;
+function usersRows_() {
+  if (TOUCHED_.U) return rows_('Utilisateurs'); // modifie pendant cet appel : toujours relu
+  if (USERS_ === null) USERS_ = cached_('U', function () { return rows_('Utilisateurs'); });
+  return USERS_;
+}
+
 function getUser_(email) {
   email = String(email || '').toLowerCase();
-  const r = rows_('Utilisateurs');
+  const r = usersRows_();
   for (let i = 0; i < r.length; i++) if (String(r[i][0]).toLowerCase() === email) return userObj_(r[i], i + 2);
   return null;
 }
@@ -358,7 +420,7 @@ function dcSnow_(id) {
 let DC_ROLES_ = null;
 function dcRoles_() {
   if (DC_ROLES_) return DC_ROLES_;
-  const c = CacheService.getScriptCache(), hit = c.get('dc_roles');
+  const c = CacheService.getScriptCache(), hit = cacheGet1_('dc_roles');
   if (hit) { try { DC_ROLES_ = JSON.parse(hit); return DC_ROLES_; } catch (e) { DC_ROLES_ = null; } }
   const m = {};
   const r = dcBot_() ? dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true }) : { code: 0 };
@@ -393,6 +455,7 @@ function dcAdmin_(roles) {
 
 // enregistre le profil Discord ; role de l'appli : admin d'office avec un role admin / modo / GM / officier, sinon membre une fois valide
 function dcApply_(u, pr) {
+  dirty_('U');
   const sh = sheet_('Utilisateurs'), raw = String(sh.getRange(u.row, 3).getValue());
   // le role choisi dans Admin est garde (admin a la main compris) ; un admin d'office par Discord est inscrit membre :
   // s'il perd ce role Discord, il reste membre sans repasser par la validation
@@ -406,9 +469,10 @@ function dcApply_(u, pr) {
   return getUser_(u.email);
 }
 
-// profil relu au plus toutes les 30 min : grade et photo a jour ; acces retire si la personne quitte le serveur ou perd son grade
-function dcFresh_(u) {
-  if (Date.now() - u.sync < DC_SYNC) return u;
+// profil relu au plus toutes les 30 min (max : DC_SYNC pour me, DC_SYNC_MAX pour le reste) : grade et photo a jour ;
+// acces retire si la personne quitte le serveur ou perd son grade
+function dcFresh_(u, max) {
+  if (Date.now() - u.sync < max) return u;
   const id = u.email.slice(2), own = u.email === owner_(), P = PropertiesService.getScriptProperties();
   let rd;
   try {
@@ -423,22 +487,35 @@ function dcFresh_(u) {
       throw e;
     }
     // Discord ne repond pas ou bloque : on garde l'acces, nouvel essai dans 5 min
-    sheet_('Utilisateurs').getRange(u.row, 12).setValue(new Date(Date.now() - DC_SYNC + 5 * 6e4));
+    locked_(function () {
+      dirty_('U');
+      const f = getUser_(u.email);
+      if (f) sheet_('Utilisateurs').getRange(f.row, 12).setValue(new Date(Date.now() - DC_SYNC + 5 * 6e4));
+    });
     return u;
   }
   const pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
   if (!own && (!pr || !dcAllowed_(pr.roles))) {
     locked_(function () {
+      dirty_('U');
+      const f = getUser_(u.email);
       const sh = sheet_('Utilisateurs');
-      if (u.role !== 'blocked') sh.getRange(u.row, 3).setValue('pending'); // un admin devra le revalider
-      if (pr) sh.getRange(u.row, 9).setValue(JSON.stringify(pr.roles));
-      sh.getRange(u.row, 12).setValue(new Date());
+      if (f) {
+        if (f.role !== 'blocked') sh.getRange(f.row, 3).setValue('pending'); // un admin devra le revalider
+        if (pr) sh.getRange(f.row, 9).setValue(JSON.stringify(pr.roles));
+        sh.getRange(f.row, 12).setValue(new Date());
+      }
       killSessions_(u.email);
       P.deleteProperty('dt_' + id);
     });
     throw new Error(pr ? 'no_role' : 'not_member');
   }
-  return locked_(function () { return dcApply_(u, pr || dcBasic_(rd.me)); });
+  return locked_(function () {
+    dirty_('U');
+    const f = getUser_(u.email);
+    if (!f) throw new Error('auth');
+    return dcApply_(f, pr || dcBasic_(rd.me));
+  });
 }
 
 let SALT_ = null;
@@ -456,7 +533,7 @@ function uid_(email) {
 function target_(req) {
   const id = String(req.id || '');
   if (/^[0-9a-f]{20}$/.test(id)) {
-    const r = rows_('Utilisateurs');
+    const r = usersRows_();
     for (let i = 0; i < r.length; i++) if (r[i][0] && uid_(String(r[i][0]).toLowerCase()) === id) return userObj_(r[i], i + 2);
   }
   if (req.email) return getUser_(req.email);
@@ -467,6 +544,7 @@ function target_(req) {
 function setRole_(u, req) {
   if (['member', 'admin', 'blocked'].indexOf(req.role) < 0) throw new Error('invalid_text');
   return locked_(function () {
+    dirty_('U');
     const t = target_(req);
     if (!t) throw new Error('not_found');
     if (t.email === u.email) throw new Error('self');
@@ -484,7 +562,7 @@ let NAMES_ = null;
 function names_() {
   if (NAMES_ === null) {
     NAMES_ = {};
-    rows_('Utilisateurs').forEach(function (r) { if (r[0]) NAMES_[String(r[0]).toLowerCase()] = String(r[1] || ''); });
+    usersRows_().forEach(function (r) { if (r[0]) NAMES_[String(r[0]).toLowerCase()] = String(r[1] || ''); });
   }
   return NAMES_;
 }
@@ -495,11 +573,26 @@ function who_(v) {
 }
 
 /* ---------- Structures ---------- */
-function list_(u) {
-  return {
-    now: Date.now(), war: war_(), structures: structures_().map(function (s) { return strPub_(s, u); }), recent: recent_(15),
-    points: points_().map(function (p) { return strPub_(p); })
-  };
+/* Liste de la carte : structures, points et 15 dernieres saisies, en cache (cle L), refaite apres chaque ecriture.
+   v : version de la liste ; le site renvoie celle qu'il a, et si rien n'a change la reponse ne contient que same. */
+function listData_() {
+  return cached_('L', function () {
+    const sh = sheet_('Historique'), lr = sh.getLastRow(), k = Math.min(15, Math.max(0, lr - 1));
+    return {
+      v: Utilities.getUuid().replace(/-/g, '').slice(0, 10), structures: structures_(), points: points_(),
+      recent: k ? sh.getRange(lr - k + 1, 1, k, 11).getValues().reverse() : []
+    };
+  });
+}
+
+function list_(u, req) {
+  const d = listData_();
+  const out = { now: Date.now(), war: war_(), v: d.v, api: API_V };
+  if (req && req.v && String(req.v) === d.v) { out.same = true; return out; }
+  out.structures = d.structures.map(function (s) { return strPub_(s, u); });
+  out.recent = d.recent.map(histPub_);
+  out.points = d.points.map(function (p) { return strPub_(p); });
+  return out;
 }
 
 function structures_() {
@@ -540,6 +633,7 @@ function findStr_(id) {
 }
 
 function writeStr_(s) {
+  dirty_('L');
   sheet_('Structures').getRange(s.row, 1, 1, HEAD.Structures.length).setValues([strRow_(s)]);
 }
 
@@ -598,6 +692,7 @@ function link_(u, req) {
   const x = Math.round(num_(req.x, 0, 1e6));
   const y = Math.round(num_(req.y, 0, 1e6));
   return locked_(function () {
+    dirty_('L');
     let s = structures_().filter(function (o) { return o.apiKey === key; })[0];
     if (!s) {
       const now = Date.now();
@@ -623,6 +718,7 @@ function create_(u, req) {
   const x = Math.round(num_(req.x, 0, 1e6));
   const y = Math.round(num_(req.y, 0, 1e6));
   return locked_(function () {
+    dirty_('L');
     const now = Date.now();
     const s = {
       id: 'S' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: req.type, name: name, note: note,
@@ -652,24 +748,38 @@ function edit_(u, req) {
   });
 }
 
+// une structure (id) ou plusieurs au meme endroit (ids : fusion, deplacement d'un groupe) en un seul appel ; tout ou rien
 function move_(u, req) {
   const x = Math.round(num_(req.x, 0, 1e6));
   const y = Math.round(num_(req.y, 0, 1e6));
   const region = str_(req.region, 0, 60);
+  const many = Array.isArray(req.ids);
+  const ids = many ? req.ids.map(String).filter(function (id, i, a) { return a.indexOf(id) === i; }) : [String(req.id)];
+  if (!ids.length || ids.length > 50) throw new Error('invalid_text');
   return locked_(function () {
-    const s = own_(u, findStr_(req.id));
-    if (s.apiKey) throw new Error('forbidden');
-    s.x = x;
-    s.y = y;
-    s.region = region;
-    writeStr_(s);
-    log_(u, s, 'move', '', '');
-    return strPub_(s, u);
+    const all = structures_();
+    const list = ids.map(function (id) {
+      const s = all.filter(function (o) { return o.id === id; })[0];
+      if (!s) throw new Error('not_found');
+      own_(u, s);
+      if (s.apiKey) throw new Error('forbidden');
+      return s;
+    });
+    const out = list.map(function (s) {
+      s.x = x;
+      s.y = y;
+      s.region = region;
+      writeStr_(s);
+      log_(u, s, 'move', '', '');
+      return strPub_(s, u);
+    });
+    return many ? out : out[0];
   });
 }
 
 function delete_(u, req) {
   return locked_(function () {
+    dirty_('L');
     const s = own_(u, findStr_(req.id));
     sheet_('Structures').deleteRow(s.row);
     log_(u, s, 'delete', '', '');
@@ -726,6 +836,7 @@ function pointCreate_(u, req) {
     p.id = 'P' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36);
     p.createdAt = now;
     p.createdBy = u.pseudo || u.email;
+    dirty_('L');
     sheet_('Points').appendRow(pointRow_(p));
     return strPub_(p);
   });
@@ -743,6 +854,7 @@ function pointEdit_(u, req) {
       p.y = Math.round(num_(req.y, 0, 1e6));
       p.region = str_(req.region, 0, 60);
     }
+    dirty_('L');
     sheet_('Points').getRange(p.row, 1, 1, 12).setValues([pointRow_(p)]);
     return strPub_(p);
   });
@@ -751,6 +863,7 @@ function pointEdit_(u, req) {
 function pointDelete_(u, req) {
   return locked_(function () {
     const p = findPoint_(req.id);
+    dirty_('L');
     sheet_('Points').deleteRow(p.row);
     return true;
   });
@@ -758,6 +871,7 @@ function pointDelete_(u, req) {
 
 /* ---------- Historique ---------- */
 function log_(u, s, action, before, added) {
+  dirty_('L');
   sheet_('Historique').appendRow([new Date(), u.email, safe_(u.pseudo), s.id, safe_(s.name), action,
     before === '' ? '' : Math.round(before), s.msup, s.conso, added === '' ? '' : Math.round(added), war_().n]);
 }
@@ -766,14 +880,6 @@ function histPub_(r) {
   const who = names_()[String(r[1]).toLowerCase()] || who_(r[2]) || '?';
   return [ms_(r[0]), who, String(r[3]), String(r[4]), String(r[5]), r[6] === '' ? null : Number(r[6]),
     Number(r[7]) || 0, Number(r[8]) || 0, r[9] === '' ? null : Number(r[9]), Number(r[10]) || 0];
-}
-
-function recent_(n) {
-  const sh = sheet_('Historique');
-  const lr = sh.getLastRow();
-  if (lr < 2) return [];
-  const k = Math.min(n, lr - 1);
-  return sh.getRange(lr - k + 1, 1, k, 11).getValues().reverse().map(histPub_);
 }
 
 function history_() {
@@ -812,6 +918,7 @@ function warEnd_() {
   return locked_(function () {
     const w = war_();
     if (!w.active) throw new Error('war_inactive');
+    dirty_('L', 'TK', 'SK', 'TD');
     const ss = ss_();
     ['Structures', 'Historique', 'Points', 'Tech'].forEach(function (n) {
       let name = 'Guerre ' + w.n + ' - ' + n;
@@ -860,10 +967,11 @@ function techPub_(x, u) {
   };
 }
 
-// releves de la guerre en cours
+// releves de la guerre en cours (onglet Tech en cache, cle TK)
 function techList_(u) {
   const w = war_();
-  return { now: Date.now(), war: w, rows: techRows_().filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }) };
+  const rows = cached_('TK', techRows_);
+  return { now: Date.now(), war: w, rows: rows.filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }) };
 }
 
 function techSave_(u, req) {
@@ -879,6 +987,7 @@ function techSave_(u, req) {
       id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), at: now, email: u.email, pseudo: u.pseudo,
       tree: tree, tier: tier, pct: pct, done: done, total: total, war: war_().n
     };
+    dirty_('TK');
     sheet_('Tech').appendRow([x.id, new Date(now), x.email, safe_(x.pseudo), x.tree, x.tier, x.pct, x.done, x.total, x.war]);
     return techPub_(x, u);
   });
@@ -890,6 +999,7 @@ function techDelete_(u, req) {
     const x = techRows_().filter(function (r) { return r.id === String(req.id || ''); })[0];
     if (!x) throw new Error('not_found');
     if (x.email !== u.email && u.role !== 'admin') throw new Error('forbidden');
+    dirty_('TK');
     sheet_('Tech').deleteRow(x.row);
     return true;
   });
@@ -935,6 +1045,7 @@ function stockSetup() {
   ss.getSheets().forEach(function (sh) {
     if (!STOCK_HEAD[sh.getName()] && sh.getLastRow() === 0 && ss.getSheets().length > 3) ss.deleteSheet(sh);
   });
+  viderCache();
   Logger.log('OK - Sheet des stockpiles : ' + ss.getUrl());
 }
 
@@ -1020,10 +1131,14 @@ function stockGoals_() {
     .map(function (r) { return { key: String(r[0]), scope: String(r[4] || ''), n: Number(r[1]) }; });
 }
 
+// stockpiles, objectifs et types d'hexagone en cache (cle SK) ; noms et membres relus a chaque appel
 function stockList_(u) {
-  let piles = stockPiles_();
-  if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
-  return { now: Date.now(), war: war_(), piles: piles.map(stockPub_), goals: stockGoals_(), hexes: stockHexes_(), members: stockMembers_(),
+  const d = cached_('SK', function () {
+    let piles = stockPiles_();
+    if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
+    return { piles: piles, goals: stockGoals_(), hexes: stockHexes_() };
+  });
+  return { now: Date.now(), war: war_(), piles: d.piles.map(stockPub_), goals: d.goals, hexes: d.hexes, members: stockMembers_(),
     expire: STOCK_EXPIRE_H, admin: u.role === 'admin' };
 }
 
@@ -1036,7 +1151,7 @@ function stockHexes_() {
 // pseudos des membres valides : autocompletion du createur d'un stockpile
 function stockMembers_() {
   const seen = {};
-  return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); })
+  return usersRows_().map(function (r, i) { return userObj_(r, i + 2); })
     .filter(function (x) { return x.email && x.pseudo && (x.role === 'admin' || x.role === 'member'); })
     .map(function (x) { return x.pseudo; })
     .filter(function (n) { const k = n.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; })
@@ -1069,6 +1184,7 @@ function stockTown_(hex, x, y) {
 // stockpiles enregistres avant la colonne lieu : ville recalculee une fois (nouvel essai plus tard si l'API ne repond pas)
 function stockMigrate_() {
   return locked_(function () {
+    dirty_('SK');
     const all = stockPiles_();
     const sh = stockSheet_('Stockpiles');
     const ss = stockSs_();
@@ -1131,18 +1247,23 @@ function stockRetab_(ss, p) {
 function stockSave_(u, req) {
   const list = Array.isArray(req.piles) ? req.piles : [];
   if (!list.length || list.length > 20) throw new Error('invalid_text');
+  // ville (API Foxhole) cherchee avant de prendre le verrou : les autres saisies n'attendent pas l'API
+  const towns = list.map(function (q) {
+    try { return stockTown_(str_(q.hex, 1, 60), num_(q.x, 0, 1), num_(q.y, 0, 1)); } catch (e) { return ''; }
+  });
   return locked_(function () {
+    dirty_('SK');
     const ss = stockSs_();
     const all = stockPiles_();
     const now = Date.now();
     const w = war_().n;
-    return list.map(function (q) {
+    return list.map(function (q, qi) {
       try {
         const v = {
           hex: str_(q.hex, 1, 60), town: str_(q.town, 0, 60), place: str_(q.place || q.town, 0, 60), type: str_(q.type, 1, 60), name: str_(q.name, 1, 60),
           x: num_(q.x, 0, 1), y: num_(q.y, 0, 1), at: Math.round(num_(q.at, 0, 1e14)), items: stockItems_(q.items)
         };
-        const town = stockTown_(v.hex, v.x, v.y);
+        const town = towns[qi];
         if (v.at > now + 6e5 || v.at < now - 30 * 864e5) v.at = now; // heure de l'export illisible : heure de la saisie
         const key = stockKey_(v.hex, v.x, v.y, v.name);
         let p = all.filter(function (o) { return o.key === key; })[0];
@@ -1235,6 +1356,7 @@ function stockEdit_(u, req) {
   const role = req.role === undefined ? null : String(req.role || '');
   if (role !== null && STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
   return locked_(function () {
+    dirty_('SK');
     const p = stockFind_(req.id);
     p.code = code;
     p.note = note;
@@ -1248,6 +1370,7 @@ function stockEdit_(u, req) {
 // refresh d'un stockpile reserve, fait en jeu et note ici ; undo : annule son propre refresh des 10 dernieres minutes
 function stockRefresh_(u, req) {
   return locked_(function () {
+    dirty_('SK');
     const p = stockFind_(req.id);
     if (req.undo) {
       if (p.refreshBy !== u.email || Date.now() - p.refreshAt > 10 * 6e4) throw new Error('forbidden');
@@ -1272,6 +1395,7 @@ function stockHex_(u, req) {
   const role = String(req.role || '');
   if (STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
   return locked_(function () {
+    dirty_('SK');
     const sh = stockSheet_('Hexagones');
     const rows = stockRows_('Hexagones');
     const n = stockNorm_(hex);
@@ -1285,6 +1409,7 @@ function stockHex_(u, req) {
 
 function stockDelete_(u, req) {
   return locked_(function () {
+    dirty_('SK');
     const p = stockFind_(req.id);
     const ss = stockSs_();
     stockSheet_('Stockpiles').deleteRow(p.row);
@@ -1308,6 +1433,7 @@ function stockGoal_(u, req) {
   if (!list.length || list.length > 500) throw new Error('invalid_text');
   const set = list.map(function (g) { return { key: str_(g.key, 1, 80), scope: stockScope_(g.scope), n: Math.round(num_(g.n, 0, 1e6)) }; });
   return locked_(function () {
+    dirty_('SK');
     const sh = stockSheet_('Objectifs');
     const rows = stockRows_('Objectifs');
     const del = {};
@@ -1344,6 +1470,7 @@ function stockHistory_(req) {
    Si la copie echoue, rien n'est efface. */
 function stockWarEnd_(n) {
   if (!PropertiesService.getScriptProperties().getProperty('STOCK_SHEET_ID')) return;
+  dirty_('SK', 'TD');
   try {
     const ss = stockSs_();
     ss.copy('KRGG HOME - Stockpiles - Guerre ' + n);
@@ -1446,9 +1573,11 @@ function todoPub_(x, vals, u) {
 }
 
 // brouillons pour les admins, todolists envoyees, terminees depuis moins de 30 min ; all : toutes (export des admins)
+// todolists et validations en cache (cle TD) ; filtre et noms a chaque appel
 function todoList_(u, req) {
-  const admin = u.role === 'admin', all = admin && !!req.all, now = Date.now(), vals = todoVals_();
-  const lists = todoLists_().filter(function (x) {
+  const d = cached_('TD', function () { return { lists: todoLists_(), vals: todoVals_() }; });
+  const admin = u.role === 'admin', all = admin && !!req.all, now = Date.now(), vals = d.vals;
+  const lists = d.lists.filter(function (x) {
     if (x.state === 'draft') return admin;
     if (x.state === 'done') return all || now - x.doneAt < TODO_SHOW_DONE;
     return true;
@@ -1488,6 +1617,7 @@ function todoSave_(u, req) {
   };
   if (type === 'move' && v.from === v.to) throw new Error('invalid_text');
   return locked_(function () {
+    dirty_('TD');
     const now = Date.now();
     let x = null;
     if (req.id) { x = todoFind_(req.id); if (x.type !== type) throw new Error('invalid_text'); }
@@ -1506,6 +1636,7 @@ function todoSave_(u, req) {
 
 function todoDelete_(u, req) {
   return locked_(function () {
+    dirty_('TD');
     const x = todoFind_(req.id);
     const sv = stockSheet_('Validations');
     todoVals_().filter(function (v) { return v.list === x.id; }).map(function (v) { return v.row; })
@@ -1520,6 +1651,7 @@ function todoValidate_(u, req) {
   const q = Math.round(num_(req.q, 1, 1e9));
   const line = str_(req.line, 1, 80);
   return locked_(function () {
+    dirty_('TD');
     const x = todoFind_(req.id);
     if (x.state === 'draft') throw new Error('not_found');
     if (!x.lines.some(function (l) { return l.key === line; })) throw new Error('not_found');
@@ -1534,6 +1666,7 @@ function todoValidate_(u, req) {
 // annuler une validation : la sienne, ou n'importe laquelle pour un admin
 function todoUndo_(u, req) {
   return locked_(function () {
+    dirty_('TD');
     const all = todoVals_();
     const v = all.filter(function (a) { return a.id === String(req.id || ''); })[0];
     if (!v) throw new Error('not_found');
@@ -1979,13 +2112,22 @@ function rows_(n) {
   return sh.getRange(2, 1, lr - 1, HEAD[n].length).getValues();
 }
 
+// onglet Config : lu une fois par appel, en cache (cle C)
+let CONFIG_ = null;
+function configRows_() {
+  if (TOUCHED_.C) return rows_('Config'); // modifie pendant cet appel : toujours relu
+  if (CONFIG_ === null) CONFIG_ = cached_('C', function () { return rows_('Config'); });
+  return CONFIG_;
+}
+
 function getConfig_(k) {
-  const r = rows_('Config');
+  const r = configRows_();
   for (let i = 0; i < r.length; i++) if (r[i][0] === k) return r[i][1];
   return null;
 }
 
 function setConfig_(k, v) {
+  dirty_('C');
   const sh = sheet_('Config');
   const r = rows_('Config');
   for (let i = 0; i < r.length; i++) {
@@ -1994,10 +2136,134 @@ function setConfig_(k, v) {
   sh.appendRow([k, v]);
 }
 
+/* Verrou du script : une ecriture a la fois. Avant de le rendre : ecritures envoyees au Sheet (flush),
+   puis parties du cache touchees videes, pour que la lecture suivante voie la modification. */
+let LOCKED_ = false;
 function locked_(fn) {
+  if (LOCKED_) return fn();
   const l = LockService.getScriptLock();
   l.waitLock(20000);
-  try { return fn(); } finally { l.releaseLock(); }
+  LOCKED_ = true;
+  try { return fn(); } finally {
+    try { SpreadsheetApp.flush(); flushDirty_(); } catch (e) { console.warn('Cache : ' + e); }
+    LOCKED_ = false;
+    l.releaseLock();
+  }
+}
+
+/* ---------- Cache ----------
+   Une donnee = une cle, ou plusieurs morceaux si elle depasse CACHE_PART : « n|jeton|debut », puis « jeton|suite » dans cle.1, cle.2...
+   cached_ : lit le cache, sinon relit le Sheet sous le verrou (une ecriture ne peut pas passer entre la lecture et la mise en cache). */
+const TOUCHED_ = {}, PENDING_ = {};
+let PRE_ = null;
+const PRE_HAS_ = {};
+
+function cache_() { return CacheService.getScriptCache(); }
+
+function cacheKeys_(k) {
+  const a = [k];
+  for (let i = 1; i < CACHE_MAX; i++) a.push(k + '.' + i);
+  return a;
+}
+
+// debut de chaque appel : session, Utilisateurs, Config et la donnee de l'action, lus en une fois
+function prefetch_(sid, a) {
+  const fam = ['U', 'C'];
+  if (a === 'list' || a === 'boot') fam.push('L');
+  else if (a === 'stockList') fam.push('SK');
+  else if (a === 'todoList') fam.push('TD');
+  else if (a === 'techList') fam.push('TK');
+  const keys = ['dc_roles'];
+  if (sid) keys.push('s_' + sid);
+  fam.forEach(function (k) { cacheKeys_(k).forEach(function (x) { keys.push(x); }); });
+  try {
+    PRE_ = cache_().getAll(keys) || {};
+    keys.forEach(function (k) { PRE_HAS_[k] = true; });
+  } catch (e) { PRE_ = null; }
+}
+
+// une seule cle (session, roles Discord)
+function cacheGet1_(k) {
+  if (PRE_ && PRE_HAS_[k]) return PRE_[k] || null;
+  try { return cache_().get(k); } catch (e) { return null; }
+}
+
+// fresh : relire le cache (pas la lecture du debut d'appel)
+function cacheGet_(k, fresh) {
+  let got;
+  if (!fresh && PRE_ && PRE_HAS_[k]) got = PRE_;
+  else { try { got = cache_().getAll(cacheKeys_(k)) || {}; } catch (e) { return null; } }
+  const head = got[k];
+  if (!head) return null;
+  const a = head.indexOf('|'), b = head.indexOf('|', a + 1);
+  if (a < 1 || b < 0) return null;
+  const n = Number(head.slice(0, a)), tok = head.slice(a + 1, b);
+  let s = head.slice(b + 1);
+  for (let i = 1; i < n; i++) {
+    const c = got[k + '.' + i];
+    if (!c || c.slice(0, tok.length + 1) !== tok + '|') return null;
+    s += c.slice(tok.length + 1);
+  }
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+function cachePut_(k, v) {
+  const s = JSON.stringify(v), parts = [];
+  let i = 0;
+  while (i < s.length) {
+    let j = Math.min(s.length, i + CACHE_PART);
+    const c = s.charCodeAt(j - 1);
+    if (j < s.length && c >= 0xD800 && c <= 0xDBFF) j--; // ne pas couper un emoji en deux
+    parts.push(s.slice(i, j));
+    i = j;
+  }
+  if (!parts.length) parts.push('');
+  if (parts.length > CACHE_MAX) return;
+  const tok = Utilities.getUuid().replace(/-/g, '').slice(0, 8), o = {};
+  parts.forEach(function (p, n) { o[n ? k + '.' + n : k] = n ? tok + '|' + p : parts.length + '|' + tok + '|' + p; });
+  try { cache_().putAll(o, CACHE_TTL); } catch (e) { console.warn('Cache ' + k + ' : ' + e); }
+}
+
+function cached_(k, build) {
+  if (TOUCHED_[k]) return build(); // modifiee pendant cet appel : lue dans le Sheet
+  const hit = cacheGet_(k);
+  if (hit !== null) return hit;
+  if (LOCKED_) { const v = build(); if (!TOUCHED_[k]) cachePut_(k, v); return v; }
+  const l = LockService.getScriptLock();
+  if (!l.tryLock(1500)) return build(); // ecriture longue en cours : lu dans le Sheet, sans mise en cache
+  LOCKED_ = true;
+  try {
+    const again = cacheGet_(k, true); // refaite par un autre appel pendant l'attente du verrou
+    if (again !== null) return again;
+    const v = build();
+    if (!TOUCHED_[k]) cachePut_(k, v);
+    return v;
+  } finally {
+    try { flushDirty_(); } catch (e) { console.warn('Cache : ' + e); }
+    LOCKED_ = false;
+    l.releaseLock();
+  }
+}
+
+// a appeler avant d'ecrire : les lectures suivantes de cet appel passent par le Sheet, et le cache est vide en rendant le verrou
+function dirty_() {
+  for (let i = 0; i < arguments.length; i++) {
+    const k = arguments[i];
+    TOUCHED_[k] = PENDING_[k] = true;
+    if (k === 'U') { USERS_ = null; NAMES_ = null; }
+    if (k === 'C') CONFIG_ = null;
+  }
+}
+
+// ecritures envoyees au Sheet, puis parties du cache touchees videes
+function flushDirty_() {
+  const ks = Object.keys(PENDING_);
+  if (!ks.length) return;
+  SpreadsheetApp.flush();
+  const all = [];
+  ks.forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  cache_().removeAll(all);
+  ks.forEach(function (k) { delete PENDING_[k]; }); // garde les cles si le cache n'a pas repondu : nouvel essai en fin d'appel
 }
 
 function ms_(v) {
