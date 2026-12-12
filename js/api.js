@@ -137,16 +137,18 @@ function apply(s, v, now) {
 }
 
 /* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : tout membre validé ; suppression et objectifs : admins) ---------- */
-const SK_SEED = [ // hexagone, ville, bâtiment, nom, x, y, heures depuis la saisie, code, ancien type (par stockpile), créateur en jeu, refresh il y a (h), refresh par
+const SK_SEED = [ // hexagone, ville, bâtiment, nom (réservés : 01, 02, 03…), x, y, heures depuis la saisie, code, ancien type (par stockpile), créateur en jeu, refresh il y a (h), refresh par
   ['Reaching Trail', 'Brodytown', 'StorageFacility', 'Public', 0.4709, 0.3476, 2, '', 'back'],
-  ['Reaching Trail', 'Brodytown', 'StorageFacility', 'DEMO-BT-01', 0.4709, 0.3476, 5, '482913', 'back', 'Kaelen', 20, 'vosk'],
+  ['Reaching Trail', 'Brodytown', 'StorageFacility', '01', 0.4709, 0.3476, 5, '482913', 'back', 'Kaelen', 20, 'vosk'],
   ['Reaching Trail', 'Mousetrap', 'Seaport', 'Public', 0.8401, 0.5481, 15, '', 'farm'],
-  ['Reaching Trail', 'Mousetrap', 'Seaport', 'DEMO-MT-03', 0.8401, 0.5481, 26, '305577', 'farm'],
+  ['Reaching Trail', 'Mousetrap', 'Seaport', '01', 0.8401, 0.5481, 26, '305577', 'farm'],
   ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'Public', 0.4066, 0.5173, 30, '', 'front'],
-  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-02', 0.4066, 0.5173, 0.7, '715204', 'front', 'Mira', 46, 'ari'],
-  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-05', 0.4066, 0.5173, 60, '118240', 'front', 'Vosk', 53, 'kaelen'],
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', '02', 0.4066, 0.5173, 0.7, '715204', 'front', 'Mira', 46, 'ari'],
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', '01', 0.4066, 0.5173, 60, '118240', 'front', 'Vosk', 53, 'kaelen'],
+  ['Deadlands', "Iron's End", 'StorageFacility', '10', 0.6312, 0.2894, 4, '204771', 'front', 'Hadley', 8, 'mira'],
+  ['Deadlands', "Iron's End", 'StorageFacility', '03', 0.6312, 0.2894, 9, '550918', 'front', 'Ari', 30, 'dunmore'],
   ["Callahan's Passage", 'Lochan', 'Seaport', 'Public', 0.5627, 0.4437, 8, '', 'mid'],
-  ["Callahan's Passage", 'Lochan', 'Seaport', 'DEMO-LO-04', 0.5627, 0.4437, 3, '660192', 'mid', 'Dunmore', 31, 'hadley']
+  ["Callahan's Passage", 'Lochan', 'Seaport', '01', 0.5627, 0.4437, 3, '660192', 'mid', 'Dunmore', 31, 'hadley']
 ];
 const SK_ROLES = ['', 'front', 'mid', 'back', 'farm'];
 const SK_ITEMS = ['SoldierSupplies', 'Cloth', 'MaintenanceSupplies', 'RifleAmmo', 'SMGAmmo', 'Bandages', 'Shovel', 'SandbagMaterials', 'BarbedWireMaterials', 'GasMaskFilter',
@@ -160,11 +162,11 @@ function rng(seed) {
   return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 function skSeed() {
-  if (M.stock && M.stock.v === 3) return M.stock;
+  if (M.stock && M.stock.v === 4) return M.stock;
   const now = Date.now(), H = 36e5, R = rng(143), people = ['Ari', 'Kaelen', 'Vosk', 'Mira'];
   const g = (key, n, scope = '') => ({ key, scope, n });
   // type par hexagone ; Reaching Trail sans type choisi : celui des anciens types de ses stockpiles
-  const st = M.stock = { v: 3, piles: [], journal: [], hexes: [{ hex: 'Deadlands', role: 'front' }, { hex: "Callahan's Passage", role: 'mid' }], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
+  const st = M.stock = { v: 4, piles: [], journal: [], hexes: [{ hex: 'Deadlands', role: 'front' }, { hex: "Callahan's Passage", role: 'mid' }], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
     g('Shovel:c', 40), g('GasMaskFilter:c', 60), g('LightArtilleryAmmo:c', 150), g('TruckW', 10),
     g('RifleAmmo:c', 120, 'V:Deadlands|Abandoned Ward'), g('Bandages:c', 40, 'V:Deadlands|Abandoned Ward'), g('Explosive:c', 150, 'H:Deadlands'), g('Cloth:c', 300, 'V:Reaching Trail|Brodytown')] };
   SK_SEED.forEach((s, i) => {

@@ -318,8 +318,9 @@ function sum(piles) {
   return m;
 }
 function crates(items) { let n = 0; for (const [k, v] of items) if (entry(k).crate) n += v; return n; }
+const byName = (a, b) => a.localeCompare(b, locale(), { numeric: true, sensitivity: 'base' });   // 01, 02… 10 dans l'ordre
 const sortPiles = a => [...a].sort((x, y) => x.hexName.localeCompare(y.hexName, locale()) || x.townName.localeCompare(y.townName, locale()) ||
-  (x.type || '').localeCompare(y.type || '') || (x.name === 'Public' ? -1 : y.name === 'Public' ? 1 : x.name.localeCompare(y.name, locale())));
+  (x.type || '').localeCompare(y.type || '') || (x.name === 'Public' ? -1 : y.name === 'Public' ? 1 : byName(x.name, y.name)));
 
 // menu : hexagones puis villes, avec la pire fraîcheur et les types de leurs stockpiles
 export function tree() {
@@ -476,7 +477,7 @@ function rfRow(p) {
   const s = rfState(p);
   return `<div class="sk-rfr ${s.k}" id="rf-${esc(p.id)}">
     <span class="sk-bat">${batImg(p.type)}</span>
-    <div class="sk-rfn"><b>${esc(p.townName)} <span class="sk-name">${esc(p.name)}</span></b><small>${esc(batName(p.type))}${p.place && norm(p.place) !== norm(p.townName) ? ' · ' + esc(p.place) : ''}</small></div>
+    <div class="sk-rfn"><b><span class="sk-name">${esc(p.name)}</span></b><small>${esc(batName(p.type))}${p.place && norm(p.place) !== norm(p.townName) ? ' · ' + esc(p.place) : ''}</small></div>
     <div class="sk-rfi">${p.code ? `<button type="button" class="sk-code" data-act="copy" data-v="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : `<span class="sk-nocode">${te('sk.code')} <em>${te('sk.rf.noCode')}</em></span>`}
       <span class="sk-cre${p.creator ? '' : ' none'}" title="${te('sk.creatorL')}">${SV.user}${p.creator ? esc(p.creator) : te('sk.rf.noCreator')}</span></div>
     <div class="sk-rft" data-exp="${esc(p.id)}">${timerHTML(p)}</div>
@@ -490,12 +491,15 @@ function pageRefresh() {
   const cnt = k => st.filter(s => k.includes(s.k)).length;
   // un bloc par hexagone (ordre alphabétique) : type de l'hexagone, puis ses stockpiles réservés par ville
   const hexes = tree().map(h => {
-    const ps = sortPiles(all.filter(p => p.hs === h.slug)), p0 = DATA.piles.find(p => p.hs === h.slug), cur = p0 ? p0.role : '';
+    const ps = all.filter(p => p.hs === h.slug), p0 = DATA.piles.find(p => p.hs === h.slug), cur = p0 ? p0.role : '';
+    const towns = [...new Set(ps.map(p => p.ts))].map(ts => ps.filter(p => p.ts === ts).sort((x, y) => byName(x.name, y.name) || (x.type || '').localeCompare(y.type || '')))
+      .sort((a, b) => a[0].townName.localeCompare(b[0].townName, locale()));
     return `<section class="box sk-rfx${cur ? ' r-' + cur : ''}">
       <header class="sk-rfxh"><h3><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>
         <div class="sk-hr" role="group" aria-label="${te('sk.rf.hexType', { h: esc(h.name) })}"><span>${te('sk.rf.hexTypeL')}</span>${['', ...ROLES].map(r =>
           `<button type="button" data-act="hexrole" data-h="${esc(p0 ? p0.hex : h.name)}" data-r="${r}" class="${r ? 'r-' + r : ''}${cur === r ? ' on' : ''}" aria-pressed="${cur === r}">${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></button>`).join('')}</div></header>
-      ${ps.length ? `<div class="sk-rfl">${ps.map(rfRow).join('')}</div>` : `<p class="empty">${te('sk.rf.none')}</p>`}</section>`;
+      ${ps.length ? towns.map(tp => `<div class="sk-rfv"><h4><a href="#/stock/${esc(h.slug)}/${esc(tp[0].ts)}">${SV.pin}<span>${esc(tp[0].townName)}</span></a><small>${te(tp.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(tp.length) })}</small></h4>
+        <div class="sk-rfl">${tp.map(rfRow).join('')}</div></div>`).join('') : `<p class="empty">${te('sk.rf.none')}</p>`}</section>`;
   }).join('');
   return `${ctx.demoBar()}<section class="box sk-rfh"><div class="sk-rfti"><h3>${te('sk.rf.title')}</h3>
       <p class="note">${te('sk.rf.intro', { h: nf(DATA.expire) })}</p><p class="note sk-tz">${SV.clock}<span>${te('sk.rf.tz', { z: esc(tz || '?') })}</span></p>
