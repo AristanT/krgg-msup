@@ -8,6 +8,7 @@ import * as CO from './couts.js';
 import * as SK from './stock.js';
 import * as TD from './todo.js';
 import { burst, shower } from './confetti.js';
+import { MAJ } from './maj.js';
 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
@@ -295,7 +296,7 @@ function enter() {
     if (S.apiV >= 2 || n % 2 === 0) sync();
     if (n % 2) return;
     if (S.page === 'tech') techLogLoad(true).catch(() => {});
-    if (S.page === 'stock') SK.refresh();
+    if (S.page === 'stock') SK.refresh(); else if (stockOn() && SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
     if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
     meCheck();
   }, 30000), setInterval(tick, 30000),
@@ -472,10 +473,12 @@ function todoNav() {
   const n = TD.count();
   el.hidden = !n; el.textContent = n; el.classList.toggle('urg', TD.urgent());
   el.setAttribute('aria-label', t('td.nOpen', { n }));
+  if (S.page === 'home' && $('#view .home')) pageHome();
 }
 // données des stockpiles chargées ou modifiées : menu et titre
 function stockData() {
   stockNav();
+  if (S.page === 'home' && $('#view .home')) pageHome();
   if (S.page === 'stock' && $('#ptitle')) { $('#ptitle').textContent = SK.title(S.stock); document.title = SK.title(S.stock) + ' · KRGG HOME'; }
 }
 function toggleRail(v) {
@@ -610,31 +613,57 @@ function feedText(r) {
   if (r[4] === 'conso') v.v = nf1(r[7]);
   return t('feed.' + r[4], v);
 }
-function pageHome() {
+// accueil : seulement l'urgent (MSUP sous 24 h, stockpiles réservés à refresh, todolists urgentes) et la dernière mise à jour (js/maj.js)
+const ACT_TAG = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#c084fc'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#45e07f'];
+const rfLeft = x => x.k === 'over' ? t('sk.rf.over', { t: dur(-x.left / 36e5) }) : t('sk.rf.left', { t: dur(x.left / 36e5) });
+function homeData() {
   const list = S.structures.map(s => ({ s, h: hoursLeft(s), st: statusOf(s) }));
   const counts = Object.fromEntries(STATUSES.map(k => [k, 0]));
   list.forEach(x => counts[x.st]++);
-  const sorted = [...list].sort((a, b) => a.h - b.h);
-  const urgent = counts.red + counts.empty, ok = counts.gold + counts.dark + counts.green;
+  const rf = stockOn() ? SK.refreshWatch() : null, td = TD.watch();
+  // rfHot : stockpiles réservés à refresh dans les 24 h (ou expirés)
+  return { list, sorted: [...list].sort((a, b) => a.h - b.h), urgent: counts.red + counts.empty, ok: counts.gold + counts.dark + counts.green, rf, td,
+    rfHot: rf ? rf.list.filter(x => x.k !== 'ok') : [] };
+}
+const prioRow = x => `<div class="prow s-${x.st}" data-go="${esc(x.s.id)}" tabindex="0" role="link"><span class="tic s-${x.st}"><img src="img/types/${esc(x.s.type)}.png" alt=""></span><span class="srow"><span><span class="sname">${esc(x.s.name)}</span><span class="sreg">${esc(x.s.region)}</span></span></span><span class="pbar"><i><b style="width:${pct(x.h)}%"></b></i><b data-left="${esc(x.s.id)}">${esc(leftText(x.s))}</b></span></div>`;
+// un stockpile réservé : type de l'hexagone dans une case, ville et nom, minuteur
+const rfRow = x => `<a class="hrf" href="#/stock/liste"><span class="sk-rti${x.role ? ' r-' + x.role : ''}">${x.role ? SK.roleSvg(x.role) : I.hexs}</span><span class="hrf-n"><b>${esc(x.town)} · ${esc(x.name)}</b><small>${esc(x.hex)}${x.by ? ' · ' + te('home.rfBy', { who: x.by }) : ''}</small></span><span class="sk-exc ${x.k}">${esc(rfLeft(x))}</span></a>`;
+function rfBlock(D, n) {
+  if (!D.rf) return `<p class="empty">…</p>`;
+  const nx = D.rf.list.find(x => x.k === 'ok');
+  return (D.rfHot.length ? D.rfHot.slice(0, n).map(rfRow).join('') : `<p class="empty">${te(D.rf.n ? 'home.rfNone' : 'home.rfEmpty')}${nx ? ' ' + te('home.rfNext', { s: nx.town + ' · ' + nx.name, t: rfLeft(nx) }) : ''}</p>`)
+    + (D.rf.never ? `<p class="hnote">${te(D.rf.never > 1 ? 'home.rfNeverN' : 'home.rfNever1', { n: D.rf.never })}</p>` : '');
+}
+const tdRow = x => `<a class="htd t-${x.type}" href="#/todo"><span class="htd-i">${x.icon}</span><span class="htd-n"><b>${esc(x.title)}</b><small>${x.hot.length ? `<em>${te('home.tdHot', { s: x.hot.slice(0, 3).join(', ') + (x.hot.length > 3 ? '…' : '') })}</em>` : te('td.type.' + x.type)}</small></span><span class="htd-p"><i><b style="width:${(x.pct * 100).toFixed(1)}%"></b></i>${Math.round(x.pct * 100)} %</span></a>`;
+function tdBlock(D, n) {
+  if (!D.td) return `<p class="empty">…</p>`;
+  return D.td.length ? D.td.slice(0, n).map(tdRow).join('') : `<p class="empty">${te('home.tdNone')}</p>`;
+}
+function majBox() {
+  const m = MAJ[0]; if (!m) return '';
+  const x = m[lang()] || m.fr;
+  return `<section class="hmaj"><div class="hmaj-h"><span class="hmaj-tag">${te('home.majNew')}</span><time datetime="${esc(m.d)}">${esc(fday(new Date(m.d + 'T12:00:00')))}</time></div>
+    <p class="hmaj-k">${te('home.majTitle')}</p><h3>${esc(x.t)}</h3><ul>${x.p.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`;
+}
+const actRow = r => { const [k, c] = ACT_TAG(r); return `<div class="fcard"><p>${esc(feedText(r))}</p><div><time datetime="${new Date(r[0]).toISOString()}">${esc(ago(r[0]))}</time><span class="ftag" style="--fc:${c}"><i></i>${te(k)}</span></div></div>`; };
+function pageHome() {
+  const D = homeData(), { list, sorted, urgent, ok } = D;
   const name = S.user.pseudo || '?';
   const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
-  const tag = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#c084fc'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#45e07f'];
+  const okbar = list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : '';
+  const recent = S.recent.length ? S.recent.slice(0, 4).map(actRow).join('') : `<p class="empty">${te('home.noRecent')}</p>`;
+  const rfHead = D.rf ? `<a class="link" href="#/stock/liste">${te('home.rfAll')}</a>` : '';
+  // bandeau : titre MSUP et dernière mise à jour ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
-    <section class="hero">
-      <div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
-        <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
-        <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
-      ${sorted.length ? `<div class="hero-cards">${sorted.slice(0, 4).map((x, i) => `<a class="ucard s-${x.st}" href="#/carte?focus=${encodeURIComponent(x.s.id)}"><span class="k">${String(i + 1).padStart(2, '0')}</span><span class="n">${esc(x.s.name)}</span><span class="t">${esc(x.st === 'empty' ? leftText(x.s) : t('home.leftT', { t: leftText(x.s) }))}</span><img src="img/types/${esc(x.s.type)}.png" alt=""></a>`).join('')}</div>` : ''}
-    </section>
-    <div class="spills">${STATUSES.map(k => `<a class="spill s-${k}" href="#/carte?status=${k}"><span class="mini"></span>${te('status.' + k)}<b>${counts[k]}</b></a>`).join('')}</div>
-    <div class="hcols">
-      <section class="prio"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>
-        ${list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : ''}</div>
-        ${sorted.length ? sorted.slice(0, 8).map(x => `<div class="prow s-${x.st}" data-go="${esc(x.s.id)}" tabindex="0" role="link"><span class="tic s-${x.st}"><img src="img/types/${esc(x.s.type)}.png" alt=""></span><span class="srow"><span><span class="sname">${esc(x.s.name)}</span><span class="sreg">${esc(x.s.region)}</span></span></span><span class="pbar"><i><b style="width:${pct(x.h)}%"></b></i><b data-left="${esc(x.s.id)}">${esc(leftText(x.s))}</b></span></div>`).join('') : `<p class="empty">${te('home.none')}</p>`}
-      </section>
-      <section class="act"><div class="shead"><h2>${te('home.activity')}</h2></div>
-        ${S.recent.length ? S.recent.slice(0, 6).map(r => { const [k, c] = tag(r); return `<div class="fcard"><p>${esc(feedText(r))}</p><div><time datetime="${new Date(r[0]).toISOString()}">${esc(ago(r[0]))}</time><span class="ftag" style="--fc:${c}"><i></i>${te(k)}</span></div></div>`; }).join('') : `<p class="empty">${te('home.noRecent')}</p>`}
-      </section>
+    <section class="hero hhero"><div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
+      <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
+      <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
+      ${majBox()}</section>
+    <div class="hgrid">
+      <section class="box hbox"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>${okbar}</div>${sorted.length ? sorted.slice(0, 5).map(prioRow).join('') : `<p class="empty">${te('home.none')}</p>`}</section>
+      ${stockOn() ? `<section class="box hbox"><div class="shead"><div><p>${te('home.rfSub', { h: D.rf ? nf(D.rf.expire) : 50 })}</p><h2>${te('home.rfTitle')}</h2></div>${rfHead}</div>${rfBlock(D, 5)}</section>` : ''}
+      <section class="box hbox"><div class="shead"><div><p>${te('home.tdSub')}</p><h2>${te('nav.todo')}</h2></div><a class="link" href="#/todo">${te('home.tdAll')}</a></div>${tdBlock(D, 4)}</section>
+      <section class="box hbox hact"><div class="shead"><h2>${te('home.activity')}</h2></div>${recent}</section>
     </div></div>`;
   $$('[data-go]').forEach(el => {
     const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(el.dataset.go); };

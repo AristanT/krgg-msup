@@ -465,6 +465,13 @@ function rfState(p) {
 const expShort = p => { const s = rfState(p); return esc(s.k === 'none' ? t('sk.rf.never') : s.k === 'over' ? t('sk.rf.over', { t: dur(-s.left / 36e5) }) : t('sk.rf.left', { t: dur(s.left / 36e5) })); };
 // stockpiles réservés à rafraîchir d'urgence (moins de 6 h ou expirés) : pastille du menu
 export function refreshCount() { return DATA ? DATA.piles.filter(p => reserved(p) && ['urg', 'over'].includes(rfState(p).k)).length : 0; }
+export const age = () => DATA ? Date.now() - DATA.t : Infinity;
+// accueil : stockpiles réservés du plus pressé au moins pressé (expirés en premier) ; jamais rafraîchis comptés à part
+export function refreshWatch() {
+  if (!DATA) return null;
+  const all = DATA.piles.filter(reserved).map(p => ({ id: p.id, hex: p.hexName, hs: p.hs, ts: p.ts, town: p.townName, name: p.name, role: p.role, by: p.refreshBy, ...rfState(p) }));
+  return { n: all.length, expire: DATA.expire, list: all.filter(x => x.k !== 'none').sort((a, b) => a.left - b.left), never: all.filter(x => x.k === 'none').length };
+}
 function timerHTML(p) {
   const s = rfState(p), mine = UNDO.get(p.id) > Date.now();
   const undo = mine ? ` <button type="button" class="link" data-act="unrefresh" data-id="${esc(p.id)}">${te('sk.rf.undo')}</button>` : '';

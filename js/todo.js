@@ -115,6 +115,13 @@ const urgentOf = x => x.type === 'craft' && x.state !== 'done' && x.lines.some(l
 // menu : todolists en cours, et s'il y a de l'urgent
 export const count = () => DATA ? DATA.lists.filter(x => x.state === 'open').length : 0;
 export const urgent = () => !!DATA && DATA.lists.some(x => x.state === 'open' && urgentOf(x));
+// accueil : todolists en cours, urgentes d'abord, avec les objets urgents qui restent à faire
+export function watch() {
+  if (!DATA) return null;
+  return DATA.lists.filter(x => x.state === 'open').map(x => ({ id: x.id, type: x.type, icon: TI[x.type], title: x.title || t('td.type.' + x.type), pct: pct(x), urgent: urgentOf(x), at: x.sentAt || x.createdAt || 0,
+    hot: urgentOf(x) ? x.lines.filter(l => l.urgent && left(x, l) > 0).map(l => SK.itemName(SK.item(l.key))) : [] }))
+    .sort((a, b) => b.urgent - a.urgent || b.at - a.at);
+}
 function upsert(x) {
   if (!x || !x.id) return;
   const i = DATA.lists.findIndex(a => a.id === x.id);
