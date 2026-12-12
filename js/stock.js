@@ -495,7 +495,7 @@ function pageRefresh() {
     const towns = [...new Set(ps.map(p => p.ts))].map(ts => ps.filter(p => p.ts === ts).sort((x, y) => byName(x.name, y.name) || (x.type || '').localeCompare(y.type || '')))
       .sort((a, b) => a[0].townName.localeCompare(b[0].townName, locale()));
     return `<section class="box sk-rfx${cur ? ' r-' + cur : ''}">
-      <header class="sk-rfxh"><h3><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>
+      <header class="sk-rfxh"><h3><span class="sk-rti${cur ? ' r-' + cur : ''}" role="img" aria-label="${te('sk.role.' + cur)}" title="${te('sk.role.' + cur)}">${cur ? RI[cur] : SV.hex}</span><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>
         <div class="sk-hr" role="group" aria-label="${te('sk.rf.hexType', { h: esc(h.name) })}"><span>${te('sk.rf.hexTypeL')}</span>${['', ...ROLES].map(r =>
           `<button type="button" data-act="hexrole" data-h="${esc(p0 ? p0.hex : h.name)}" data-r="${r}" class="${r ? 'r-' + r : ''}${cur === r ? ' on' : ''}" aria-pressed="${cur === r}">${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></button>`).join('')}</div></header>
       ${ps.length ? towns.map(tp => `<div class="sk-rfv"><h4><a href="#/stock/${esc(h.slug)}/${esc(tp[0].ts)}">${SV.pin}<span>${esc(tp[0].townName)}</span></a><small>${te(tp.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(tp.length) })}</small></h4>
