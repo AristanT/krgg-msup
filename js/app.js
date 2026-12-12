@@ -73,6 +73,7 @@ const I = {
   links: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="8" height="10" rx="1.5"/><rect x="13" y="7" width="8" height="10" rx="1.5"/></svg>',
   stock: '<svg viewBox="0 0 24 24"><path d="M3 10 12 5l9 5"/><path d="M5 9.5V20h14V9.5"/><rect x="8" y="13" width="4" height="4" rx=".6"/><rect x="12" y="13" width="4" height="4" rx=".6"/><rect x="10" y="9.5" width="4" height="3.5" rx=".6"/></svg>',
   hexs: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
+  rfr: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 5v4h4M4 13a8 8 0 0 0 14.6 4.5M20 19v-4h-4"/></svg>',
   dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>',
   todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>',
   merge: '<svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg>'
@@ -395,17 +396,28 @@ function shell() {
   bindSearch();
   warChip(); syncLabel(); stockNav(); todoNav();
 }
-// sous-menu Stockpile all : todolist, statistiques, hexagones, villes de l'hexagone ouvert (types de stockpile, pastille si une saisie est périmée)
+// sous-menu Stockpile all : liste (refresh ; pastille : stockpiles réservés à rafraîchir d'urgence), statistiques, hexagones (type de l'hexagone),
+// villes de l'hexagone ouvert (pastille si une saisie est périmée)
 function stockNav() {
   const box = $('#nstock'); if (!box) return;
   const F = ['', ' f1', ' f2'];
-  box.innerHTML = `<a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
+  box.innerHTML = `<a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="nchild" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>`
+    + `<a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
     const open = S.navHex === h.slug;
-    return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild" title="${esc(h.name)}">${I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
+    // hexagone typé : l'icône du type (couleur du type) à la place de l'hexagone
+    const tip = h.role ? h.name + ' · ' + t('sk.role.' + h.role) : h.name;
+    return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild${h.role ? ' r-' + h.role : ''}" title="${esc(tip)}">${h.role ? SK.roleSvg(h.role) : I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
       <button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button></div>
-      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span>${tw.roles.length ? `<span class="nrls">${tw.roles.map(SK.roleIcon).join('')}</span>` : ''}<i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
+      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
   }).join('');
+  refreshNav();
   markNav();
+}
+function refreshNav() {
+  const el = $('#nrefresh'); if (!el) return;
+  const n = SK.refreshCount();
+  el.hidden = !n; el.textContent = n;
+  el.setAttribute('aria-label', t('sk.rf.nUrg', { n }));
 }
 function markNav() {
   const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
@@ -460,7 +472,7 @@ function route() {
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn())) { location.hash = '#/accueil'; return; }
   leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
-  const sv = page === 'stock' && seg[1] === 'stats' ? seg[1] : '';   // statistiques des stockpiles
+  const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
@@ -525,6 +537,7 @@ function tick() {
   else if (S.page === 'todo') TD.tick();
   else if (S.page === 'tech') techTick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
+  refreshNav();  // stockpiles réservés qui passent sous 6 h
   goldCheck();   // le temps qui passe ne fait que sortir des structures de l'or
 }
 

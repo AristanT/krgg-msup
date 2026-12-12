@@ -1,10 +1,14 @@
-// Stockpiles (bêta, tous les membres validés ; suppression, objectifs et export : admins) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques.
+// Stockpiles (bêta, tous les membres validés ; suppression, objectifs et export : admins) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques,
+// refresh des stockpiles réservés (minuteur avant expiration) et type de chaque hexagone.
 // Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
-import { t, lang, locale } from './i18n.js';
+import { t, lang, locale, dur } from './i18n.js';
 import { call } from './api.js';
 import { majorName } from './warapi.js';
 
 const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, rouge après 24 h
+const EXPIRE_H = 50;               // stockpile réservé supprimé après 50 h sans refresh en jeu (contenu passé en public) ; le script peut donner une autre valeur
+const RF_SOON = 24, RF_URG = 6;    // minuteur : orange sous 24 h, rouge sous 6 h
+const UNDO_MS = 6e4;               // « Annuler » visible 1 min après son propre refresh (le script accepte 10 min)
 const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, matériau et période des statistiques, gardés dans le navigateur
 const CATS = ['SmallArms', 'HeavyArms', 'HeavyAmmo', 'Utility', 'Medical', 'Supplies', 'Uniforms', 'Parts', 'Vehicles', 'Structures'];
 const BAT_IMG = { StorageFacility: 'StorageFacility', Seaport: 'Seaport', AircraftDepot: 'AircraftDepot' };
@@ -27,6 +31,9 @@ const SV = {
   hex: '<svg viewBox="0 0 24 24"><path d="M8 4.5h8l4 7.5-4 7.5H8L4 12z"/></svg>',
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/></svg>',
   none: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" stroke-dasharray="2.6 2.6"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 5v4h4M4 13a8 8 0 0 0 14.6 4.5M20 19v-4h-4"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   // « Tout » : neuf carrés en 3 x 3
   all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
 };
@@ -45,6 +52,7 @@ let ui = null;               // page affichée : { el, route }
 let JR = null, JP = null;    // journal des saisies pour les statistiques, chargement en cours
 let PV = null;               // aperçu de la fenêtre « Ajouter au stock » à redessiner
 const HIST = new Map();      // dernières saisies par stockpile : id -> { at, rows }
+const UNDO = new Map();      // refresh faits dans cette page : id -> heure limite pour « Annuler »
 const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act }
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
 const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
@@ -166,6 +174,8 @@ export function goalGaps(key, scope) {
 const roleOk = r => ROLES.includes(r);
 // petite icône colorée (menu, listes)
 export const roleIcon = r => roleOk(r) ? `<i class="sk-rl r-${r}" role="img" aria-label="${te('sk.role.' + r)}" title="${te('sk.role.' + r)}">${RI[r]}</i>` : '';
+// icône seule (menu : à la place de l'hexagone)
+export const roleSvg = r => roleOk(r) ? RI[r] : '';
 const roleTag = r => roleOk(r) ? `<span class="sk-role r-${r}">${RI[r]}<b>${te('sk.role.' + r)}</b></span>` : '';
 
 /* ---------- objectifs : partout, dans un hexagone ou dans une ville ---------- */
@@ -273,19 +283,34 @@ function regionOf(name) {
 }
 function pileOf(p) {
   const r = regionOf(p.hex);
-  return { ...p, role: roleOk(p.role) ? p.role : '', items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])),
+  // legacy : type choisi par stockpile avant le 12/12/2026 ; role : celui de l'hexagone (hexRoles)
+  return { ...p, legacy: roleOk(p.role) ? p.role : '', role: roleOk(p.role) ? p.role : '', creator: String(p.creator || ''), refreshAt: Number(p.refreshAt) || 0, refreshBy: String(p.refreshBy || ''),
+    items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])),
     hs: r ? r.id.replace(/Hex$/, '').toLowerCase() : norm(p.hex) || 'x', hexName: r ? r.name : p.hex, ts: norm(p.town) || norm(p.hex) || 'x', townName: p.town || p.hex };
 }
 function shape(d) {
   // old : script Google pas encore mis à jour (objectifs globaux seulement, pas de type de stockpile)
-  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {}, old: !Array.isArray(d.goals) };
-  DATA = D; setGoals(d.goals);
+  // noHex : script Google d'avant le 12/12/2026 (ni type par hexagone, ni refresh, ni créateur)
+  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {}, old: !Array.isArray(d.goals),
+    noHex: !Array.isArray(d.hexes), hexes: hexMap(d.hexes), members: Array.isArray(d.members) ? d.members.map(String).filter(Boolean) : [], expire: Number(d.expire) || EXPIRE_H };
+  DATA = D; setGoals(d.goals); hexRoles();
   return D;
 }
 function upsertPile(p) {
   const q = pileOf(p), i = DATA.piles.findIndex(x => x.id === q.id);
   if (i >= 0) DATA.piles[i] = q; else DATA.piles.push(q);
   HIST.delete(q.id);
+  hexRoles();
+}
+const hexMap = list => new Map((Array.isArray(list) ? list : []).map(x => [norm(x.hex), roleOk(x.role) ? x.role : '']));
+// type d'un stockpile = celui de son hexagone ; hexagone jamais réglé : ancien type de ses stockpiles le plus fréquent
+function hexRoles() {
+  const old = new Map();
+  for (const p of DATA.piles) if (p.legacy) { const k = norm(p.hex), m = old.get(k) || {}; m[p.legacy] = (m[p.legacy] || 0) + 1; old.set(k, m); }
+  for (const p of DATA.piles) {
+    const k = norm(p.hex), m = old.get(k);
+    p.role = DATA.hexes.has(k) ? DATA.hexes.get(k) : m ? ROLES.filter(r => m[r]).sort((a, b) => m[b] - m[a])[0] : '';
+  }
 }
 function sum(piles) {
   const m = new Map();
@@ -301,17 +326,17 @@ export function tree() {
   if (!DATA) return [];
   const hx = new Map();
   for (const p of sortPiles(DATA.piles)) {
-    const h = hx.get(p.hs) || { slug: p.hs, name: p.hexName, hex: p.hex, towns: new Map(), n: 0, f: 0 };
-    const tw = h.towns.get(p.ts) || { slug: p.ts, name: p.townName, town: p.town, n: 0, f: 0, roles: [] };
+    const h = hx.get(p.hs) || { slug: p.hs, name: p.hexName, hex: p.hex, role: p.role, towns: new Map(), n: 0, f: 0 };
+    const tw = h.towns.get(p.ts) || { slug: p.ts, name: p.townName, town: p.town, n: 0, f: 0 };
     tw.n++; h.n++;
-    if (p.role && !tw.roles.includes(p.role)) tw.roles.push(p.role);
     tw.f = Math.max(tw.f, FRANK[fresh(p)]); h.f = Math.max(h.f, tw.f);
     h.towns.set(p.ts, tw); hx.set(p.hs, h);
   }
-  return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()].map(tw => ({ ...tw, roles: ROLES.filter(r => tw.roles.includes(r)) })) }));
+  return [...hx.values()].map(h => ({ ...h, towns: [...h.towns.values()] }));
 }
 export function title(r) {
   if (r.view === 'stats') return t('sk.statsT');
+  if (r.view === 'liste') return t('sk.rf.nav');
   if (!DATA || !r.hex) return t('nav.stock');
   const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
   return p ? (r.town ? p.townName : p.hexName) : t('nav.stock');
@@ -341,6 +366,14 @@ export function tick() {
   if (!ui || !DATA) return;
   $$('[data-ago]', ui.el).forEach(el => { el.textContent = ago(+el.dataset.ago); });
   $$('[data-fr]', ui.el).forEach(el => { const p = DATA.piles.find(x => x.id === el.dataset.fr); if (p) el.className = el.className.replace(/s-(green|orange|red)/, FCLS[fresh(p)]); });
+  // minuteurs des stockpiles réservés : page Refresh (ligne entière) et en-tête d'un stockpile (pastille)
+  $$('[data-exp]', ui.el).forEach(el => {
+    const p = DATA.piles.find(x => x.id === el.dataset.exp); if (!p) return;
+    const k = rfState(p).k;
+    if (el.classList.contains('sk-exc')) { el.innerHTML = expShort(p); el.className = 'sk-exc ' + k; return; }
+    el.innerHTML = timerHTML(p);
+    const row = el.closest('.sk-rfr'); if (row) row.className = 'sk-rfr ' + k;
+  });
 }
 function render() {
   if (!ui) return;
@@ -350,6 +383,7 @@ function render() {
   PANELS.clear(); CHARTS.clear();
   const r = ui.route;
   if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
+  if (r.view === 'liste') { box.innerHTML = pageRefresh(); return; }
   const piles = DATA.piles.filter(p => (!r.hex || p.hs === r.hex) && (!r.town || p.ts === r.town));
   if (r.hex && !piles.length) {
     box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('sk.noneHere')}</h3><p class="note">${te('sk.noneHereT')}</p><a class="btn ghost" href="#/stock">${te('sk.back')}</a></section>`;
@@ -401,10 +435,10 @@ function pageHex(piles) {
   const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
   const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
   return `${ctx.demoBar()}${crumbs()}${kpis(piles, gl)}
-    ${inv('hex', sum(piles), { title: te('sk.hexTotal', { h: esc(p0.hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
+    ${inv('hex', sum(piles), { title: roleTag(p0.role) + te('sk.hexTotal', { h: esc(p0.hexName) }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
     ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
-      ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a>${tw.roles.map(roleIcon).join('')}<small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
+      ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a><small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
         <div class="sk-cards">${sortPiles(piles.filter(p => p.ts === tw.slug)).map(card).join('')}</div></div>`).join('')}
     </section>`;
 }
@@ -418,6 +452,82 @@ function pageTown(piles) {
       <div class="box sk-hist"><h3>${te('sk.history')}<small>${te('sk.saves', { n: nf(p.saves || 1) })}</small></h3><div id="hist-${esc(p.id)}"><p class="empty">…</p></div></div>
     </section>`).join('')}`;
 }
+/* ---------- page Liste : refresh des stockpiles réservés, type de chaque hexagone ---------- */
+// Un stockpile réservé disparaît après DATA.expire heures sans refresh en jeu (bouton Refresh du dépôt, caisse déposée) : son contenu passe en public.
+// Un stockpile public n'expire pas. Le minuteur part du dernier refresh noté ici ; heures affichées dans le fuseau horaire de chacun.
+const reserved = p => norm(p.name) !== 'public';
+function rfState(p) {
+  if (!p.refreshAt) return { k: 'none', left: 0, until: 0 };
+  const until = p.refreshAt + (DATA ? DATA.expire : EXPIRE_H) * 36e5, left = until - now(), h = left / 36e5;
+  return { k: left <= 0 ? 'over' : h < RF_URG ? 'urg' : h < RF_SOON ? 'soon' : 'ok', left, until };
+}
+const expShort = p => { const s = rfState(p); return esc(s.k === 'none' ? t('sk.rf.never') : s.k === 'over' ? t('sk.rf.over', { t: dur(-s.left / 36e5) }) : t('sk.rf.left', { t: dur(s.left / 36e5) })); };
+// stockpiles réservés à rafraîchir d'urgence (moins de 6 h ou expirés) : pastille du menu
+export function refreshCount() { return DATA ? DATA.piles.filter(p => reserved(p) && ['urg', 'over'].includes(rfState(p).k)).length : 0; }
+function timerHTML(p) {
+  const s = rfState(p), mine = UNDO.get(p.id) > Date.now();
+  const undo = mine ? ` <button type="button" class="link" data-act="unrefresh" data-id="${esc(p.id)}">${te('sk.rf.undo')}</button>` : '';
+  if (s.k === 'none') return `<b class="sk-ex none"><i></i>${te('sk.rf.never')}</b><small>${te('sk.rf.neverT')}</small>`;
+  const by = te('sk.rf.by', { who: esc(p.refreshBy || '?'), ago: esc(ago(p.refreshAt)) });
+  if (s.k === 'over') return `<b class="sk-ex over"><i></i>${te('sk.rf.over', { t: dur(-s.left / 36e5) })}</b><small>${te('sk.rf.overT', { d: esc(fdate(s.until)) })} · ${by}${undo}</small>`;
+  return `<b class="sk-ex ${s.k}"><i></i>${te('sk.rf.left', { t: dur(s.left / 36e5) })}</b><small>${te('sk.rf.until', { d: esc(fdate(s.until)) })} · ${by}${undo}</small>`;
+}
+function rfRow(p) {
+  const s = rfState(p);
+  return `<div class="sk-rfr ${s.k}" id="rf-${esc(p.id)}">
+    <span class="sk-bat">${batImg(p.type)}</span>
+    <div class="sk-rfn"><b>${esc(p.townName)} <span class="sk-name">${esc(p.name)}</span></b><small>${esc(batName(p.type))}${p.place && norm(p.place) !== norm(p.townName) ? ' · ' + esc(p.place) : ''}</small></div>
+    <div class="sk-rfi">${p.code ? `<button type="button" class="sk-code" data-act="copy" data-v="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : `<span class="sk-nocode">${te('sk.code')} <em>${te('sk.rf.noCode')}</em></span>`}
+      <span class="sk-cre${p.creator ? '' : ' none'}" title="${te('sk.creatorL')}">${SV.user}${p.creator ? esc(p.creator) : te('sk.rf.noCreator')}</span></div>
+    <div class="sk-rft" data-exp="${esc(p.id)}">${timerHTML(p)}</div>
+    <div class="sk-rfa"><button type="button" class="btn sm ${s.k === 'ok' ? 'ghost' : 'brass'}" data-act="refresh" data-id="${esc(p.id)}" title="${te('sk.rf.goT')}">${SV.refresh}<span>${te('sk.rf.go')}</span></button>
+      <button type="button" class="icon-btn" data-act="edit" data-id="${esc(p.id)}" title="${te('sk.edit')}" aria-label="${te('sk.editT', { s: esc(p.townName + ' · ' + p.name) })}">${SV.pencil}</button></div>
+  </div>`;
+}
+function pageRefresh() {
+  const all = DATA.piles.filter(reserved), st = all.map(rfState);
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })();
+  const cnt = k => st.filter(s => k.includes(s.k)).length;
+  // un bloc par hexagone (ordre alphabétique) : type de l'hexagone, puis ses stockpiles réservés par ville
+  const hexes = tree().map(h => {
+    const ps = sortPiles(all.filter(p => p.hs === h.slug)), p0 = DATA.piles.find(p => p.hs === h.slug), cur = p0 ? p0.role : '';
+    return `<section class="box sk-rfx${cur ? ' r-' + cur : ''}">
+      <header class="sk-rfxh"><h3><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>
+        <div class="sk-hr" role="group" aria-label="${te('sk.rf.hexType', { h: esc(h.name) })}"><span>${te('sk.rf.hexTypeL')}</span>${['', ...ROLES].map(r =>
+          `<button type="button" data-act="hexrole" data-h="${esc(p0 ? p0.hex : h.name)}" data-r="${r}" class="${r ? 'r-' + r : ''}${cur === r ? ' on' : ''}" aria-pressed="${cur === r}">${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></button>`).join('')}</div></header>
+      ${ps.length ? `<div class="sk-rfl">${ps.map(rfRow).join('')}</div>` : `<p class="empty">${te('sk.rf.none')}</p>`}</section>`;
+  }).join('');
+  return `${ctx.demoBar()}<section class="box sk-rfh"><div class="sk-rfti"><h3>${te('sk.rf.title')}</h3>
+      <p class="note">${te('sk.rf.intro', { h: nf(DATA.expire) })}</p><p class="note sk-tz">${SV.clock}<span>${te('sk.rf.tz', { z: esc(tz || '?') })}</span></p>
+      ${DATA.noHex ? `<p class="sk-warn">${te('err.unknown_action')}</p>` : ''}</div>
+    <div class="kpis sk-kpis">${kp(te('sk.rf.kRes'), nf(all.length), te('sk.rf.kResSub'))}${kp(te('sk.rf.kSoon'), nf(cnt(['soon'])), te('sk.rf.kSoonSub'), cnt(['soon']) ? 'warn' : '')}
+      ${kp(te('sk.rf.kUrg'), nf(cnt(['urg', 'over'])), te('sk.rf.kUrgSub', { h: RF_URG }), cnt(['urg', 'over']) ? 'bad' : '')}${kp(te('sk.rf.kNever'), nf(cnt(['none'])), te('sk.rf.kNeverSub'))}</div></section>
+    ${hexes || `<section class="box">${empty()}</section>`}`;
+}
+async function doRefresh(id, undo, btn) {
+  const p = DATA.piles.find(x => x.id === id); if (!p) return;
+  if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    upsertPile(await call('stockRefresh', undo ? { id, undo: true } : { id }));
+    if (undo) UNDO.delete(id); else UNDO.set(id, Date.now() + UNDO_MS);
+    ctx.toast(t(undo ? 'sk.rf.undone' : 'sk.rf.done', { s: p.townName + ' · ' + p.name }));
+    render(); if (ctx.onData) ctx.onData();
+    const b = ui && $(`#rf-${CSS.escape(id)} [data-act="refresh"]`, ui.el); if (b && btn && btn === document.activeElement) b.focus();
+  } catch (x) { if (btn && btn.isConnected) btn.disabled = false; ctx.toast(errText(x), 'err'); }
+}
+async function setHexRole(hex, role, btn) {
+  if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
+  const grp = btn && btn.closest('.sk-hr');
+  if (grp) $$('button', grp).forEach(b => { b.disabled = true; });
+  try {
+    DATA.hexes = hexMap(await call('stockHex', { hex, role }));
+    hexRoles();
+    ctx.toast(t('sk.rf.hexSaved', { h: hex, r: t('sk.role.' + role) }));
+    render(); if (ctx.onData) ctx.onData();
+  } catch (x) { if (grp) $$('button', grp).forEach(b => { b.disabled = false; }); ctx.toast(errText(x), 'err'); }
+}
+
 function crumbs() {
   const r = ui.route, p = DATA.piles.find(x => x.hs === r.hex);
   return `<nav class="sk-crumbs" aria-label="${te('sk.crumbs')}"><a href="#/stock">${te('nav.stock')}</a><span>›</span>${r.town ? `<a href="#/stock/${esc(r.hex)}">${esc(p.hexName)}</a><span>›</span><b>${esc(DATA.piles.find(x => x.hs === r.hex && x.ts === r.town).townName)}</b>` : `<b>${esc(p.hexName)}</b>`}</nav>`;
@@ -449,6 +559,8 @@ function inv(id, items, opts) {
         <div class="sk-meta"><span class="sk-fr ${FCLS[fresh(p)]}" data-fr="${esc(p.id)}"><i></i>${te('sk.updated')} <span data-ago="${p.at}">${esc(ago(p.at))}</span></span>
         <span>${te('sk.by', { who: esc(p.by || '?') })}</span><span>${esc(fdate(p.at))}</span>
         ${p.code ? `<button class="sk-code" data-act="copy" data-v="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : ''}
+        ${p.creator ? `<span class="sk-cre">${SV.user}${te('sk.rf.createdBy', { who: esc(p.creator) })}</span>` : ''}
+        ${reserved(p) ? `<a class="sk-exc ${rfState(p).k}" href="#/stock/liste" data-exp="${esc(p.id)}" title="${te('sk.rf.title')}">${expShort(p)}</a>` : ''}
         ${p.note ? `<span class="sk-note">${esc(p.note)}</span>` : ''}</div></div>
       <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
         ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
@@ -797,6 +909,9 @@ function onClick(e) {
     else if (act === 'export') exportXlsx(a);
     else if (act === 'goal') goalDialog(a.dataset.k || '', a.dataset.s ?? routeScope());
     else if (act === 'edit') editDialog(a.dataset.id);
+    else if (act === 'refresh') doRefresh(a.dataset.id, false, a);
+    else if (act === 'unrefresh') doRefresh(a.dataset.id, true, a);
+    else if (act === 'hexrole') { if (!a.classList.contains('on')) setHexRole(a.dataset.h, a.dataset.r, a); }
     else if (act === 'del') removePile(a.dataset.id);
     else if (act === 'copy') copy(a.dataset.v);
     return;
@@ -901,24 +1016,61 @@ function goalDialog(key, scope) {
   $('#gdel', m.w).addEventListener('click', () => { F.s.value = scope; send(0); });
 }
 
-// type, code d'accès et note d'un stockpile
+// paramètres d'un stockpile : créateur en jeu (autocomplétion), code d'accès, note ; nom, emplacement et type de l'hexagone affichés
 function editDialog(id) {
   const p = DATA.piles.find(x => x.id === id); if (!p) return;
   const m = modal(`${mhead(te('sk.editT', { s: esc(p.townName + ' · ' + p.name) }))}
-    <form id="ef"><fieldset class="sk-rf"><legend>${te('sk.role')}</legend><div class="sk-rps">
-      ${['', ...ROLES].map(r => `<label class="sk-rp${r ? ' r-' + r : ''}"><input type="radio" name="role" value="${r}"${p.role === r ? ' checked' : ''}><span>${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></span></label>`).join('')}</div></fieldset>
+    <div class="sk-eh"><span class="sk-bat">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
+      <div><b>${esc(p.name)}</b><small>${esc(p.hexName)} › ${esc(p.townName)} · ${esc(batName(p.type))}${p.place && norm(p.place) !== norm(p.townName) ? ' · ' + esc(p.place) : ''}</small>
+      <small>${p.role ? roleTag(p.role) : ''}${te('sk.hexRoleT')}</small></div></div>
+    <form id="ef" autocomplete="off">
+      ${reserved(p) ? `<label class="field"><span>${te('sk.creatorL')}</span><div class="sk-find sk-ac"><span class="sk-aci">${SV.user}</span><input name="creator" maxlength="40" value="${esc(p.creator)}" placeholder="${te('sk.creatorP')}"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="acl" autocomplete="off" spellcheck="false"><div class="sk-sug" id="acl" role="listbox" aria-label="${te('sk.creatorL')}" hidden></div></div></label>
+      <p class="note">${te('sk.creatorT')}</p>` : ''}
       <label class="field"><span>${te('sk.codeL')}</span><input name="code" maxlength="20" value="${esc(p.code)}" inputmode="numeric" autocomplete="off"></label>
       <label class="field"><span>${te('sk.noteL')}</span><input name="note" maxlength="200" value="${esc(p.note)}"></label>
       <p class="note">${te('sk.codeT')}</p>
       <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass">${te('sk.save')}</button></div></form>`, 'wide');
   const F = $('#ef', m.w);
-  ($('input[name=role]:checked', F) || F.code).focus();
+  if (F.creator) autoName(F.creator, $('#acl', m.w));
+  (F.creator || F.code).focus();
   F.addEventListener('submit', async e => {
     e.preventDefault();
-    if (DATA.old && F.role.value) { ctx.toast(t('err.unknown_action'), 'err'); return; }
-    try { upsertPile(await call('stockEdit', { id, role: F.role.value, code: F.code.value.trim(), note: F.note.value.trim() })); m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData(); }
+    const v = { id, code: F.code.value.trim(), note: F.note.value.trim() };
+    if (F.creator) v.creator = F.creator.value.trim();
+    // ancien script Google : pas de créateur, et le type du stockpile doit être renvoyé tel quel (sinon il l'efface)
+    if (DATA.noHex && F.creator && v.creator !== p.creator) { ctx.toast(t('err.unknown_action'), 'err'); return; }
+    if (DATA.noHex) { delete v.creator; v.role = p.legacy; }
+    try { upsertPile(await call('stockEdit', v)); m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData(); }
     catch (x) { ctx.toast(errText(x), 'err'); }
   });
+}
+// autocomplétion d'un pseudo : membres validés du site et créateurs déjà saisis (flèches, Entrée, Échap, clic)
+function autoName(inp, box) {
+  const pool = [...new Set([...DATA.members, ...DATA.piles.map(p => p.creator)].filter(Boolean))].sort((a, b) => a.localeCompare(b, locale()));
+  let list = [], act = -1;
+  const draw = () => {
+    box.hidden = !list.length; inp.setAttribute('aria-expanded', String(!!list.length));
+    box.innerHTML = list.map((n, i) => `<div class="sk-so${i === act ? ' on' : ''}" role="option" id="ac-${i}" aria-selected="${i === act}" data-ac="${i}">${SV.user}<span><b>${mark(n, inp.value)}</b></span></div>`).join('');
+    if (act >= 0) inp.setAttribute('aria-activedescendant', 'ac-' + act); else inp.removeAttribute('aria-activedescendant');
+  };
+  const calc = () => {
+    const f = fold(inp.value).trim();
+    const sc = n => { const x = fold(n); return !f ? 0 : x.startsWith(f) ? 0 : x.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(f)) ? 1 : x.includes(f) ? 2 : -1; };
+    list = pool.filter(n => sc(n) >= 0 && fold(n) !== f).sort((a, b) => sc(a) - sc(b) || a.localeCompare(b, locale())).slice(0, 8);
+    act = -1; draw();
+  };
+  const pick = i => { if (!list[i]) return; inp.value = list[i]; list = []; act = -1; draw(); };
+  inp.addEventListener('input', calc);
+  inp.addEventListener('focus', calc);
+  inp.addEventListener('blur', () => { list = []; draw(); });
+  inp.addEventListener('keydown', e => {
+    const n = list.length;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); act = e.key === 'ArrowDown' ? (act + 1) % n : (act <= 0 ? n - 1 : act - 1); draw(); }
+    else if (e.key === 'Enter' && n && act >= 0) { e.preventDefault(); pick(act); }
+    else if (e.key === 'Escape' && n) { e.preventDefault(); e.stopPropagation(); list = []; draw(); }
+  });
+  box.addEventListener('pointerdown', e => { const o = e.target.closest('[data-ac]'); if (o) { e.preventDefault(); pick(+o.dataset.ac); } });
 }
 
 async function removePile(id) {
@@ -1031,8 +1183,10 @@ async function exportXlsx(btn) {
     sheets.push({ name: t('sk.goals'), rows: [[t('sk.xItem'), t('sk.goalWhere'), t('sk.xGoal'), t('sk.xHave'), t('sk.xMissing')],
       ...DATA.goals.map(g => { const o = entry(g.key), v = stockIn(g.scope, g.key); return [L(o), scopeName(g.scope), g.n, v, Math.max(0, g.n - v)]; })] });
     if (ctx.todoRows) { try { sheets.push({ name: t('nav.todo'), rows: await ctx.todoRows() }); } catch (x) { /* todolists indisponibles : export sans elles */ } }
-    sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xPlace'), t('sk.xBat'), t('sk.xName'), t('sk.role'), t('sk.code'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'), t('sk.xCrates'), t('sk.xTypes')],
-      ...piles.map(p => [p.hexName, p.townName, p.place || '', batName(p.type), p.name, p.role ? t('sk.role.' + p.role) : '', p.code, p.note, new Date(p.at), p.by, crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
+    sheets.push({ name: t('sk.xPiles'), rows: [[t('sk.xHex'), t('sk.xTown'), t('sk.xPlace'), t('sk.xBat'), t('sk.xName'), t('sk.role'), t('sk.code'), t('sk.creatorL'), t('sk.noteL'), t('sk.xAt'), t('sk.xBy'),
+      t('sk.xRefresh'), t('sk.xRefreshBy'), t('sk.xExpire'), t('sk.xCrates'), t('sk.xTypes')],
+      ...piles.map(p => [p.hexName, p.townName, p.place || '', batName(p.type), p.name, p.role ? t('sk.role.' + p.role) : '', p.code, p.creator, p.note, new Date(p.at), p.by,
+        p.refreshAt ? new Date(p.refreshAt) : '', p.refreshBy, p.refreshAt && reserved(p) ? new Date(rfState(p).until) : '', crates(p.items), [...p.items.values()].filter(v => v > 0).length])] });
     for (const p of piles) {
       sheets.push({ name: `${p.townName} ${p.name}`, rows: [[t('sk.xItem'), t('sk.xCat'), t('sk.xCrates')],
         ...[...p.items.entries()].filter(([, v]) => v > 0).map(([k, v]) => [entry(k), v]).sort((a, b) => a[0].ord - b[0].ord).map(([o, v]) => [L(o), catLabel(o.cat), v])] });

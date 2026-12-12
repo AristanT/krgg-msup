@@ -902,17 +902,21 @@ function techDelete_(u, req) {
      Journal    : une ligne par saisie, avec les objets qui ont change (avant, apres)
      Objectifs  : minimum de caisses voulu par objet : partout, dans un hexagone (H:nom) ou une ville (V:hexagone|ville)
      Todolists, Validations : todolists des admins (craft, farm, deplacement) et ce que les joueurs disent avoir fait
+     Hexagones  : type de chaque hexagone (Front, Midline, Backline, farm), applique a tous ses stockpiles
      puis un onglet par stockpile : une ligne par objet deja vu, une colonne par saisie (la plus recente a gauche).
    Une saisie = l'export du jeu colle dans l'app : il remplace tout le contenu du stockpile. */
 const STOCK_ROLES = ['admin', 'member']; // tous les membres valides depuis le 12/12/2026 (toujours en beta)
 const STOCK_HEAD = {
-  Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu'],
+  Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu',
+    'createur', 'refresh_le', 'refresh_par', 'refresh_avant'],
   Journal: ['date', 'date_jeu', 'stockpile_id', 'stockpile', 'email', 'pseudo', 'action', 'objets', 'caisses', 'changements', 'guerre'],
   Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee'],
   Todolists: ['id', 'type', 'titre', 'note', 'etat', 'depart', 'arrivee', 'lieu', 'lignes', 'cree_le', 'cree_par', 'maj_le', 'maj_par', 'envoyee_le', 'terminee_le', 'guerre'],
-  Validations: ['id', 'todolist', 'ligne', 'quantite', 'date', 'email', 'pseudo']
+  Validations: ['id', 'todolist', 'ligne', 'quantite', 'date', 'email', 'pseudo'],
+  Hexagones: ['hexagone', 'type', 'maj_le', 'maj_par']
 };
-const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type de stockpile : Front, Midline, Backline, zone de farm
+const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type d'hexagone (avant le 12/12/2026 : de stockpile) : Front, Midline, Backline, zone de farm
+const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole) ; pour un futur bot Discord
 const STOCK_FIXED = 4; // colonnes fixes d'un onglet de stockpile : ordre, cle, objet, categorie
 const STOCK_KEEP = 200; // saisies gardees en colonnes dans l'onglet d'un stockpile (le journal garde tout)
 const STOCK_BAT = { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à Avions' };
@@ -975,6 +979,8 @@ function stock_(u, a, req) {
   if (a === 'stockSave') return stockSave_(u, req);
   if (a === 'stockEdit') return stockEdit_(u, req);
   if (a === 'stockHistory') return stockHistory_(req);
+  if (a === 'stockRefresh') return stockRefresh_(u, req);
+  if (a === 'stockHex') return stockHex_(u, req);
   if (!admin) throw new Error('forbidden');
   if (a === 'stockDelete') return stockDelete_(u, req);
   if (a === 'stockGoal') return stockGoal_(u, req);
@@ -989,7 +995,8 @@ function stockPiles_() {
       row: i + 2, id: String(r[0]), key: String(r[1]), hex: String(r[2]), town: String(r[3]), type: String(r[4]), name: String(r[5]),
       code: String(r[6]), note: String(r[7]), x: Number(r[8]) || 0, y: Number(r[9]) || 0, at: ms_(r[10]), savedAt: ms_(r[11]),
       by: String(r[12] || ''), createdAt: ms_(r[13]), createdBy: String(r[14] || ''), tab: String(r[15]), items: items, saves: Number(r[17]) || 0,
-      role: STOCK_ROLE.indexOf(String(r[18] || '')) > 0 ? String(r[18]) : '', place: String(r[19] || '')
+      role: STOCK_ROLE.indexOf(String(r[18] || '')) > 0 ? String(r[18]) : '', place: String(r[19] || ''),
+      creator: String(r[20] || ''), refreshAt: ms_(r[21]), refreshBy: String(r[22] || ''), refreshPrev: String(r[23] || '')
     };
   }).filter(function (p) { return p.id; });
 }
@@ -997,12 +1004,14 @@ function stockPiles_() {
 function stockRow_(p) {
   return [p.id, p.key, safe_(p.hex), safe_(p.town), safe_(p.type), safe_(p.name), safe_(p.code), safe_(p.note), p.x, p.y,
     p.at ? new Date(p.at) : '', p.savedAt ? new Date(p.savedAt) : '', safe_(p.by), p.createdAt ? new Date(p.createdAt) : '',
-    safe_(p.createdBy), p.tab, JSON.stringify(p.items), p.saves, p.role || '', safe_(p.place || '')];
+    safe_(p.createdBy), p.tab, JSON.stringify(p.items), p.saves, p.role || '', safe_(p.place || ''),
+    safe_(p.creator || ''), p.refreshAt ? new Date(p.refreshAt) : '', safe_(p.refreshBy || ''), p.refreshPrev || ''];
 }
 
 function stockPub_(p) {
   return { id: p.id, hex: p.hex, town: p.town, type: p.type, name: p.name, code: p.code, note: p.note, x: p.x, y: p.y,
-    at: p.at, savedAt: p.savedAt, by: who_(p.by), createdAt: p.createdAt, items: p.items, saves: p.saves, role: p.role || '', place: p.place || '' };
+    at: p.at, savedAt: p.savedAt, by: who_(p.by), createdAt: p.createdAt, items: p.items, saves: p.saves, role: p.role || '', place: p.place || '',
+    creator: p.creator || '', refreshAt: p.refreshAt || 0, refreshBy: p.refreshBy ? who_(p.refreshBy) : '' };
 }
 
 // objectifs : [{ key, scope, n }] ; scope vide = tous les stockpiles, H:hexagone, V:hexagone|ville
@@ -1014,7 +1023,24 @@ function stockGoals_() {
 function stockList_(u) {
   let piles = stockPiles_();
   if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
-  return { now: Date.now(), war: war_(), piles: piles.map(stockPub_), goals: stockGoals_(), admin: u.role === 'admin' };
+  return { now: Date.now(), war: war_(), piles: piles.map(stockPub_), goals: stockGoals_(), hexes: stockHexes_(), members: stockMembers_(),
+    expire: STOCK_EXPIRE_H, admin: u.role === 'admin' };
+}
+
+// type de chaque hexagone, applique a tous ses stockpiles : [{ hex, role }] (role vide = aucun, choisi expres)
+function stockHexes_() {
+  return stockRows_('Hexagones').filter(function (r) { return r[0]; })
+    .map(function (r) { return { hex: String(r[0]), role: STOCK_ROLE.indexOf(String(r[1] || '')) > 0 ? String(r[1]) : '' }; });
+}
+
+// pseudos des membres valides : autocompletion du createur d'un stockpile
+function stockMembers_() {
+  const seen = {};
+  return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); })
+    .filter(function (x) { return x.email && x.pseudo && (x.role === 'admin' || x.role === 'member'); })
+    .map(function (x) { return x.pseudo; })
+    .filter(function (n) { const k = n.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; })
+    .sort(function (a, b) { return a.localeCompare(b); });
 }
 
 /* Ville d'un stockpile : lieu « Major » le plus proche (API Foxhole, comme les messages Discord).
@@ -1124,7 +1150,8 @@ function stockSave_(u, req) {
         const fresh = !p;
         if (fresh) {
           p = { id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), key: key, hex: v.hex, town: town || v.town || v.place, type: v.type,
-            name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, createdBy: u.email, tab: '', items: {}, saves: 0, role: '', place: v.place || town || v.hex };
+            name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, createdBy: u.email, tab: '', items: {}, saves: 0, role: '', place: v.place || town || v.hex,
+            creator: '', refreshAt: 0, refreshBy: '', refreshPrev: '' };
           p.tab = stockTabName_(ss, p);
         } else {
           p.town = town || p.town; // API Foxhole muette : la ville deja connue reste
@@ -1199,19 +1226,60 @@ function stockFind_(id) {
   throw new Error('not_found');
 }
 
-// type, code d'acces (stockpile reserve) et note : toute personne qui a acces aux stockpiles
+// createur en jeu, code d'acces (stockpile reserve) et note : toute personne qui a acces aux stockpiles
+// (le type se regle par hexagone depuis le 12/12/2026 ; role n'est change que s'il est envoye)
 function stockEdit_(u, req) {
   const code = str_(req.code, 0, 20);
   const note = str_(req.note, 0, 200);
-  const role = String(req.role || '');
-  if (STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
+  const creator = req.creator === undefined ? null : str_(req.creator, 0, 40);
+  const role = req.role === undefined ? null : String(req.role || '');
+  if (role !== null && STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
   return locked_(function () {
     const p = stockFind_(req.id);
     p.code = code;
     p.note = note;
-    p.role = role;
+    if (creator !== null) p.creator = creator;
+    if (role !== null) p.role = role;
     stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
     return stockPub_(p);
+  });
+}
+
+// refresh d'un stockpile reserve, fait en jeu et note ici ; undo : annule son propre refresh des 10 dernieres minutes
+function stockRefresh_(u, req) {
+  return locked_(function () {
+    const p = stockFind_(req.id);
+    if (req.undo) {
+      if (p.refreshBy !== u.email || Date.now() - p.refreshAt > 10 * 6e4) throw new Error('forbidden');
+      let prev = {};
+      try { prev = JSON.parse(p.refreshPrev || '{}') || {}; } catch (e) { prev = {}; }
+      p.refreshAt = Number(prev.at) || 0;
+      p.refreshBy = String(prev.by || '');
+      p.refreshPrev = '';
+    } else {
+      p.refreshPrev = JSON.stringify({ at: p.refreshAt || 0, by: p.refreshBy || '' });
+      p.refreshAt = Date.now();
+      p.refreshBy = u.email;
+    }
+    stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
+    return stockPub_(p);
+  });
+}
+
+// type d'un hexagone (vide = aucun) : { hex, role } -> liste des types
+function stockHex_(u, req) {
+  const hex = str_(req.hex, 1, 60);
+  const role = String(req.role || '');
+  if (STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
+  return locked_(function () {
+    const sh = stockSheet_('Hexagones');
+    const rows = stockRows_('Hexagones');
+    const n = stockNorm_(hex);
+    let i = -1;
+    for (let j = 0; j < rows.length; j++) if (stockNorm_(rows[j][0]) === n) { i = j; break; }
+    const v = [safe_(hex), role, new Date(), safe_(u.pseudo)];
+    if (i >= 0) sh.getRange(i + 2, 1, 1, 4).setValues([v]); else sh.appendRow(v);
+    return stockHexes_();
   });
 }
 
@@ -1272,7 +1340,7 @@ function stockHistory_(req) {
   return { now: Date.now(), rows: out };
 }
 
-/* Fin de guerre : copie du Sheet des stockpiles (« ... - Guerre N »), puis remise a zero (les objectifs restent).
+/* Fin de guerre : copie du Sheet des stockpiles (« ... - Guerre N »), puis remise a zero (les objectifs restent ; types d'hexagone remis a zero).
    Si la copie echoue, rien n'est efface. */
 function stockWarEnd_(n) {
   if (!PropertiesService.getScriptProperties().getProperty('STOCK_SHEET_ID')) return;
@@ -1283,7 +1351,7 @@ function stockWarEnd_(n) {
       const sh = ss.getSheetByName(p.tab);
       if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
     });
-    ['Stockpiles', 'Journal', 'Todolists', 'Validations'].forEach(function (name) {
+    ['Stockpiles', 'Journal', 'Todolists', 'Validations', 'Hexagones'].forEach(function (name) {
       const sh = stockSheet_(name);
       if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
     });

@@ -137,13 +137,16 @@ function apply(s, v, now) {
 }
 
 /* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : tout membre validé ; suppression et objectifs : admins) ---------- */
-const SK_SEED = [ // hexagone, ville, bâtiment, nom, x, y, heures depuis la saisie, code, type
+const SK_SEED = [ // hexagone, ville, bâtiment, nom, x, y, heures depuis la saisie, code, ancien type (par stockpile), créateur en jeu, refresh il y a (h), refresh par
   ['Reaching Trail', 'Brodytown', 'StorageFacility', 'Public', 0.4709, 0.3476, 2, '', 'back'],
-  ['Reaching Trail', 'Brodytown', 'StorageFacility', 'DEMO-BT-01', 0.4709, 0.3476, 5, '482913', 'back'],
+  ['Reaching Trail', 'Brodytown', 'StorageFacility', 'DEMO-BT-01', 0.4709, 0.3476, 5, '482913', 'back', 'Kaelen', 20, 'vosk'],
   ['Reaching Trail', 'Mousetrap', 'Seaport', 'Public', 0.8401, 0.5481, 15, '', 'farm'],
+  ['Reaching Trail', 'Mousetrap', 'Seaport', 'DEMO-MT-03', 0.8401, 0.5481, 26, '305577', 'farm'],
   ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'Public', 0.4066, 0.5173, 30, '', 'front'],
-  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-02', 0.4066, 0.5173, 0.7, '715204', 'front'],
-  ["Callahan's Passage", 'Lochan', 'Seaport', 'Public', 0.5627, 0.4437, 8, '', 'mid']
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-02', 0.4066, 0.5173, 0.7, '715204', 'front', 'Mira', 46, 'ari'],
+  ['Deadlands', 'Abandoned Ward', 'StorageFacility', 'DEMO-AW-05', 0.4066, 0.5173, 60, '118240', 'front', 'Vosk', 53, 'kaelen'],
+  ["Callahan's Passage", 'Lochan', 'Seaport', 'Public', 0.5627, 0.4437, 8, '', 'mid'],
+  ["Callahan's Passage", 'Lochan', 'Seaport', 'DEMO-LO-04', 0.5627, 0.4437, 3, '660192', 'mid', 'Dunmore', 31, 'hadley']
 ];
 const SK_ROLES = ['', 'front', 'mid', 'back', 'farm'];
 const SK_ITEMS = ['SoldierSupplies', 'Cloth', 'MaintenanceSupplies', 'RifleAmmo', 'SMGAmmo', 'Bandages', 'Shovel', 'SandbagMaterials', 'BarbedWireMaterials', 'GasMaskFilter',
@@ -157,10 +160,11 @@ function rng(seed) {
   return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 function skSeed() {
-  if (M.stock && M.stock.v === 2) return M.stock;
+  if (M.stock && M.stock.v === 3) return M.stock;
   const now = Date.now(), H = 36e5, R = rng(143), people = ['Ari', 'Kaelen', 'Vosk', 'Mira'];
   const g = (key, n, scope = '') => ({ key, scope, n });
-  const st = M.stock = { v: 2, piles: [], journal: [], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
+  // type par hexagone ; Reaching Trail sans type choisi : celui des anciens types de ses stockpiles
+  const st = M.stock = { v: 3, piles: [], journal: [], hexes: [{ hex: 'Deadlands', role: 'front' }, { hex: "Callahan's Passage", role: 'mid' }], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
     g('Shovel:c', 40), g('GasMaskFilter:c', 60), g('LightArtilleryAmmo:c', 150), g('TruckW', 10),
     g('RifleAmmo:c', 120, 'V:Deadlands|Abandoned Ward'), g('Bandages:c', 40, 'V:Deadlands|Abandoned Ward'), g('Explosive:c', 150, 'H:Deadlands'), g('Cloth:c', 300, 'V:Reaching Trail|Brodytown')] };
   SK_SEED.forEach((s, i) => {
@@ -169,7 +173,8 @@ function skSeed() {
     SK_BIG.forEach(c => { if (R() < 0.35) items[c] = 1 + Math.floor(R() * 5); if (R() < 0.2) items[c + ':c'] = 1 + Math.floor(R() * 4); });
     const at = now - s[6] * H;
     const p = { id: 'DK' + i, key: skKey(s[0], s[4], s[5], s[3]), hex: s[0], town: s[1], place: s[1], type: s[2], name: s[3], code: s[7], role: s[8], note: i === 1 ? 'Réserve tanks et munitions' : '',
-      x: s[4], y: s[5], at, savedAt: at + 6e4, by: people[i % people.length], createdAt: now - 6 * 24 * H, items, saves: 7 };
+      x: s[4], y: s[5], at, savedAt: at + 6e4, by: people[i % people.length], createdAt: now - 6 * 24 * H, items, saves: 7,
+      creator: s[9] || '', refreshAt: s[10] ? now - s[10] * H : 0, refreshBy: s[11] ? s[11] + '@example.com' : '' };
     // six saisies plus anciennes, sur environ cinq jours, pour l'historique et les statistiques
     let cur = { ...items };
     for (let k = 0; k < 6; k++) {
@@ -188,14 +193,15 @@ function skSeed() {
   return st;
 }
 const skPub = p => ({ id: p.id, hex: p.hex, town: p.town, place: p.place || p.town, type: p.type, name: p.name, code: p.code, note: p.note, role: p.role || '', x: p.x, y: p.y, at: p.at, savedAt: p.savedAt,
-  by: p.by, createdAt: p.createdAt, items: p.items, saves: p.saves });
+  by: p.by, createdAt: p.createdAt, items: p.items, saves: p.saves, creator: p.creator || '', refreshAt: p.refreshAt || 0, refreshBy: p.refreshBy ? tdWho(p.refreshBy) : '' });
 const skScope = s => { s = String(s ?? '').trim(); if (s && !/^H:[^|]{1,60}$/.test(s) && !/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new ApiError('invalid_text'); return s; };
 function skFind(id) { const p = M.stock.piles.find(x => x.id === id); if (!p) throw new ApiError('not_found'); return p; }
 function stockMock(a, p, now) {
   if ((a === 'stockDelete' || a === 'stockGoal') && !admin()) throw new ApiError('forbidden');
   const st = skSeed();
   switch (a) {
-    case 'stockList': return { now, war: M.war, piles: st.piles.map(skPub), goals: st.goals.map(x => ({ ...x })), admin: admin() };
+    case 'stockList': return { now, war: M.war, piles: st.piles.map(skPub), goals: st.goals.map(x => ({ ...x })), hexes: st.hexes.map(x => ({ ...x })),
+      members: M.users.filter(u => u.role === 'admin' || u.role === 'member').map(u => u.pseudo).sort((a, b) => a.localeCompare(b)), expire: 50, admin: admin() };
     case 'stockSave': {
       if (!Array.isArray(p.piles) || !p.piles.length || p.piles.length > 20) throw new ApiError('invalid_text');
       return p.piles.map(q => {
@@ -208,7 +214,7 @@ function stockMock(a, p, now) {
           let s = st.piles.find(o => o.key === key);
           if (s && v.at < s.at - 6e4) return { ok: false, error: 'stock_old', id: s.id };
           const fresh = !s;
-          if (fresh) { s = { id: 'DK' + now.toString(36) + st.piles.length, key, hex: v.hex, town: v.town || v.place || v.hex, place: v.place || v.town || v.hex, type: v.type, name: v.name, code: '', note: '', role: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, items: {}, saves: 0 }; st.piles.push(s); }
+          if (fresh) { s = { id: 'DK' + now.toString(36) + st.piles.length, key, hex: v.hex, town: v.town || v.place || v.hex, place: v.place || v.town || v.hex, type: v.type, name: v.name, code: '', note: '', role: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, items: {}, saves: 0, creator: '', refreshAt: 0, refreshBy: '' }; st.piles.push(s); }
           else { s.town = v.town || s.town; s.place = v.place || s.place; }
           const changes = {};
           new Set([...Object.keys(s.items), ...Object.keys(v.items)]).forEach(k => { const x = s.items[k] || 0, y = v.items[k] || 0; if (x !== y) changes[k] = [x, y]; });
@@ -218,10 +224,27 @@ function stockMock(a, p, now) {
         } catch (x) { return { ok: false, error: x.code || 'other' }; }
       });
     }
-    case 'stockEdit': {
-      const role = String(p.role || '');
+    case 'stockEdit': {   // créateur en jeu, code, note ; type seulement s'il est envoyé (il se règle par hexagone)
+      const role = p.role === undefined ? null : String(p.role || '');
+      if (role !== null && !SK_ROLES.includes(role)) throw new ApiError('invalid_text');
+      const s = skFind(p.id), code = str(p.code, 0, 20), note = str(p.note, 0, 200), creator = p.creator === undefined ? null : str(p.creator, 0, 40);
+      s.code = code; s.note = note; if (creator !== null) s.creator = creator; if (role !== null) s.role = role; return skPub(s);
+    }
+    case 'stockRefresh': {   // refresh fait en jeu ; undo : son propre refresh des 10 dernières minutes
+      const s = skFind(p.id), u = me();
+      if (p.undo) {
+        if (s.refreshBy !== u.email || now - s.refreshAt > 10 * 6e4) throw new ApiError('forbidden');
+        const prev = s.refreshPrev || {};
+        s.refreshAt = prev.at || 0; s.refreshBy = prev.by || ''; s.refreshPrev = null;
+      } else { s.refreshPrev = { at: s.refreshAt || 0, by: s.refreshBy || '' }; s.refreshAt = now; s.refreshBy = u.email; }
+      return skPub(s);
+    }
+    case 'stockHex': {   // type d'un hexagone, appliqué à tous ses stockpiles
+      const hex = str(p.hex, 1, 60), role = String(p.role || '');
       if (!SK_ROLES.includes(role)) throw new ApiError('invalid_text');
-      const s = skFind(p.id); s.code = str(p.code, 0, 20); s.note = str(p.note, 0, 200); s.role = role; return skPub(s);
+      const i = st.hexes.findIndex(x => skNorm(x.hex) === skNorm(hex));
+      if (i >= 0) st.hexes[i] = { hex, role }; else st.hexes.push({ hex, role });
+      return st.hexes.map(x => ({ ...x }));
     }
     case 'stockDelete': { const s = skFind(p.id); st.piles = st.piles.filter(x => x !== s); st.journal.push([now, 0, s.id, s.town + ' · ' + s.name, me().pseudo, 'suppression', 0, 0, {}, M.war.n]); return true; }
     case 'stockGoal': {   // objectifs : { key, scope, n } ou { goals: [...] } ; n = 0 retire l'objectif
@@ -440,7 +463,7 @@ async function mock(a, p) {
     case 'warEnd': {
       if (!M.war.active) throw new ApiError('war_inactive');
       M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;
-      if (M.stock) { M.stock.piles = []; M.stock.journal = []; } // stockpiles archivés puis vidés, objectifs gardés
+      if (M.stock) { M.stock.piles = []; M.stock.journal = []; M.stock.hexes = []; } // stockpiles archivés puis vidés, objectifs gardés
       if (M.todo) { M.todo.lists = []; M.todo.vals = []; }        // todolists archivées puis vidées
       if (M.tech) M.tech.rows = [];                               // relevés tech archivés puis vidés
       break;
