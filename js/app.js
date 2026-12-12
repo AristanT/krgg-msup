@@ -209,7 +209,7 @@ async function boot() {
   try { [S.meta, S.tiles] = await Promise.all(['data/map.json', 'data/tiles.json'].map(u => fetch(u).then(r => r.json()))); }
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
-  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, todoRows: TD.xlsxRows });
+  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {

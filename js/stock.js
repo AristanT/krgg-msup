@@ -32,6 +32,7 @@ const SV = {
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/></svg>',
   none: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" stroke-dasharray="2.6 2.6"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 5v4h4M4 13a8 8 0 0 0 14.6 4.5M20 19v-4h-4"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
   // « Tout » : neuf carrés en 3 x 3
@@ -53,6 +54,10 @@ let JR = null, JP = null;    // journal des saisies pour les statistiques, charg
 let PV = null;               // aperçu de la fenêtre « Ajouter au stock » à redessiner
 const HIST = new Map();      // dernières saisies par stockpile : id -> { at, rows }
 const UNDO = new Map();      // refresh faits dans cette page : id -> heure limite pour « Annuler »
+const PEND = new Map();      // refresh groupés pas encore confirmés par le script : id -> { refreshAt, refreshBy } (affichés tout de suite)
+const HUNDO = new Map();     // « Tout refresh » d'un hexagone : slug -> { until, ids, prev: Map(id -> [refreshAt, refreshBy]) }
+const BUSY = new Map();      // envoi groupé en cours : slug -> [envoyés, total]
+const HOPEN = new Set();     // page Liste : hexagones dont le choix du type est déplié (fermé par défaut)
 const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act }
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
 const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
@@ -282,7 +287,8 @@ function regionOf(name) {
   return ctx && ctx.meta ? ctx.meta.regions.find(r => fold(r.name) === f) : null;
 }
 function pileOf(p) {
-  const r = regionOf(p.hex);
+  const r = regionOf(p.hex), pd = PEND.get(p.id);
+  if (pd) p = { ...p, ...pd };
   // legacy : type choisi par stockpile avant le 12/12/2026 ; role : celui de l'hexagone (hexRoles)
   return { ...p, legacy: roleOk(p.role) ? p.role : '', role: roleOk(p.role) ? p.role : '', creator: String(p.creator || ''), refreshAt: Number(p.refreshAt) || 0, refreshBy: String(p.refreshBy || ''),
     items: new Map(Object.entries(p.items || {}).map(([k, v]) => [k, Number(v) || 0])),
@@ -367,6 +373,7 @@ export function tick() {
   if (!ui || !DATA) return;
   $$('[data-ago]', ui.el).forEach(el => { el.textContent = ago(+el.dataset.ago); });
   $$('[data-fr]', ui.el).forEach(el => { const p = DATA.piles.find(x => x.id === el.dataset.fr); if (p) el.className = el.className.replace(/s-(green|orange|red)/, FCLS[fresh(p)]); });
+  $$('[data-hundo]', ui.el).forEach(el => { if (+el.dataset.hundo < Date.now()) el.remove(); });
   // minuteurs des stockpiles réservés : page Refresh (ligne entière) et en-tête d'un stockpile (pastille)
   $$('[data-exp]', ui.el).forEach(el => {
     const p = DATA.piles.find(x => x.id === el.dataset.exp); if (!p) return;
@@ -501,10 +508,14 @@ function pageRefresh() {
     const ps = all.filter(p => p.hs === h.slug), p0 = DATA.piles.find(p => p.hs === h.slug), cur = p0 ? p0.role : '';
     const towns = [...new Set(ps.map(p => p.ts))].map(ts => ps.filter(p => p.ts === ts).sort((x, y) => byName(x.name, y.name) || (x.type || '').localeCompare(y.type || '')))
       .sort((a, b) => a[0].townName.localeCompare(b[0].townName, locale()));
+    // « Tout refresh » (2 réservés ou plus) et choix du type, replié derrière « Type de l'hexagone »
+    const bz = BUSY.get(h.slug), hu = HUNDO.get(h.slug), open = HOPEN.has(h.slug), late = ps.some(p => rfState(p).k !== 'ok');
+    const rfAll = ps.length > 1 ? `<div class="sk-rfall"><button type="button" class="btn sm ${late ? 'brass' : 'ghost'}" data-act="refreshhex" data-s="${esc(h.slug)}" title="${te('sk.rf.allT', { n: nf(ps.length), h: h.name })}"${bz ? ' disabled' : ''}>${SV.refresh}<span>${bz ? te('sk.rf.sending', { i: nf(bz[0]), n: nf(bz[1]) }) : te('sk.rf.all')}</span></button>${hu && !bz && hu.until > Date.now() ? `<button type="button" class="link" data-act="unrefreshhex" data-s="${esc(h.slug)}" data-hundo="${hu.until}">${te('sk.rf.undo')}</button>` : ''}</div>` : '';
     return `<section class="box sk-rfx${cur ? ' r-' + cur : ''}">
-      <header class="sk-rfxh"><h3><span class="sk-rti${cur ? ' r-' + cur : ''}" role="img" aria-label="${te('sk.role.' + cur)}" title="${te('sk.role.' + cur)}">${cur ? RI[cur] : SV.hex}</span><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>
-        <div class="sk-hr" role="group" aria-label="${te('sk.rf.hexType', { h: esc(h.name) })}"><span>${te('sk.rf.hexTypeL')}</span>${['', ...ROLES].map(r =>
-          `<button type="button" data-act="hexrole" data-h="${esc(p0 ? p0.hex : h.name)}" data-r="${r}" class="${r ? 'r-' + r : ''}${cur === r ? ' on' : ''}" aria-pressed="${cur === r}">${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></button>`).join('')}</div></header>
+      <header class="sk-rfxh"><div class="sk-rfxt"><h3><span class="sk-rti${cur ? ' r-' + cur : ''}" role="img" aria-label="${te('sk.role.' + cur)}" title="${te('sk.role.' + cur)}">${cur ? RI[cur] : SV.hex}</span><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(ps.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(ps.length) })}</small></h3>${rfAll}</div>
+        <div class="sk-hr${open ? ' open' : ''}" role="group" aria-label="${te('sk.rf.hexType', { h: h.name })}"><button type="button" class="sk-hrt" data-act="hextoggle" data-s="${esc(h.slug)}" aria-expanded="${open}" aria-controls="hr-${esc(h.slug)}">${SV.chev}<span>${te('sk.rf.hexTypeL')}</span></button>
+          <div class="sk-hro" id="hr-${esc(h.slug)}"${open ? '' : ' hidden'}>${['', ...ROLES].map(r =>
+          `<button type="button" data-act="hexrole" data-h="${esc(p0 ? p0.hex : h.name)}" data-r="${r}" class="${r ? 'r-' + r : ''}${cur === r ? ' on' : ''}" aria-pressed="${cur === r}">${r ? RI[r] : SV.none}<b>${te('sk.role.' + r)}</b></button>`).join('')}</div></div></header>
       ${ps.length ? towns.map(tp => `<div class="sk-rfv"><h4><a href="#/stock/${esc(h.slug)}/${esc(tp[0].ts)}">${SV.pin}<span>${esc(tp[0].townName)}</span></a><small>${te(tp.length === 1 ? 'sk.rf.n1' : 'sk.rf.n', { n: nf(tp.length) })}</small></h4>
         <div class="sk-rfl">${tp.map(rfRow).join('')}</div></div>`).join('') : `<p class="empty">${te('sk.rf.none')}</p>`}</section>`;
   }).join('');
@@ -526,6 +537,62 @@ async function doRefresh(id, undo, btn) {
     render(); if (ctx.onData) ctx.onData();
     const b = ui && $(`#rf-${CSS.escape(id)} [data-act="refresh"]`, ui.el); if (b && btn && btn === document.activeElement) b.focus();
   } catch (x) { if (btn && btn.isConnected) btn.disabled = false; ctx.toast(errText(x), 'err'); }
+}
+// « Tout refresh » : tous les stockpiles réservés d'un hexagone d'un coup. Affiché tout de suite, puis envoyé au script un par un
+// (stockRefresh ne prend qu'un stockpile : pas de Code.gs à recoller). « Annuler » de l'hexagone visible 1 min.
+async function refreshHex(slug) {
+  if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
+  const ps = DATA.piles.filter(p => p.hs === slug && reserved(p));
+  if (!ps.length || BUSY.has(slug)) return;
+  const h = ps[0].hexName;
+  if (!await ctx.ask({ title: t('sk.rf.allQ', { n: nf(ps.length), h }), text: t('sk.rf.allQT', { e: nf(DATA.expire) }), ok: t('sk.rf.all') })) return;
+  const at = now(), by = (ctx.me && ctx.me()) || '?', prev = new Map(ps.map(p => [p.id, [p.refreshAt, p.refreshBy]]));
+  ps.forEach(p => { UNDO.delete(p.id); PEND.set(p.id, { refreshAt: at, refreshBy: by }); Object.assign(p, PEND.get(p.id)); });
+  HUNDO.delete(slug);
+  const ok = await sendAll(slug, ps.map(p => p.id), false);
+  if (!ok.length) return;
+  HUNDO.set(slug, { until: Date.now() + UNDO_MS, ids: ok, prev });
+  ctx.toast(t('sk.rf.allDone', { n: nf(ok.length), h }));
+  render();
+}
+async function undoHex(slug) {
+  const u = HUNDO.get(slug);
+  if (!u || BUSY.has(slug)) return;
+  HUNDO.delete(slug);
+  const ps = DATA.piles.filter(p => u.ids.includes(p.id)), h = ps.length ? ps[0].hexName : '';
+  ps.forEach(p => { const [a, b] = u.prev.get(p.id) || [0, '']; PEND.set(p.id, { refreshAt: a, refreshBy: b }); Object.assign(p, PEND.get(p.id)); });
+  if ((await sendAll(slug, ps.map(p => p.id), true)).length) ctx.toast(t('sk.rf.allUndone', { h }));
+}
+// envoi un par un ; un refus remet l'état du script (rechargement)
+async function sendAll(slug, ids, undo) {
+  const ok = [], step = () => {
+    BUSY.set(slug, [ok.length + fail, ids.length]);
+    const b = ui && $(`[data-act="refreshhex"][data-s="${CSS.escape(slug)}"] span`, ui.el);
+    if (b) b.textContent = t('sk.rf.sending', { i: nf(ok.length + fail), n: nf(ids.length) });
+  };
+  let fail = 0, err = null;
+  BUSY.set(slug, [0, ids.length]); render(); if (ctx.onData) ctx.onData();
+  for (const id of ids) {
+    try {
+      const r = await call('stockRefresh', undo ? { id, undo: true } : { id });
+      PEND.delete(id);
+      if (DATA.piles.some(p => p.id === id)) upsertPile(r);
+      ok.push(id);
+    } catch (x) { PEND.delete(id); fail++; err = err || x; }
+    step();
+  }
+  BUSY.delete(slug);
+  if (fail) { ctx.toast(t('sk.rf.allFail', { n: nf(fail), e: errText(err) }), 'err'); refresh(true); }
+  render(); if (ctx.onData) ctx.onData();
+  return ok;
+}
+function toggleHex(slug) {
+  if (HOPEN.has(slug)) HOPEN.delete(slug); else HOPEN.add(slug);
+  render();
+  const b = ui && $(`[data-act="hextoggle"][data-s="${CSS.escape(slug)}"]`, ui.el);
+  if (!b) return;
+  b.focus();
+  if (HOPEN.has(slug)) b.nextElementSibling.classList.add('skin');
 }
 async function setHexRole(hex, role, btn) {
   if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
@@ -922,6 +989,9 @@ function onClick(e) {
     else if (act === 'edit') editDialog(a.dataset.id);
     else if (act === 'refresh') doRefresh(a.dataset.id, false, a);
     else if (act === 'unrefresh') doRefresh(a.dataset.id, true, a);
+    else if (act === 'refreshhex') refreshHex(a.dataset.s);
+    else if (act === 'unrefreshhex') undoHex(a.dataset.s);
+    else if (act === 'hextoggle') toggleHex(a.dataset.s);
     else if (act === 'hexrole') { if (!a.classList.contains('on')) setHexRole(a.dataset.h, a.dataset.r, a); }
     else if (act === 'del') removePile(a.dataset.id);
     else if (act === 'copy') copy(a.dataset.v);
@@ -1101,13 +1171,16 @@ export async function openAdd() {
   try { await load(); } catch (x) { ctx.toast(errText(x), 'err'); return; }
   const m = modal(`${mhead(te('sk.add'))}
     <p class="note">${te('sk.addT')}</p>
-    <textarea id="skt" rows="7" spellcheck="false" placeholder="${te('sk.addPh')}" aria-label="${te('sk.add')}"></textarea>
+    <div id="skts" class="sk-tas"><div class="sk-tax"><textarea class="sk-ta" rows="7" spellcheck="false" placeholder="${te('sk.addPh')}" aria-label="${te('sk.add')}"></textarea></div></div>
+    <button type="button" class="btn ghost sm sk-more" id="skm">${SV.plus}<span>${te('sk.addMore')}</span></button>
     <div id="skp" class="sk-prev" aria-live="polite"></div>
     <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass" id="sks" disabled>${te('sk.save')}</button></div>`, 'wide sk-add');
-  const ta = $('#skt', m.w);
+  const tas = $('#skts', m.w);
   let blocks = [], timer = 0;
+  // zones en plus (« + Autre stockpile ») : numérotées à partir de 2, chacune lue à part
+  const renum = () => $$('.sk-tax', tas).forEach((w, i) => { if (!i) return; const x = $('textarea', w); x.placeholder = t('sk.addPh2', { n: i + 1 }); x.setAttribute('aria-label', t('sk.addN', { n: i + 1 })); });
   const show = () => {
-    blocks = parse(ta.value);
+    blocks = $$('.sk-ta', tas).flatMap(x => parse(x.value));
     const good = blocks.filter(okBlock);
     $('#skp', m.w).innerHTML = blocks.length ? blocks.map(preview).join('') : '';
     const b = $('#sks', m.w);
@@ -1115,9 +1188,21 @@ export async function openAdd() {
     b.textContent = good.length > 1 ? t('sk.saveN', { n: good.length }) : t('sk.save');
   };
   PV = () => { if (m.w.isConnected) $('#skp', m.w).innerHTML = blocks.map(preview).join(''); };
-  ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
-  ta.addEventListener('paste', () => setTimeout(show, 0));
-  ta.focus();
+  tas.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+  tas.addEventListener('paste', () => setTimeout(show, 0));
+  tas.addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]'); if (!rm) return;
+    const w = rm.closest('.sk-tax'), prev = w.previousElementSibling;
+    w.remove(); renum(); show();
+    if (prev) $('textarea', prev).focus();
+  });
+  $('#skm', m.w).addEventListener('click', () => {
+    tas.insertAdjacentHTML('beforeend', `<div class="sk-tax x"><textarea class="sk-ta" rows="5" spellcheck="false"></textarea><button type="button" class="icon-btn" data-rm title="${te('sk.addDel')}" aria-label="${te('sk.addDel')}">${SV.close}</button></div>`);
+    renum();
+    const x = $('.sk-tax:last-child textarea', tas);
+    x.focus(); x.scrollIntoView({ block: 'nearest' });
+  });
+  $('.sk-ta', tas).focus();
   $('#sks', m.w).addEventListener('click', async e => {
     const good = blocks.filter(okBlock);
     if (!good.length) return;

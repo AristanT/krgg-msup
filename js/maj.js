@@ -4,30 +4,33 @@ export const MAJ = [
   {
     d: '2026-12-12',
     fr: {
-      t: 'Un outil plus fluide et la page Liste des stockpiles',
+      t: 'Stockpiles : refresh d’un hexagone en un clic',
       p: [
-        'Le site s’ouvre plus vite et se met à jour toutes les 30 secondes.',
-        'Une saisie de stock ou une fusion de structures s’affiche tout de suite, sans attendre l’enregistrement.',
-        'Stockpile all > Liste : minuteur de chaque stockpile réservé (50 h, à ton heure locale), bouton Refresh à cliquer après l’avoir fait en jeu, code et créateur en jeu.',
-        'Le type (Front, Midline, Backline, zone de farm) se règle maintenant par hexagone, sur la page Liste.'
+        'Stockpile all > Liste : minuteur de chaque stockpile réservé (50 h, à ton heure locale), bouton Refresh à cliquer après l’avoir fait en jeu.',
+        'Nouveau : « Tout refresh » sur chaque hexagone note d’un coup le refresh de tous ses stockpiles réservés (Annuler pendant 1 min).',
+        'Le type de l’hexagone (Front, Midline…) est replié : clique sur « Type de l’hexagone » pour l’ouvrir ou le refermer.',
+        'Ajouter au stock : bouton « Autre stockpile » pour coller chaque export dans sa propre zone.',
+        'Le site s’ouvre plus vite et se met à jour toutes les 30 secondes.'
       ]
     },
     en: {
-      t: 'A smoother tool and the stockpile List page',
+      t: 'Stockpiles: refresh a whole hex in one click',
       p: [
-        'The site opens faster and updates every 30 seconds.',
-        'A stock entry or a structure merge shows up right away, without waiting for the save.',
-        'Stockpile all > List: timer for each reserved stockpile (50 h, in your local time), Refresh button to click after doing it in game, code and in-game creator.',
-        'The type (Front, Midline, Backline, farm zone) is now set per hex, on the List page.'
+        'Stockpile all > List: timer for each reserved stockpile (50 h, in your local time), Refresh button to click after doing it in game.',
+        'New: “Refresh all” on each hex logs the refresh of all its reserved stockpiles at once (Undo for 1 min).',
+        'The hex type (Front, Midline…) is folded away: click “Hex type” to open or close it.',
+        'Add to stock: “Another stockpile” button to paste each export in its own box.',
+        'The site opens faster and updates every 30 seconds.'
       ]
     },
     zh: {
-      t: '更流畅的工具，以及仓库列表页',
+      t: '仓库：一键刷新整个区域',
       p: [
-        '网站打开更快，每 30 秒更新一次。',
-        '记录库存或合并建筑后立即显示，无需等待保存。',
-        '全部仓库 > 列表：每个预留仓库的倒计时（50 小时，按你的当地时间）、在游戏中刷新后点击的刷新按钮、代码和游戏内创建者。',
-        '类型（前线、中线、后方、采集区）现在按六角区在列表页设置。'
+        '全部仓库 > 列表：每个预留仓库的倒计时（50 小时，按你的当地时间），在游戏中刷新后点击刷新按钮。',
+        '新增：每个区域的“全部刷新”一次记录该区域所有预留仓库的刷新（1 分钟内可撤销）。',
+        '区域类型（前线、中线……）已折叠：点击“区域类型”展开或收起。',
+        '添加库存：“另一个仓库”按钮，每个导出内容粘贴在单独的框中。',
+        '网站打开更快，每 30 秒更新一次。'
       ]
     }
   }
