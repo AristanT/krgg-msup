@@ -477,7 +477,7 @@ function route() {
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 // coûts de production : toute la page est dans js/couts.js
-function pageCosts() { CO.mount($('#view'), { demoBar, toast, query: S.query }); }
+function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S.query, stock: stockOn() }); }
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
 function pageStock() { SK.mount($('#view'), S.stock); }
 // todolists (tous les membres) : toute la page est dans js/todo.js

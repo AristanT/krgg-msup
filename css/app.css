@@ -507,7 +507,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .cost em{font-style:normal;font-size:12px;color:var(--text2)}
 .vtip{position:fixed;z-index:3000;pointer-events:none;padding:8px 12px;border-radius:12px;background:var(--panel3);border:1px solid var(--line);box-shadow:var(--shadow);font-size:13px;max-width:260px}
 .vtip b{display:block;font-size:15px}
-.vtip span{color:var(--text2)}
+.vtip span{color:var(--text2);white-space:pre-line}
 .bars{display:grid;gap:10px}
 .bar{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 70px;gap:12px;align-items:center;font-size:14px}
 .bar .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -938,45 +938,46 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .co-seg button{height:32px;padding:0 13px;border:0;border-radius:999px;background:none;color:var(--text2);font:600 13px var(--f-body);cursor:pointer}
 .co-seg button:hover{color:var(--text);background:var(--panel3)}
 .co-seg button.on{background:var(--accent);color:var(--ink)}
-.co-cats{display:flex;gap:6px;overflow-x:auto;padding:12px 24px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);scrollbar-width:thin}
-.co-cats button{flex:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border:0;border-radius:999px;background:var(--panel2);color:var(--text2);font:600 13px var(--f-body);white-space:nowrap;cursor:pointer}
-.co-cats button .ci{--s:22px}
-.co-cats button:hover{background:var(--panel3);color:var(--text)}
-.co-cats button.on{background:var(--paper);color:var(--pink)}
+/* catalogue façon inventaire du jeu, comme Stockpile all : barre de catégories à icônes, cases sombres, nombre en stock en bas à droite */
+.co-cat .sk-cats{padding:10px 24px}
+.co-cats button .ci{--s:28px}
 .co-cats button.on .ci{filter:brightness(0)}
-.co-list{padding:6px 12px 16px}
-.co-tools+.co-list{border-top:1px solid var(--line2)}
-.co-sec h4{display:flex;align-items:baseline;gap:8px;margin:16px 12px 6px;font:600 12px var(--f-body);letter-spacing:.04em;text-transform:uppercase;color:var(--text3)}
-.co-sec h4 small{font-size:12px;letter-spacing:0;color:var(--text3);opacity:.7}
-.co-mh{display:flex;align-items:center;gap:12px;margin:14px 4px 6px;padding:10px 14px;border-radius:16px;background:var(--bg2)}
-.co-mh .ci{--s:40px}
-.co-mh b{display:block;font:700 16px/1.2 var(--f-head)}
-.co-mc{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:5px}
+.co-stk{display:inline-flex;align-items:center;gap:6px;height:40px;margin-left:auto;padding:0 12px;border-radius:999px;background:var(--bg2);color:var(--text2);font-size:13px;font-weight:500;text-decoration:none;white-space:nowrap}
+.co-stk svg{width:16px;height:16px;flex:none}
+.co-stk:hover{color:var(--accent-hi)}
+.co-list{padding:0 0 6px}
+.co-list>*+*{border-top:1px solid var(--line2)}
+.co-sh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:14px 24px 0}
+.co-shi{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--panel2);color:var(--text2)}
+.co-shi .ci{--s:26px}
+.co-shi .sk-ci{width:20px;height:20px}
+.co-sh>b{font:700 15px/1.2 var(--f-head)}
+.co-sh>small{font-size:12px;color:var(--text3)}
+.co-mc{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-left:auto}
 .co-mc .co-c{background:var(--panel2)}
-.co-it{display:grid;grid-template-columns:46px minmax(0,1fr) auto 34px;align-items:center;gap:12px;width:100%;padding:6px 8px 6px 6px;border:0;border-radius:14px;background:none;color:var(--text);text-align:left;cursor:pointer;font:inherit}
-.co-it:hover{background:var(--panel2)}
-.co-it .ic,.co-ln .ic{width:46px;height:46px;display:grid;place-items:center;border-radius:13px;background:var(--panel2)}
-.co-it .ic .ci{--s:38px}
-.co-it:hover .ic{background:var(--panel3)}
+.co-cat .co-g{padding:12px 24px 18px}
+.co-s>.ci{--s:46px}
+.co-s .pw{display:grid;color:var(--accent)}
+.co-s .pw svg{width:34px;height:34px}
+.co-s.in,.co-s.in:hover{box-shadow:inset 0 0 0 2px var(--accent),inset 0 -10px 18px rgba(0,0,0,.25)}
+.co-s>b.z{color:var(--text3)}
+.co-sb{position:absolute;left:4px;top:4px;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;background:rgba(0,0,0,.5)}
+.co-sb .ci{--s:18px}
+.co-s .co-f{position:absolute;left:5px;bottom:5px;margin:0;padding:0 4px;font-size:9px}
+.co-oq{position:absolute;right:4px;top:4px;min-width:20px;height:18px;padding:0 5px;border-radius:999px;background:var(--accent);color:var(--ink);font:800 11px/18px var(--f-body);text-align:center;font-variant-numeric:tabular-nums}
+.co-oq.bump{animation:copop .35s ease-out}
+@keyframes copop{0%{transform:scale(1.5)}100%{transform:scale(1)}}
 .ic .pw,.co-c.pw svg{color:var(--accent)}
 .ic .pw svg{width:24px;height:24px;display:block}
-.co-nm{min-width:0}
-.co-nm b{display:block;font-size:14px;font-weight:600;line-height:1.25}
-.co-nm small{display:block;margin-top:2px;color:var(--text3);font-size:12px}
 .co-f{display:inline-block;margin-left:7px;padding:1px 6px;border-radius:6px;font:700 10px/1.4 var(--f-body);font-style:normal;vertical-align:2px}
 .co-f.w{background:#1f3b5c;color:#8cc3ff}.co-f.c{background:#24452c;color:#8fe0a4}
-.co-cost{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:360px}
 .co-c{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px 0 3px;border-radius:999px;background:var(--bg2);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .co-c .ci{--s:22px}
 .co-c em{display:inline-flex;align-items:center;font-style:normal;font-weight:500;font-size:11px;color:var(--text3)}
 .co-c em svg{width:13px;height:13px}
 .co-c.pw{padding:0 10px 0 6px;color:var(--text)}
 .co-c.pw svg{width:15px;height:15px}
-.co-plus{width:34px;height:34px;display:grid;place-items:center;border-radius:999px;background:var(--panel3);color:var(--text2)}
-.co-plus svg{width:16px;height:16px;stroke-width:2.2}
-.co-it:hover .co-plus,.co-it:focus-visible .co-plus{background:var(--accent);color:var(--ink)}
-.co-it:active{transform:scale(.995)}
-.co-none{margin:22px 12px;color:var(--text3)}
+.co-none{margin:22px 24px;color:var(--text3)}
 .co-ord{position:sticky;top:0;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 96px);overflow-y:auto;scrollbar-width:thin;min-width:0}
 .co-sum{display:flex;flex-direction:column;padding:20px 22px 22px;border-radius:24px;background:var(--accent);color:var(--ink)}
 .co-sum.off{background:var(--panel);color:var(--text)}
@@ -1004,7 +1005,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .co-more>.note{margin:0 4px 8px}
 .co-ln{display:grid;grid-template-columns:40px minmax(0,1fr) auto 30px;align-items:center;gap:6px 10px;padding:10px 4px;border-top:1px solid var(--line2);border-radius:12px}
 .co-ln:first-of-type{border-top:0}
-.co-ln .ic{width:40px;height:40px;border-radius:11px}
+.co-ln .ic{width:40px;height:40px;display:grid;place-items:center;border-radius:11px;background:var(--panel2)}
 .co-ln .ic .ci{--s:32px}
 .co-lt{min-width:0}
 .co-lt b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;font-weight:600;line-height:1.25}
@@ -1061,13 +1062,17 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
   .co-head .hi .ci{--s:38px}.co-head .hi img{width:34px;height:34px}
   .co-head h2{font-size:22px}
   .co-tools{padding:0 16px 12px}
-  .co-cats{padding:10px 16px}
-  .co-list{padding:4px 6px 12px}
-  .co-it{grid-template-columns:42px minmax(0,1fr) 34px;grid-template-areas:"i n p" "i c p";gap:6px 10px}
-  .co-it .ic{grid-area:i;width:42px;height:42px;align-self:start}
-  .co-it .ic .ci{--s:34px}
-  .co-nm{grid-area:n}.co-cost{grid-area:c;justify-content:flex-start;max-width:none}.co-plus{grid-area:p}
+  .co-cat .sk-cats{padding:10px 16px}
+  .co-sh{padding:12px 16px 0}
+  .co-mc{margin-left:0;flex-basis:100%}
+  .co-cat .co-g{grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:5px;padding:10px 16px 14px}
+  .co-s>.ci{--s:40px}
+  .co-s>b{font-size:13px;right:5px;bottom:3px}
+  .co-stk{margin-left:0}
+  .co-none{margin:18px 16px}
 }
+/* même taille de case que Stockpile all sur téléphone */
+@media (max-width:900px){.co-s>.ci{--s:40px}}
 
 /* ---------- petits écrans ---------- */
 @media (max-width:1100px){.admin{grid-template-columns:minmax(0,1fr)}.stats .span6,.stats .span4,.stats .span8,.stats .span5,.stats .span7{grid-column:span 12}

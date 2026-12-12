@@ -146,6 +146,14 @@ export function towns() {
   return [...m.values()];
 }
 export const stockAt = (scope, key) => DATA ? stockIn(scope, key) : 0;
+// calculateur de coûts : objet connu des stockpiles, stockpiles où il est (les plus fournis d'abord), nombre de stockpiles
+export const inCatalog = key => { const o = CAT && CAT.byKey.get(key); return !!o && !o.unknown; };
+export function whereIs(keys, max = 3) {
+  if (!DATA) return [];
+  return DATA.piles.map(p => ({ town: p.townName, name: p.name, n: keys.reduce((a, k) => a + (p.items.get(k) || 0), 0) }))
+    .filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, max);
+}
+export const pileCount = () => DATA ? DATA.piles.length : 0;
 // objectifs pas atteints d'un objet ; scope (ville) : seulement ceux qui la couvrent (partout, son hexagone, la ville)
 export function goalGaps(key, scope) {
   if (!DATA) return [];

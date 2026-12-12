@@ -1,6 +1,8 @@
 // Coûts de production : raffinerie, usine, MPF, garage, chantiers et installations.
 // Données : data/couts.json, extraites des fichiers du jeu par outils/extraire_couts.py.
+// Catalogue en cases façon inventaire du jeu (comme Stockpile all), avec le nombre en stock de tous les stockpiles.
 import { t, lang, locale } from './i18n.js';
+import * as SK from './stock.js';
 
 const COLS = 24;            // colonnes de la planche d'icônes img/couts.png
 const KEY = 'krgg.couts';   // bâtiment choisi, faction et commande, gardés dans le navigateur
@@ -19,13 +21,18 @@ const SV = {
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   crate: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>',
   calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
-  keys: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>'
+  keys: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>',
+  // « Tout » : neuf carrés en 3 x 3, comme Stockpile all
+  all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
 };
 
 let D = null, P = null, R = null;   // données, chargement en cours, recettes par clé
 let VIA = new Map();                // matériau raffiné -> [ressource brute, quantité pour 1] (raffinerie)
 let ui = null;                      // { el, api } quand la page est affichée
 let qTimer = 0, io = null, sumSeen = true;
+let stk = false;                    // stocks de Stockpile all chargés (membres validés)
+let hov = true;                     // souris : rappel des clics dans l'info-bulle
+let tapT = 0, lastPT = '', offs = null;   // écran tactile : info-bulle gardée après un appui
 const ST = Object.assign({ b: 'Factory', fac: '', cat: '', q: '', order: [] }, readStore());
 ST.cat = ''; ST.q = '';
 if (!Array.isArray(ST.order)) ST.order = [];
@@ -72,15 +79,17 @@ function index() {
         b.rec.push(add(r));
       }
     } else if (b.type === 'raffinerie') {
+      // catégorie et petite icône : la ressource raffinée
       for (const x of b.recettes) {
         const c = x.s[0][0];
-        b.rec.push(add({ ...x, k: b.id + '|' + x.e[0][0] + '>' + c, b, g: '', c, u: 'out', step: 100 }));
+        b.rec.push(add({ ...x, k: b.id + '|' + x.e[0][0] + '>' + c, b, g: x.e[0][0], tag: x.e[0][0], c, u: 'out', step: 100 }));
       }
     } else {
       const put = (x, m) => b.rec.push(add({ ...x, b, mod: m, g: m ? m.id : '_', c: x.s.length ? x.s[0][0] : '', u: 'run',
         k: [b.id, m ? m.id : '', x.e.map(e => e[0]).join('+'), x.s.map(e => e[0]).join('+')].join('|') }));
       for (const x of b.recettes || []) put(x, null);
       for (const m of b.mods || []) for (const x of m.recettes) put(x, m);
+      tags(b.rec);
     }
   }
   VIA = new Map();
@@ -89,6 +98,17 @@ function index() {
   // commande gardée : on oublie les lignes qui n'existent plus après une mise à jour du jeu
   ST.order = ST.order.filter(l => l && R.has(l.k) && l.n > 0);
   if (!D.batiments.some(b => b.id === ST.b)) ST.b = 'Factory';
+}
+// installations : même produit deux fois dans une amélioration -> petite icône de ce qui les distingue (autre sortie ou entrée)
+function tags(rs) {
+  const by = new Map();
+  for (const r of rs) { const k = r.g + '|' + r.c; by.set(k, [...(by.get(k) || []), r]); }
+  const cand = r => [...r.s.slice(1), ...r.e].map(x => x[0]);
+  for (const same of by.values()) {
+    if (same.length < 2) continue;
+    const common = cand(same[0]).filter(c => same.every(r => cand(r).includes(c)));
+    for (const r of same) r.tag = cand(r).find(c => !common.includes(c)) || '';
+  }
 }
 
 // ligne de commande du calculateur pour produire n objets du stock (clé Code ou Code:c, q unités par caisse), ou null ; mpf : recette de la MPF d'abord
@@ -220,7 +240,6 @@ function lineCost(x) {
   const rw = conv ? [...raw].sort(rank).map(([c, v]) => chip(c, v)).join('') : '';
   return `<div class="co-lc">${x.e.map(([c, q, f]) => costChip(c, q, f)).join('')}${rw ? `<span class="co-lr" title="${te('co.rawNote')}"><span class="co-tag">${te('co.rawTag')}</span>${rw}</span>` : ''}</div>`;
 }
-const facTag = c => { const f = obj(c).fac; return f ? `<em class="co-f ${f === 'W' ? 'w' : 'c'}" title="${te('co.fac.' + f)}">${f}</em>` : ''; };
 const bName = b => nameOf(b.id);   // déjà échappé
 function unitLabel(r, n) {
   const k = { crate: 'co.crates', veh: 'co.vehs', struct: 'co.structs', run: 'co.runs', out: 'co.outs' }[r.u] || 'co.runs';
@@ -231,32 +250,78 @@ function title(r) {
   const q = r.s[0][1];
   return nameRaw(r.c) + (r.u === 'run' && q !== 1 ? ' ×' + nf(q) : '');
 }
-function rowMeta(r) {
+const costText = list => list.map(([c, q, f]) => nf(q) + (f === 2 ? ' L ' : ' ') + nameRaw(c)).join(lang() === 'zh' ? '、' : ', ');
+function metaText(r) {
   const m = [];
   if (r.u === 'crate') m.push(t('co.perCrate', { n: nf(r.per) }));
   if (r.u === 'out') m.push(t('co.per1'));
-  if (r.u === 'run' && r.s.length > 1) m.push(r.s.slice(1).map(([c, q, f]) => '+ ' + nf(q) + (f === 2 ? ' L ' : ' ') + nameRaw(c)).join(' '));
   if (r.caisse) m.push(t('co.inCrate'));
   if (r.t) m.push(fmtTime(r.t));
   if (r.p) m.push((r.p > 0 ? '+' : '') + t('co.mw', { p: mw(r.p) }));
-  return esc(m.join(' · '));
+  return m.join(' · ');
 }
+const facOk = r => !ST.fac || !obj(r.c).fac || obj(r.c).fac === ST.fac;
 function visible(r) {
-  if (ST.fac && obj(r.c).fac && obj(r.c).fac !== ST.fac) return false;
+  if (!facOk(r)) return false;
   if (ST.cat && r.g !== ST.cat) return false;
   if (!ST.q) return true;
   const q = fold(ST.q);
   return [r.c, ...(D.noms[r.c] || []), ...r.e.flatMap(e => D.noms[e[0]] || [e[0]])].some(s => fold(s).includes(q));
 }
 const curB = () => D.batiments.find(b => b.id === ST.b) || D.batiments[0];
+const big = r => r.g === 'Vehicles' || r.g === 'Structures';
 // Maj + clic : 4 caisses à l'usine, une commande complète à la MPF (9 caisses, 5 pour véhicules et structures)
 const bulk = r => r.b.type === 'usine' ? FACTORY_BULK : r.b.type === 'mpf' ? r.max : 0;
 const stepOf = (r, shift) => (shift && bulk(r)) || r.step || 1;
-const tipAdd = r => t('co.addTip', { s: title(r) }) + (bulk(r) ? '\n' + t('co.shiftTip', { n: bulk(r) }) : '');
+
+/* ---------- stock (total de Stockpile all) ---------- */
+// clés du stock : caisses ; véhicules et structures : en caisse et hors caisse
+function stockOf(r) {
+  if (!stk || !r.c) return null;
+  const cr = r.c + ':c', a = SK.inCatalog(cr);
+  if (!a && !SK.inCatalog(r.c)) return null;
+  const cat = SK.item(a ? cr : r.c).cat, keys = cat === 'Vehicles' || cat === 'Structures' ? [cr, r.c] : [a ? cr : r.c];
+  const per = keys.map(k => SK.stockAt('', k));
+  return { keys, per, n: per.reduce((x, v) => x + v, 0), cat };
+}
+function stockText(s) {
+  if (!s.n) return '0';
+  if (s.keys.length > 1) {
+    const k = s.cat === 'Structures' ? 'co.structs' : 'co.vehs', all = t(s.n === 1 ? k + '1' : k, { n: nf(s.n) });
+    return s.per[0] && s.per[1] ? all + ' (' + t('co.tipSplit', { c: nf(s.per[0]), u: nf(s.per[1]) }) + ')' : all;
+  }
+  const q = SK.item(s.keys[0]).q || 0;
+  return t(s.n === 1 ? 'co.crates1' : 'co.crates', { n: nf(s.n) }) + (q > 1 && s.n ? ' · ' + t('sk.units', { n: nf(s.n * q) }) : '');
+}
+// info-bulle d'une case : faction, coût, durée, stock et où il est, commande, clics
+function tipOf(r, n, s) {
+  const L = [], f = obj(r.c).fac, run = r.u === 'run';
+  if (f) L.push(t('co.fac.' + f));
+  if (r.e.length) L.push(t(run ? 'co.tipIn' : 'co.tipCost', { s: costText(r.e) }));
+  if (run && r.s.length > 1) L.push(t('co.tipOut', { s: costText(r.s) }));
+  const m = metaText(r);
+  if (m) L.push(m);
+  if (s) {
+    L.push(t('co.tipStock', { s: stockText(s) }));
+    const w = SK.whereIs(s.keys, 3);
+    if (w.length) L.push(w.map(x => x.town + ' ' + x.name + t('co.colon') + nf(x.n)).join(' · '));
+  }
+  if (n) L.push(t('co.tipOrder', { s: unitLabel(r, n) }));
+  if (hov) L.push(t('co.tipClick', { n: nf(r.step || 1) }) + (bulk(r) ? ' · ' + t('co.shiftTip', { n: bulk(r) }) : ''));
+  return L.join('\n');
+}
+const ariaOf = (r, n, s) => title(r) + ', ' + tipOf(r, n, s).split('\n').join(' · ');
 
 export function mount(el, api) {
   ui = { el, api };
   el.innerHTML = `<div class="wrap co" id="co">${api.demoBar()}<p class="loading">${te('co.loading')}</p></div>`;
+  // nombre en stock : seulement pour qui a accès à Stockpile all ; le calculateur s'affiche sans attendre
+  stk = !!api.stock && SK.loaded();
+  if (api.stock) SK.load().then(() => {
+    if (!ui || ui.el !== el) return;
+    stk = true;
+    if (D && el.querySelector('#colist')) { renderStk(); renderList(); }
+  }).catch(() => {});
   load().then(() => {
     if (!ui || ui.el !== el || !el.isConnected) return;
     if (api.query && api.query.o) importLink(api.query.o);
@@ -266,20 +331,25 @@ export function mount(el, api) {
     if (l) l.textContent = t('co.err');
   });
 }
-export function unmount() { ui = null; clearTimeout(qTimer); if (io) { io.disconnect(); io = null; } sumSeen = true; }
+export function unmount() {
+  ui = null; clearTimeout(qTimer); if (io) { io.disconnect(); io = null; } sumSeen = true;
+  hideTip(); if (offs) { offs(); offs = null; }
+}
 
 function render() {
   const el = ui.el;
   el.innerHTML = `<div class="wrap co" id="co">${ui.api.demoBar()}
     <div class="co-grid">
       <nav class="co-bats" id="cobats" aria-label="${te('co.bats')}"></nav>
-      <section class="box co-cat" id="cocat"></section>
+      <section class="sk-inv co-cat" id="cocat"></section>
       <aside class="co-ord" id="coord" aria-label="${te('co.order')}"></aside>
     </div>
     <p class="note co-src">${te('co.src', { v: D.jeu, d: fday(D.extrait) })}</p></div>
     <button class="btn brass co-fab" id="cofab" type="button" hidden>${SV.calc}<span></span></button>`;
+  hov = matchMedia('(hover: hover) and (pointer: fine)').matches;
   renderBats(); renderCat(); renderOrder();
   bind();
+  if (ui.api.bindTips) ui.api.bindTips(el.querySelector('#co'));
 }
 function fday(iso) {
   const d = new Date(iso + 'T12:00:00');
@@ -303,55 +373,102 @@ function sub(b) {
   if (b.type === 'mpf') return t('co.sub.mpf', { r: nf(D.mpf.remise * 100), m: nf(D.mpf.max * 100), o: D.mpf.objets, v: D.mpf.vehicules, min: D.mpf.min, p: D.mpf.parCaisse });
   return t('co.sub.' + b.type);
 }
+// catégories du catalogue : celles du jeu (usine, MPF, garage, chantiers), la ressource raffinée (raffinerie), bâtiment de base et améliorations (installations)
+function groupsOf(b) {
+  if (b.type === 'installation') return [
+    ...((b.recettes || []).length ? [{ id: '_', label: t('co.base'), icon: bIcon(b) }] : []),
+    ...(b.mods || []).map(m => ({ id: m.id, label: m.nom[li()] || m.nom[0], icon: mIcon(m) || '<i class="ci none"></i>', mod: m }))];
+  if (b.type === 'raffinerie') return [...new Set(b.rec.map(r => r.g))].map(c => ({ id: c, label: nameRaw(c), icon: ci(c) }));
+  return (b.groupes || []).map(g => ({ id: g.cat, label: t('co.cat.' + g.cat), icon: `<i class="sk-ci c-${esc(g.cat)}" aria-hidden="true"></i>` }));
+}
 function renderCat() {
   const b = curB(), box = ui.el.querySelector('#cocat');
-  const groups = [];
-  if (b.type === 'installation') {
-    if ((b.recettes || []).length) groups.push({ id: '_', label: t('co.base') });
-    for (const m of b.mods || []) groups.push({ id: m.id, label: m.nom[li()] || m.nom[0], mod: m });
-  } else if (b.groupes && b.groupes.length > 1) for (const g of b.groupes) groups.push({ id: g.cat, label: t('co.cat.' + g.cat) });
+  const groups = groupsOf(b);
   if (ST.cat && !groups.some(g => g.id === ST.cat)) ST.cat = '';
   const hasFac = b.rec.some(r => obj(r.c).fac);
   const meta = [];
   if (b.cout && b.cout.length) meta.push(`<span class="co-tag">${te('co.build')}</span>${chips(b.cout)}`);
   if (b.p) meta.push(`<span class="co-c pw">${SV.bolt}<b>${(b.p > 0 ? '+' : '') + esc(t('co.mw', { p: mw(b.p) }))}</b></span>`);
+  // barre des catégories comme Stockpile all : « Tout » puis une icône par catégorie, nom de la catégorie choisie à côté
+  const recs = b.type === 'installation' || b.type === 'raffinerie';
+  const nTip = id => { const n = b.rec.filter(r => (!id || r.g === id) && facOk(r)).length; return t(recs ? (n === 1 ? 'co.nRecs1' : 'co.nRecs') : (n === 1 ? 'co.nItems1' : 'co.nItems'), { n: nf(n) }); };
+  const cb = (id, label, inner, tip) => { const on = ST.cat === id;
+    return `<button type="button" data-cat="${esc(id)}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(label)}" data-tv="${esc(label)}" data-tip="${esc(tip)}">${inner}</button>`; };
+  const cur = groups.find(g => g.id === ST.cat);
   box.innerHTML = `<header class="co-head"><span class="hi">${bIcon(b)}</span><div>
       <span class="ctype">${te(b.type === 'installation' ? 'co.facility' : 'co.townOne')}</span><h2>${bName(b)}</h2>
       <p class="note">${esc(sub(b))}</p>${shiftHint(b) ? `<p class="co-hint">${SV.keys}<span>${esc(shiftHint(b))}</span></p>` : ''}${meta.length ? `<div class="co-meta">${meta.join('')}</div>` : ''}</div></header>
     <div class="co-tools">
       <label class="co-find">${SV.search}<input id="coq" type="search" value="${esc(ST.q)}" placeholder="${te('co.search')}" aria-label="${te('co.search')}" autocomplete="off" spellcheck="false"></label>
       ${hasFac ? `<div class="co-seg" role="group" aria-label="${te('co.faction')}">${['', 'W', 'C'].map(f => `<button type="button" data-fac="${f}" class="${ST.fac === f ? 'on' : ''}" aria-pressed="${ST.fac === f}">${te(f ? 'co.fac.' + f : 'co.fac.all')}</button>`).join('')}</div>` : ''}
+      <a class="co-stk" id="costk" href="#/stock" hidden></a>
     </div>
-    ${groups.length ? `<div class="co-cats" role="group" aria-label="${te('co.cats')}"><button type="button" data-cat="" class="${ST.cat ? '' : 'on'}" aria-pressed="${!ST.cat}">${te('co.cat.all')}</button>${groups.map(g => `<button type="button" data-cat="${esc(g.id)}" class="${ST.cat === g.id ? 'on' : ''}" aria-pressed="${ST.cat === g.id}">${g.mod ? mIcon(g.mod) : ''}${esc(g.label)}</button>`).join('')}</div>` : ''}
+    ${groups.length ? `<div class="sk-cats co-cats" role="group" aria-label="${te('co.cats')}">${cb('', t('co.cat.all'), SV.all, nTip(''))}${groups.map(g => cb(g.id, g.label, g.icon,
+      nTip(g.id) + (g.mod && g.mod.cout.length ? '\n' + t('co.build') + t('co.colon') + costText(g.mod.cout) : ''))).join('')}<span class="sk-catn">${esc(cur ? cur.label : t('co.cat.all'))}</span></div>` : ''}
     <div class="co-list" id="colist"></div>`;
-  renderList();
+  renderStk(); renderList();
 }
+// lien vers Stockpile all : de combien de stockpiles vient le nombre en stock des cases
+function renderStk() {
+  const a = ui && ui.el.querySelector('#costk'); if (!a) return;
+  a.hidden = !stk;
+  if (!stk) return;
+  const n = SK.pileCount();
+  a.title = t('co.stkTip');
+  a.innerHTML = `${SV.crate}<span>${te(!n ? 'co.stk0' : n === 1 ? 'co.stk1' : 'co.stk', { n: nf(n) })}</span>`;
+}
+// cases façon inventaire du jeu ; « Tout » rangé par catégorie (usine, MPF), améliorations toujours séparées avec leur coût de construction
 function renderList() {
   const b = curB(), box = ui.el.querySelector('#colist'); if (!box) return;
-  const sections = [];
-  const row = r => `<button type="button" class="co-it" data-add="${esc(r.k)}" title="${esc(tipAdd(r))}">
-      <span class="ic">${r.c ? ci(r.c) : `<span class="pw">${SV.bolt}</span>`}</span>
-      <span class="co-nm"><b>${esc(title(r))}${facTag(r.c)}</b><small>${rowMeta(r)}</small></span>
-      <span class="co-cost">${chips(r.e)}</span><span class="co-plus" aria-hidden="true">${SV.plus}</span></button>`;
-  if (b.type === 'installation') {
-    const base = b.rec.filter(r => !r.mod && visible(r));
-    if (base.length) sections.push(`<section class="co-sec"><h4>${te('co.base')}</h4>${base.map(row).join('')}</section>`);
-    for (const m of b.mods || []) {
-      const rs = b.rec.filter(r => r.mod === m && visible(r));
-      if (!rs.length) continue;
-      sections.push(`<section class="co-sec"><div class="co-mh">${mIcon(m)}<div><b>${esc(m.nom[li()] || m.nom[0])}</b>${m.cout.length ? `<span class="co-mc"><span class="co-tag">${te('co.build')}</span>${chips(m.cout)}</span>` : ''}</div></div>${rs.map(row).join('')}</section>`);
-    }
-  } else if (b.groupes) {
-    for (const g of b.groupes) {
-      const rs = b.rec.filter(r => r.g === g.cat && visible(r));
-      if (rs.length) sections.push(`<section class="co-sec">${b.groupes.length > 1 ? `<h4>${te('co.cat.' + g.cat)} <small>${rs.length}</small></h4>` : ''}${rs.map(row).join('')}</section>`);
-    }
-  } else {
-    const rs = b.rec.filter(visible);
-    if (rs.length) sections.push(`<section class="co-sec">${rs.map(row).join('')}</section>`);
+  const groups = groupsOf(b), heads = (b.type === 'usine' || b.type === 'mpf' || b.type === 'installation') && groups.length > 1;
+  const out = [], grid = rs => `<div class="sk-grid co-g">${rs.map(cell).join('')}</div>`;
+  let flat = [];
+  for (const g of groups) {
+    const rs = b.rec.filter(r => r.g === g.id && visible(r));
+    if (!rs.length) continue;
+    if (g.mod || (heads && !ST.cat)) {
+      if (flat.length) { out.push(grid(flat)); flat = []; }
+      out.push(`<section class="co-sec"><div class="co-sh"><span class="co-shi">${g.icon}</span><b>${esc(g.label)}</b><small>${nf(rs.length)}</small>${g.mod && g.mod.cout.length ? `<span class="co-mc"><span class="co-tag">${te('co.build')}</span>${chips(g.mod.cout)}</span>` : ''}</div>${grid(rs)}</section>`);
+    } else flat.push(...rs);
   }
-  box.innerHTML = sections.join('') || `<p class="co-none">${te('co.none')}</p>`;
+  if (flat.length) out.push(grid(flat));
+  box.innerHTML = out.join('') || `<p class="co-none">${te('co.none')}</p>`;
 }
+// une case : icône du jeu, petite icône en haut à gauche (caisse de la MPF, ressource raffinée, ce qui distingue deux recettes),
+// faction en bas à gauche (toutes factions), quantité commandée en haut à droite, nombre en stock en bas à droite
+function cell(r) {
+  const n = qtyOf(r.k), s = stockOf(r), f = obj(r.c).fac;
+  const badge = r.mpf && big(r) ? `<i class="sk-cr">${SV.crate}</i>` : r.tag ? `<i class="co-sb">${ci(r.tag)}</i>` : '';
+  return `<button type="button" class="sk-s co-s${n ? ' in' : ''}" data-add="${esc(r.k)}" data-tv="${esc(title(r))}" data-tip="${esc(tipOf(r, n, s))}" aria-label="${esc(ariaOf(r, n, s))}">${r.c ? ci(r.c) : `<span class="pw">${SV.bolt}</span>`}${badge}${f && !ST.fac ? `<em class="co-f ${f === 'W' ? 'w' : 'c'}">${f}</em>` : ''}<span class="co-oq"${n ? '' : ' hidden'}>${nf(n)}</span>${s ? `<b${s.n ? '' : ' class="z"'}>${nf(s.n)}</b>` : ''}</button>`;
+}
+// commande modifiée : cases mises à jour sur place (focus et survol gardés)
+function markCells(k, pop) {
+  const box = ui && ui.el.querySelector('#colist'); if (!box) return;
+  for (const el of box.querySelectorAll('[data-add]')) {
+    const r = R.get(el.dataset.add); if (!r) continue;
+    const n = qtyOf(r.k), s = stockOf(r), p = el.querySelector('.co-oq');
+    el.classList.toggle('in', n > 0);
+    p.hidden = !n; p.textContent = nf(n);
+    el.dataset.tip = tipOf(r, n, s); el.setAttribute('aria-label', ariaOf(r, n, s));
+    if (pop && r.k === k && n) { p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
+  }
+}
+// info-bulle après un clic : contenu à jour ; écran tactile : affichée au-dessus de la case jusqu'au prochain appui ou défilement
+function tipRefresh(el) {
+  const tip = document.getElementById('vtip'); if (!tip || !el.isConnected) return;
+  const touch = lastPT === 'touch' || lastPT === 'pen';
+  if (tip.hidden && !touch) return;
+  const b = document.createElement('b'), sp = document.createElement('span');
+  b.textContent = el.dataset.tv || ''; sp.textContent = el.dataset.tip || '';
+  tip.replaceChildren(b, sp);
+  if (!touch) return;
+  tip.hidden = false;
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  tip.style.top = (r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8) + 'px';
+  clearTimeout(tapT); tapT = setTimeout(hideTip, 6000);
+}
+function hideTip() { clearTimeout(tapT); tapT = 0; const tip = document.getElementById('vtip'); if (tip) tip.hidden = true; }
 function lineMeta(r, n, x = calc(r, n)) {
   const m = [`<span>${bName(r.b)}${r.mod ? ' · ' + esc(r.mod.nom[li()] || r.mod.nom[0]) : ''}</span>`];
   if (r.u === 'crate') m.push(`<span>${te('co.gives', { n: nf(r.s[0][1] * n) })}</span>`);
@@ -423,7 +540,7 @@ function setQty(k, n, flash) {
   if (n <= 0) { if (i >= 0) ST.order.splice(i, 1); }
   else if (i >= 0) ST.order[i].n = n;
   else ST.order.push({ k, n });
-  store(); renderOrder();
+  store(); renderOrder(); markCells(k, flash);
   if (flash) {
     const ln = [...ui.el.querySelectorAll('.co-ln')].find(e => e.dataset.k === k);
     if (ln) { ln.classList.remove('flash'); void ln.offsetWidth; ln.classList.add('flash'); }
@@ -432,11 +549,18 @@ function setQty(k, n, flash) {
 const qtyOf = k => (ST.order.find(l => l.k === k) || {}).n || 0;
 function bind() {
   const el = ui.el.querySelector('#co');
+  // écran tactile : l'info-bulle gardée après un appui se ferme au prochain appui ailleurs ou au défilement
+  if (offs) offs();
+  const down = e => { lastPT = e.pointerType || ''; if (tapT && !(e.target.closest && e.target.closest('[data-add]'))) hideTip(); };
+  const scroll = () => { if (tapT) hideTip(); };
+  document.addEventListener('pointerdown', down, true);
+  window.addEventListener('scroll', scroll, true);
+  offs = () => { document.removeEventListener('pointerdown', down, true); window.removeEventListener('scroll', scroll, true); };
   el.addEventListener('click', e => {
     const a = e.target.closest('[data-b],[data-add],[data-fac],[data-cat],[data-inc],[data-dec],[data-del],#cocopy,#colink,#coclear');
     if (!a) return;
     if (a.dataset.b !== undefined) { ST.b = a.dataset.b; ST.cat = ''; ST.q = ''; store(); renderBats(); renderCat(); return; }
-    if (a.dataset.add !== undefined) { const r = R.get(a.dataset.add); if (r) setQty(r.k, qtyOf(r.k) + stepOf(r, e.shiftKey), true); return; }
+    if (a.dataset.add !== undefined) { const r = R.get(a.dataset.add); if (r) { setQty(r.k, qtyOf(r.k) + stepOf(r, e.shiftKey), true); tipRefresh(a); } return; }
     if (a.dataset.fac !== undefined) { ST.fac = a.dataset.fac; store(); renderCat(); return; }
     if (a.dataset.cat !== undefined) { ST.cat = a.dataset.cat; renderCat(); return; }
     const ln = a.closest('.co-ln');
@@ -449,11 +573,11 @@ function bind() {
     }
     if (a.id === 'cocopy') copyText();
     else if (a.id === 'colink') shareLink();
-    else if (a.id === 'coclear') { ST.order = []; store(); renderOrder(); ui.api.toast(t('co.cleared')); }
+    else if (a.id === 'coclear') { ST.order = []; store(); renderOrder(); markCells(); ui.api.toast(t('co.cleared')); }
   });
   ui.el.querySelector('#cofab').addEventListener('click', () => ui.el.querySelector('#coord').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  // Maj + clic ne doit pas sélectionner le texte de la page
-  el.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest('[data-add],[data-inc],[data-dec]')) e.preventDefault(); });
+  // Maj + clic ne doit pas sélectionner le texte de la page ; clic sur une case : pas de focus, l'info-bulle suit la souris
+  el.addEventListener('mousedown', e => { if (e.target.closest('[data-add]') || (e.shiftKey && e.target.closest('[data-inc],[data-dec]'))) e.preventDefault(); });
   el.addEventListener('input', e => {
     if (e.target.id !== 'coq') return;
     clearTimeout(qTimer);
