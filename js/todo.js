@@ -1,7 +1,7 @@
 // Todolists : craft (Factory, MPF), farm (bmat, emat, hemat, rmat) et déplacements entre les villes des stockpiles.
 // Tout membre les voit et les valide ; les admins les créent, les modifient et les suppriment (données : Sheet des stockpiles).
 import { t, locale } from './i18n.js';
-import { call } from './api.js';
+import { call, snap } from './api.js';
 import * as SK from './stock.js';
 import { makers, orderFor, split } from './couts.js';
 
@@ -90,15 +90,32 @@ const farmRaw = (o, n) => Math.ceil(farmCrates(o, n) * (o.q || 1) * refOf(o)[1])
 
 /* ---------- données ---------- */
 export function init(c) { ctx = c; }
+let WG = 0, PW = 0;   // validations affichées avant la réponse du script : un rechargement parti avant est ignoré
+const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
+const isTmp = id => String(id).startsWith('tmp');
 export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
+  const g = WG;
   DP = Promise.all([SK.catalog(), makers(), call('todoList')]).then(([cat, mk, d]) => {
-    CL = cat.list; MK = mk;
+    CL = cat.list; MK = mk; DP = null;
+    if (DATA && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
     DATA = { t: Date.now(), off: d.now - Date.now(), admin: !!d.admin, war: d.war || {}, lists: d.lists || [] };
-    DP = null; return DATA;
+    snap.set('td', d, { off: DATA.off });
+    return DATA;
   }).catch(e => { DP = null; throw e; });
   return DP;
+}
+// ouverture : dernières todolists gardées dans le navigateur, affichées en attendant le script (t = 0 : rechargées tout de suite)
+export function prime() {
+  const o = snap.get('td');
+  if (!o || DATA) return Promise.resolve(false);
+  return Promise.all([SK.catalog(), makers()]).then(([cat, mk]) => {
+    if (DATA) return false;
+    CL = cat.list; MK = mk;
+    DATA = { t: 0, off: o.off || 0, admin: !!o.d.admin, war: o.d.war || {}, lists: o.d.lists || [] };
+    return true;
+  }).catch(() => false);
 }
 export const age = () => DATA ? Date.now() - DATA.t : Infinity;
 export function reset() { DATA = null; DP = null; OPEN.clear(); }
@@ -299,15 +316,27 @@ async function validate(id, line, q, btn) {
     const txt = x.place ? t('td.confirmT', { q: nf(q), r: resName(res), p: town(x.place) }) : t('td.confirmT2', { q: nf(q), r: resName(res) });
     if (!await ctx.ask({ title: t('td.confirmQ'), text: txt, ok: t('td.confirmOk') })) return;
   }
-  if (btn) btn.disabled = true;
+  // affichée tout de suite (avancement, état), remplacée par la réponse du script ; retirée s'il refuse
+  const cur = DATA.lists.find(a => a.id === id); if (!cur) return;
+  const at = Date.now() + (DATA.off || 0);
+  const next = { ...cur, done: { ...(cur.done || {}), [line]: done(cur, { key: line }) + q },
+    vals: [...(cur.vals || []), { id: 'tmp' + at.toString(36), line, q, at, who: (ctx.me && ctx.me()) || '?', mine: true }] };
+  const full = next.lines.length > 0 && next.lines.every(l => done(next, l) >= target(next, l));
+  if (full && next.state === 'open') { next.state = 'done'; next.doneAt = at; }
+  upsert(next); begin();
+  ctx.toast(t('td.validated', { n: nf(q) }));
+  const a = document.activeElement; if (a && a.blur) a.blur();
+  render(); if (ctx.onData) ctx.onData();
   try {
-    upsert(await call('todoValidate', { id, line, q }));
-    ctx.toast(t('td.validated', { n: nf(q) }));
-    const a = document.activeElement; if (a && a.blur) a.blur();
-    render(); if (ctx.onData) ctx.onData();
-  } catch (x) { ctx.toast(errText(x), 'err'); if (btn) btn.disabled = false; }
+    const r = await call('todoValidate', { id, line, q });
+    if (DATA.lists.find(o => o.id === id) === next) upsert(r);
+  } catch (e) {
+    if (DATA.lists.find(o => o.id === id) === next) upsert(cur); else load(true).catch(() => {});
+    ctx.toast(errText(e), 'err');
+  } finally { end(); render(); if (ctx.onData) ctx.onData(); }
 }
 async function undo(id, btn) {
+  if (isTmp(id)) { ctx.toast(t('sync.saving')); return; }   // validation pas encore confirmée par le script
   btn.disabled = true;
   try {
     const r = await call('todoUndo', { id });
@@ -318,8 +347,11 @@ async function undo(id, btn) {
 async function remove(id) {
   const x = DATA.lists.find(a => a.id === id); if (!x) return;
   if (!await ctx.ask({ title: t('td.delQ', { t: x.title || t('td.type.' + x.type) }), text: t('td.delT'), ok: t('td.del'), danger: true })) return;
-  try { await call('todoDelete', { id }); DATA.lists = DATA.lists.filter(a => a.id !== id); ctx.toast(t('td.deleted')); render(); if (ctx.onData) ctx.onData(); }
-  catch (e) { ctx.toast(errText(e), 'err'); }
+  // retirée tout de suite ; remise si le script refuse
+  DATA.lists = DATA.lists.filter(a => a.id !== id); begin(); ctx.toast(t('td.deleted')); render(); if (ctx.onData) ctx.onData();
+  try { await call('todoDelete', { id }); }
+  catch (e) { if (!DATA.lists.some(a => a.id === id)) DATA.lists.push(x); ctx.toast(errText(e), 'err'); render(); if (ctx.onData) ctx.onData(); }
+  finally { end(); }
 }
 const payload = (x, send) => ({ id: x.id, type: x.type, title: x.title || '', note: x.note || '', from: x.from || '', to: x.to || '', place: x.place || '', lines: x.lines, send: !!send });
 async function send(id, btn) {

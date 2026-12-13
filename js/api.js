@@ -8,6 +8,24 @@ export const session = {
   clear: () => localStorage.removeItem('krgg.session')
 };
 
+// dernières données reçues, gardées dans le navigateur : affichées tout de suite à l'ouverture, puis rafraîchies.
+// Liées à la session (une autre connexion sur le même navigateur ne les voit pas).
+const SNAP = 'krgg.snap.', SNAP_MAX = 1.5e6, SNAP_AGE = 7 * 864e5;
+const owner = () => CONFIG.MOCK ? 'demo' : String(session.get() || '').slice(-16);
+export const snap = {
+  get(k) {
+    try {
+      const o = JSON.parse(localStorage.getItem(SNAP + k));
+      return o && owner() && o.s === owner() && Date.now() - o.at < SNAP_AGE ? o : null;
+    } catch (e) { return null; }
+  },
+  set(k, d, extra = {}) {
+    if (!owner()) return;
+    try { const txt = JSON.stringify({ s: owner(), at: Date.now(), d, ...extra }); if (txt.length < SNAP_MAX) localStorage.setItem(SNAP + k, txt); else localStorage.removeItem(SNAP + k); } catch (e) { /* stockage plein ou refusé */ }
+  },
+  clear() { try { Object.keys(localStorage).filter(k => k.startsWith(SNAP)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* rien */ } }
+};
+
 export async function call(action, p = {}) {
   if (CONFIG.MOCK) return mock(action, p);
   let r;

@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { t, setLang, lang, LANGS, locale, dur } from './i18n.js';
-import { call, isMock, session, initMock } from './api.js';
+import { call, isMock, session, initMock, snap } from './api.js';
 import * as W from './warapi.js';
 import { EDGE, FULL, MAX_MP, readImage, analyse, measure, isBig, crop, nearest } from './tech.js';
 import * as BK from './bunker.js';
@@ -24,7 +24,7 @@ const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
-  offset: 0, lastSync: 0, sync: 'busy', page: 'home', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
+  offset: 0, lastSync: 0, act: Date.now(), sync: 'busy', page: 'home', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: new Set(), moveIds: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
@@ -210,13 +210,14 @@ async function boot() {
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
   SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
-  TD.init({ toast, ask, bindTips, demoBar, onData: todoNav });
+  TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
     if ($('#pop') && !$('#pop').hidden) closePop(); else if (S.mode) cancelMode(); else if (S.card) closeCard();
   });
   document.addEventListener('keydown', bkKey);
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, wake, { passive: true, capture: true }));
   document.addEventListener('click', e => {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
@@ -232,7 +233,7 @@ async function boot() {
   document.addEventListener('dragover', e => { if (!dragFiles(e)) return; e.preventDefault(); $('#tdrop').classList.add('over'); });
   document.addEventListener('dragleave', e => { if (!e.relatedTarget && $('#tdrop')) $('#tdrop').classList.remove('over'); });
   document.addEventListener('drop', e => { if (!dragFiles(e)) return; e.preventDefault(); $('#tdrop').classList.remove('over'); techLoad(e.dataTransfer.files[0]); });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') swSetup();
   // photo Discord introuvable : initiale à la place
   document.addEventListener('error', e => { const i = e.target; if (i && i.tagName === 'IMG' && i.classList.contains('avatar')) { const sp = document.createElement('span'); sp.className = i.className; sp.textContent = i.dataset.i || '?'; i.replaceWith(sp); } }, true);
   // saisie pas encore envoyée : le navigateur demande avant de fermer la page
@@ -244,13 +245,32 @@ async function boot() {
   start();
 }
 // démarrage : utilisateur et liste en un seul appel (boot) ; script Google pas encore à jour : me, puis la liste
+// cache du site (sw.js) : nouvelle version mise en ligne → rechargée tout de suite si la page vient de s'ouvrir,
+// sinon au prochain changement de page (rien en cours d'envoi). Vérifiée toutes les 30 min quand la page reste ouverte.
+function swSetup() {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    S.timers0 = setInterval(() => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }, 30 * 60e3);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || S.reloading) return;
+    if (performance.now() < 15000 && !S.pend) { S.reloading = true; location.reload(); } else S.newVer = true;
+  });
+}
+// ouverture instantanée : dernières données gardées dans le navigateur affichées tout de suite, boot en arrière-plan
 async function start() {
+  const sn = snap.get('list'), ok = sn && sn.u && ['admin', 'member'].includes(sn.u.role);
+  if (ok) { S.user = sn.u; S.apiV = sn.api || 1; S.offset = sn.off || 0; S.primed = { ...sn.d, cached: sn.at }; enter(); }
   try {
     const d = await call('boot');
-    S.user = d.user; S.apiV = d.api || 1; S.primed = d.list || null;
-    enter();
+    const role = S.user && S.user.role;
+    S.user = d.user; S.apiV = d.api || 1;
+    if (!ok || !$('.shell') || d.user.role !== role) { S.primed = d.list || null; enter(); }
+    else if (d.list) gotList(d.list); else sync();
+    snapUser();
     setTimeout(() => meCheck(true), 3000);   // profil Discord et « vu le », en arrière-plan
   } catch (x) {
+    if (ok && x.code === 'network' && $('.shell')) { S.sync = 'err'; syncLabel(); return; }   // hors ligne : on garde ce qui est affiché, la synchro réessaie
     if (x.code !== 'forbidden' && x.code !== 'unknown_action') return lost(x);
     try { S.user = await call('me'); S.meAt = Date.now(); enter(); } catch (y) { lost(y); }
   }
@@ -262,7 +282,7 @@ function meCheck(force) {
   call('me').then(u => {
     S.meAt = Date.now();
     const role = S.user && S.user.role;
-    S.user = u;
+    S.user = u; snapUser();
     if (u.role !== role) enter();   // rôle changé : menu refait (ou page d'attente)
   }).catch(x => { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x, t('err.auth')); })
     .finally(() => { S.meBusy = false; });
@@ -270,7 +290,7 @@ function meCheck(force) {
 // session refusée : bloqué, plus sur le serveur Discord, plus de grade, ou expirée
 const OUT = ['auth', 'not_member', 'no_role'];
 function lost(x, msg) {
-  S.listV = '';
+  S.listV = ''; snap.clear();
   if (x.code === 'blocked') return blocked();
   if (OUT.includes(x.code)) session.clear();
   gate(x.code === 'auth' ? (msg || '') : loginErr(x));
@@ -285,13 +305,16 @@ function enter() {
   $('#view').innerHTML = '<p class="loading">…</p>';
   const first = S.primed; S.primed = null;
   (first ? Promise.resolve().then(() => gotList(first)) : sync()).then(route);
-  if (stockOn()) SK.load().then(stockData).catch(() => {});
-  TD.load().then(todoNav).catch(() => {});
+  // stockpiles et todolists : derniers gardés dans le navigateur affichés tout de suite, puis ceux du script
+  if (stockOn()) { SK.prime().then(ok => { if (ok) stockData(); }); SK.load().then(stockData).catch(() => {}); }
+  TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
   // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
+  // onglet caché : rien ; personne ne touche à la page depuis 10 min : une synchro toutes les 2 min au lieu de 30 s
   let n = 0;
   S.timers.push(setInterval(() => {
     if (document.visibilityState !== 'visible') return;
+    if (idle() && Date.now() - S.lastSync < IDLE_SYNC) return;
     n++;
     if (S.apiV >= 2 || n % 2 === 0) sync();
     if (n % 2) return;
@@ -303,6 +326,13 @@ function enter() {
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
+const IDLE = 10 * 60e3, IDLE_SYNC = 2 * 60e3 - 5e3;
+const idle = () => Date.now() - S.act > IDLE;
+// retour après une pause : synchro tout de suite si la dernière date de plus de 30 s
+function wake() {
+  const was = idle(); S.act = Date.now();
+  if (was && S.user && $('.shell') && document.visibilityState === 'visible' && Date.now() - S.lastSync > 30000) sync();
+}
 
 /* ---------- connexion par Discord : code donné par Discord, échangé par le script Google ---------- */
 const OAUTH = 'krgg.oauth';
@@ -368,6 +398,7 @@ function pending() {
   bindLangs(document, pending);
   $('#out').addEventListener('click', logout);
   S.timers.push(setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
     try { const v = await call('me'); if (v.role !== 'pending') { S.user = v; enter(); } }
     catch (x) { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x); }
   }, 30000));
@@ -385,7 +416,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset();
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset();
   gate();
 }
 
@@ -515,6 +546,7 @@ function route() {
   const page = ROUTES[seg[0]] || 'home';
   if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn())) { location.hash = '#/accueil'; return; }
+  if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
   leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
@@ -562,13 +594,22 @@ function sync() {
 }
 // liste reçue (synchro ou démarrage) ; same : rien n'a changé depuis la version qu'on a
 function gotList(d) {
-  S.offset = d.now - Date.now(); S.war = d.war; S.apiV = d.api || S.apiV;
-  S.lastSync = Date.now(); S.sync = 'ok'; syncLabel();
+  if (d.cached) { S.lastSync = d.cached; S.sync = 'busy'; }   // données gardées dans le navigateur : la vraie synchro suit
+  else { S.offset = d.now - Date.now(); S.lastSync = Date.now(); S.sync = 'ok'; }
+  S.war = d.war; S.apiV = d.api || S.apiV; syncLabel();
   if (d.same) { warChip(); return; }
   S.listV = d.v || '';
   S.structures = d.structures; relink(); S.recent = d.recent; S.points = d.points || []; markIndex();
   onData(); goldCheck();
+  if (!d.cached) snapList();
 }
+// garde la liste et l'utilisateur pour la prochaine ouverture (pas pendant une saisie : la liste locale peut contenir une saisie pas encore confirmée)
+function snapList() {
+  if (!S.user || S.pend || !['admin', 'member'].includes(S.user.role)) return;
+  snap.set('list', { now: Date.now() + S.offset, war: S.war, v: S.listV, api: S.apiV, structures: S.structures.filter(s => !isTmp(s.id)), recent: S.recent, points: S.points }, { u: S.user, api: S.apiV, off: S.offset });
+}
+function snapUser() { const o = snap.get('list'); if (o && S.user) snap.set('list', o.d, { u: S.user, api: S.apiV, off: S.offset }); }
+const isTmp = id => String(id).startsWith('tmp');
 // écriture (saisie, déplacement…) : comptée pour la synchro et le libellé « Enregistrement… »
 async function write(a, p) {
   S.wgen++; pend(1);
@@ -1062,6 +1103,7 @@ function openCard(ids, pan = true) {
     const id = sec.dataset.id;
     $('form', sec).addEventListener('submit', e => saveCard(e, id));
     $$('[data-a]', sec).forEach(b => b.addEventListener('click', () => {
+      if (isTmp(id)) { toast(t('sync.saving')); return; }   // structure tout juste posée, pas encore confirmée par le script
       if (b.dataset.a === 'edit') editCard(id); else if (b.dataset.a === 'move') startMove([id]); else removeStructure(id);
     }));
   });
@@ -1091,6 +1133,7 @@ function mergePlan(list) {
   return { to, go: list.filter(s => posKey(s) !== posKey(to)) };
 }
 async function doMerge(ids) {
+  if (ids.some(isTmp)) { toast(t('sync.saving')); return; }
   const plan = mergePlan(ids.map(byId).filter(Boolean));
   if (plan.err) { toast(plan.err, 'err'); return; }
   const b = $('#gmerge'); if (b) b.disabled = true;
@@ -1158,6 +1201,7 @@ async function saveCard(e, id) {
   const f = e.target, m = clean(f.msup.value), c = clean(f.conso.value), err = $('.ferr', f);
   err.textContent = '';
   if (!m && !c) { err.textContent = t('card.noChange'); return; }
+  if (isTmp(id)) { err.textContent = t('sync.saving'); return; }
   if ((m && !(Number(m) >= 0)) || (c && !(Number(c) >= 0))) { err.textContent = t('err.invalid_number'); return; }
   const prev = byId(id); if (!prev) return;
   // affichée tout de suite, calculée comme le fera le script ; remise comme avant si le script refuse
@@ -1207,13 +1251,27 @@ function editCard(id) {
   showRange(s);
   bindPicker(f, m => showRange(s, m));
   $('#cclose').addEventListener('click', () => openCard(back, false));
+  // affiché tout de suite ; remis comme avant si le script refuse
   f.addEventListener('submit', async e => {
     e.preventDefault();
-    const b = $('button[type=submit]', f); b.disabled = true;
+    if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
+    const prev = byId(id); if (!prev) return;
+    const p = { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined };
+    const type = p.type || prev.type;
+    const next = { ...prev, name: p.name.trim(), note: p.note.trim(), type, range: type === 'tunnel' ? (p.range === undefined ? (prev.range ?? 100) : Math.round(Number(p.range))) : null };
+    upsert(next); toast(t('admin.saved')); openCard(back, false);
+    if (S.page === 'map') updateMarkers();
     try {
-      upsert(await write('edit', { id, name: f.name.value, note: f.note.value, type: s.apiKey ? undefined : f.dataset.type, range: !s.apiKey && f.dataset.type === 'tunnel' ? f.range.value : undefined }));
-      toast(t('admin.saved')); openCard(back, false);
-    } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+      const r = await write('edit', p);
+      if (byId(id) === next) upsert(r);
+      if (S.page === 'map') { updateMarkers(); refreshCard(); }
+      sync();
+    } catch (x) {
+      if (byId(id) === next) upsert(prev);
+      if (S.page === 'map') updateMarkers();
+      if (S.card && S.card.k === 'structure' && S.card.ids.includes(id) && cardIdle()) openCard(S.card.ids, false);
+      toast(errText(x), 'err');
+    }
   });
   f.name.focus();
 }
@@ -1243,12 +1301,14 @@ async function removeStructure(id) {
   const s = byId(id); if (!s) return;
   const lk = !!s.apiKey;
   if (!await ask({ title: t(lk ? 'link.stopQ' : 'card.deleteQ', { s: s.name }), text: t(lk ? 'link.stopT' : 'card.deleteT'), ok: t(lk ? 'link.stop' : 'card.delete'), danger: true })) return;
-  try {
-    await write('delete', { id }); dropStructure(id);
-    const rest = S.card && S.card.k === 'structure' ? S.card.ids.filter(x => x !== id && byId(x)) : [];
-    if (rest.length) openCard(rest, false); else closeCard();
-    toast(t(s.apiKey ? 'link.stopped' : 'card.deleted'));
-  } catch (x) { toast(errText(x), 'err'); }
+  // retirée tout de suite ; remise si le script refuse
+  dropStructure(id);
+  const rest = S.card && S.card.k === 'structure' ? S.card.ids.filter(x => x !== id && byId(x)) : [];
+  if (rest.length) openCard(rest, false); else closeCard();
+  if (S.page === 'map') updateMarkers();
+  toast(t(s.apiKey ? 'link.stopped' : 'card.deleted'));
+  try { await write('delete', { id }); sync(); }
+  catch (x) { if (!byId(id)) upsert(s); if (S.page === 'map') updateMarkers(); toast(errText(x), 'err'); }
 }
 function openCreate(x, y, region) {
   setCard({ k: 'create' }); S.mode = 'create'; hint(); $('#map').classList.remove('adding'); ghost(x, y);
@@ -1269,11 +1329,25 @@ function openCreate(x, y, region) {
   f.addEventListener('submit', async e => {
     e.preventDefault();
     if (!f.name.value.trim()) { $('#ferr').textContent = t('err.invalid_text'); return; }
-    const b = $('button[type=submit]', f); b.disabled = true;
+    // posée tout de suite avec un identifiant provisoire, remplacée par celle du script
+    const type = f.dataset.type, p = { type, name: f.name.value, note: f.note.value, region, x, y, range: type === 'tunnel' ? f.range.value : undefined };
+    const tmp = { id: 'tmp' + Date.now().toString(36), type, name: p.name.trim(), note: p.note.trim(), region, x: Math.round(x), y: Math.round(y), msup: 0, conso: 0,
+      updatedAt: 0, updatedBy: '', createdAt: now(), createdBy: S.user.pseudo, range: type === 'tunnel' ? Math.round(Number(p.range)) : null, apiKey: '', mine: true };
+    upsert(tmp); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null; toast(t('create.done'));
+    if (S.page === 'map') updateMarkers();
+    openCard(tmp.id);
     try {
-      const s = await write('create', { type: f.dataset.type, name: f.name.value, note: f.note.value, region, x, y, range: f.dataset.type === 'tunnel' ? f.range.value : undefined });
-      upsert(s); if (S.ghost) { S.ghost.remove(); S.ghost = null; } S.mode = null; toast(t('create.done')); openCard(s.id);
-    } catch (x) { $('#ferr').textContent = errText(x); b.disabled = false; }
+      const s = await write('create', p);
+      dropStructure(tmp.id); upsert(s);
+      if (S.page === 'map') updateMarkers();
+      if (S.card && S.card.k === 'structure' && S.card.ids.includes(tmp.id)) openCard(S.card.ids.map(i => (i === tmp.id ? s.id : i)), false);
+      sync();
+    } catch (x) {
+      dropStructure(tmp.id);
+      if (S.page === 'map') updateMarkers();
+      if (S.card && S.card.k === 'structure' && S.card.ids.includes(tmp.id)) closeCard();
+      toast(errText(x), 'err');
+    }
   });
   f.name.focus();
 }
@@ -1821,6 +1895,7 @@ function techLogLoad(force = false) {
   if (L.busy) return L.busy;
   if (!force && L.rows && Date.now() - L.at < 6e4) return Promise.resolve(L.rows);
   L.busy = call('techList').then(d => {
+    if (L.pend) return L.rows;   // un relevé part ou est supprimé : la liste locale est plus récente
     L.rows = (d.rows || []).filter(x => TREES.includes(x.tree)); L.at = Date.now(); L.err = '';
     return L.rows;
   }).catch(x => { L.err = errText(x); throw x; }).finally(() => { L.busy = null; drawTechLog(); });
@@ -1987,15 +2062,19 @@ async function techSaveDialog() {
   });
   F.addEventListener('submit', async e => {
     e.preventDefault();
-    sub.disabled = true;
+    // relevé affiché tout de suite (identifiant provisoire), remplacé par celui du script ; retiré si le script refuse
+    const tmp = { id: 'tmp' + Date.now().toString(36), at: now(), who: S.user.pseudo, tree, tier, pct: Math.round(snap.pct * 1000) / 1000, done: snap.done, total: snap.total, mine: true };
+    try { localStorage.setItem('krgg.techTree', JSON.stringify(tree)); } catch (er) { /* rien */ }
+    L.rows = [...(L.rows || []), tmp]; L.fresh = tmp.id; L.pend = (L.pend || 0) + 1;
+    close(); toast(t('tech.saved', { t: tierName(tree, tier), p: pct3(tmp.pct) }));
+    drawTechLog(true);
     try {
       const x = await call('techSave', { tree, tier, pct: snap.pct, done: snap.done, total: snap.total });
-      try { localStorage.setItem('krgg.techTree', JSON.stringify(tree)); } catch (er) { /* rien */ }
-      L.rows = [...(L.rows || []).filter(o => o.id !== x.id), x]; L.fresh = x.id;
+      L.rows = [...(L.rows || []).filter(o => o.id !== tmp.id && o.id !== x.id), x];
+      if (L.fresh === tmp.id) L.fresh = x.id;
       setTimeout(() => { if (L.fresh === x.id) L.fresh = ''; }, 4000);
-      close(); toast(t('tech.saved', { t: tierName(tree, tier), p: pct3(x.pct) }));
-      drawTechLog(true);
-    } catch (x) { toast(errText(x), 'err'); sub.disabled = false; }
+    } catch (x) { L.rows = (L.rows || []).filter(o => o.id !== tmp.id); toast(errText(x), 'err'); }
+    finally { L.pend--; drawTechLog(true); }
   });
   show();
   sub.focus();
@@ -2003,8 +2082,14 @@ async function techSaveDialog() {
 async function techDel(id) {
   const L = S.techLog, x = L.rows && L.rows.find(o => o.id === id); if (!x) return;
   if (!await ask({ title: t('tech.delQ', { t: tierName(x.tree, x.tier), p: pct3(x.pct) }), ok: t('card.delete'), danger: true })) return;
-  try { await call('techDelete', { id }); L.rows = L.rows.filter(o => o.id !== id); toast(t('tech.deleted')); drawTechLog(true); }
-  catch (e) { toast(errText(e), 'err'); if (e.code === 'not_found') techLogLoad(true).catch(() => {}); }
+  if (isTmp(id)) { toast(t('sync.saving')); return; }
+  // retiré tout de suite, remis si le script refuse
+  L.rows = L.rows.filter(o => o.id !== id); L.pend = (L.pend || 0) + 1; toast(t('tech.deleted')); drawTechLog(true);
+  try { await call('techDelete', { id }); }
+  catch (e) {
+    if (e.code !== 'not_found' && !L.rows.some(o => o.id === id)) L.rows = [...L.rows, x].sort((a, b) => a.at - b.at);
+    toast(errText(e), 'err'); if (e.code === 'not_found') techLogLoad(true).catch(() => {});
+  } finally { L.pend--; drawTechLog(true); }
 }
 
 /* ---------- plans de bunker (propriétaire seulement pendant les tests) ----------

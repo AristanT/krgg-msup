@@ -2,7 +2,7 @@
 // refresh des stockpiles réservés (minuteur avant expiration) et type de chaque hexagone.
 // Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
 import { t, lang, locale, dur } from './i18n.js';
-import { call } from './api.js';
+import { call, snap } from './api.js';
 import { majorName } from './warapi.js';
 
 const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, rouge après 24 h
@@ -57,6 +57,12 @@ const UNDO = new Map();      // refresh faits dans cette page : id -> heure limi
 const PEND = new Map();      // refresh groupés pas encore confirmés par le script : id -> { refreshAt, refreshBy } (affichés tout de suite)
 const HUNDO = new Map();     // « Tout refresh » d'un hexagone : slug -> { until, ids, prev: Map(id -> [refreshAt, refreshBy]) }
 const BUSY = new Map();      // envoi groupé en cours : slug -> [envoyés, total]
+const HEXW = new Map();      // type d'hexagone envoyé, pas encore confirmé : hexagone -> envoi
+const RPREV = new Map();     // refresh fait dans cette page : id -> [refreshAt, refreshBy] d'avant (pour « Annuler » affiché tout de suite)
+const QUEUE = new Map();     // envois d'un même stockpile, l'un après l'autre (un « Annuler » ne double jamais son refresh)
+let WG = 0, PW = 0;          // saisies affichées avant la réponse du script : un rechargement parti avant est ignoré
+const queue = (id, fn) => { const pr = (QUEUE.get(id) || Promise.resolve()).catch(() => {}).then(fn); QUEUE.set(id, pr); pr.finally(() => { if (QUEUE.get(id) === pr) QUEUE.delete(id); }).catch(() => {}); return pr; };
+const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
 const HOPEN = new Set();     // page Liste : hexagones dont le choix du type est déplié (fermé par défaut)
 const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act }
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
@@ -276,12 +282,23 @@ export function init(c) { ctx = c; }
 export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
-  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => { DATA = shape(d); DP = null; return DATA; })
-    .catch(e => { DP = null; throw e; });
+  const g = WG;
+  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => {
+    DP = null;
+    if (DATA && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
+    shape(d); snap.set('sk', d, { off: DATA.off });
+    return DATA;
+  }).catch(e => { DP = null; throw e; });
   return DP;
 }
+// ouverture : derniers stockpiles gardés dans le navigateur, affichés en attendant le script (DATA.t = 0 : rechargés tout de suite)
+export function prime() {
+  const o = snap.get('sk');
+  if (!o || DATA) return Promise.resolve(false);
+  return catalog().then(() => { if (DATA) return false; shape(o.d); DATA.off = o.off || 0; DATA.t = 0; return true; }).catch(() => false);
+}
 export const loaded = () => !!DATA;
-export function reset() { DATA = null; DP = null; JR = null; JP = null; HIST.clear(); }
+export function reset() { DATA = null; DP = null; JR = null; JP = null; HIST.clear(); RPREV.clear(); }
 function regionOf(name) {
   const f = fold(name);
   return ctx && ctx.meta ? ctx.meta.regions.find(r => fold(r.name) === f) : null;
@@ -526,17 +543,30 @@ function pageRefresh() {
       ${kp(te('sk.rf.kUrg'), nf(cnt(['urg', 'over'])), te('sk.rf.kUrgSub', { h: RF_URG }), cnt(['urg', 'over']) ? 'bad' : '')}${kp(te('sk.rf.kNever'), nf(cnt(['none'])), te('sk.rf.kNeverSub'))}</div></section>
     ${hexes || `<section class="box">${empty()}</section>`}`;
 }
+// refresh (ou Annuler) affiché tout de suite, envoyé ensuite ; remis comme avant si le script refuse
 async function doRefresh(id, undo, btn) {
   const p = DATA.piles.find(x => x.id === id); if (!p) return;
   if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
-  if (btn) btn.disabled = true;
+  const was = [p.refreshAt, p.refreshBy], focus = btn && btn === document.activeElement;
+  if (undo) { const [a, b] = RPREV.get(id) || [0, '']; PEND.set(id, { refreshAt: a, refreshBy: b }); UNDO.delete(id); }
+  else { RPREV.set(id, was); PEND.set(id, { refreshAt: now(), refreshBy: (ctx.me && ctx.me()) || '?' }); UNDO.set(id, Date.now() + UNDO_MS); }
+  const mine = PEND.get(id);
+  Object.assign(p, mine); begin();
+  ctx.toast(t(undo ? 'sk.rf.undone' : 'sk.rf.done', { s: p.townName + ' · ' + p.name }));
+  render(); if (ctx.onData) ctx.onData();
+  const b = ui && $(`#rf-${CSS.escape(id)} [data-act="refresh"]`, ui.el); if (b && focus) b.focus();
   try {
-    upsertPile(await call('stockRefresh', undo ? { id, undo: true } : { id }));
-    if (undo) UNDO.delete(id); else UNDO.set(id, Date.now() + UNDO_MS);
-    ctx.toast(t(undo ? 'sk.rf.undone' : 'sk.rf.done', { s: p.townName + ' · ' + p.name }));
-    render(); if (ctx.onData) ctx.onData();
-    const b = ui && $(`#rf-${CSS.escape(id)} [data-act="refresh"]`, ui.el); if (b && btn && btn === document.activeElement) b.focus();
-  } catch (x) { if (btn && btn.isConnected) btn.disabled = false; ctx.toast(errText(x), 'err'); }
+    const r = await queue(id, () => call('stockRefresh', undo ? { id, undo: true } : { id }));
+    if (PEND.get(id) === mine) { PEND.delete(id); if (DATA.piles.some(x => x.id === id)) upsertPile(r); }
+    if (undo) RPREV.delete(id);
+  } catch (x) {
+    if (PEND.get(id) === mine) {
+      PEND.delete(id);
+      const q = DATA.piles.find(o => o.id === id); if (q) { q.refreshAt = was[0]; q.refreshBy = was[1]; }
+      if (undo) UNDO.set(id, Date.now() + UNDO_MS); else { UNDO.delete(id); RPREV.delete(id); }
+    }
+    ctx.toast(errText(x), 'err');
+  } finally { end(); render(); if (ctx.onData) ctx.onData(); }
 }
 // « Tout refresh » : tous les stockpiles réservés d'un hexagone d'un coup. Affiché tout de suite, puis envoyé au script un par un
 // (stockRefresh ne prend qu'un stockpile : pas de Code.gs à recoller). « Annuler » de l'hexagone visible 1 min.
@@ -596,14 +626,18 @@ function toggleHex(slug) {
 }
 async function setHexRole(hex, role, btn) {
   if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
-  const grp = btn && btn.closest('.sk-hr');
-  if (grp) $$('button', grp).forEach(b => { b.disabled = true; });
+  // affiché tout de suite ; remis comme avant si le script refuse
+  const k = norm(hex), had = DATA.hexes.has(k), old = DATA.hexes.get(k), tag = {};
+  DATA.hexes.set(k, role); hexRoles(); begin(); HEXW.set(k, tag);
+  ctx.toast(t('sk.rf.hexSaved', { h: hex, r: t('sk.role.' + role) }));
+  render(); if (ctx.onData) ctx.onData();
   try {
-    DATA.hexes = hexMap(await call('stockHex', { hex, role }));
-    hexRoles();
-    ctx.toast(t('sk.rf.hexSaved', { h: hex, r: t('sk.role.' + role) }));
-    render(); if (ctx.onData) ctx.onData();
-  } catch (x) { if (grp) $$('button', grp).forEach(b => { b.disabled = false; }); ctx.toast(errText(x), 'err'); }
+    const m = hexMap(await queue('hex:' + k, () => call('stockHex', { hex, role })));
+    if (HEXW.get(k) === tag) { HEXW.delete(k); for (const [h, r] of m) if (!HEXW.has(h)) DATA.hexes.set(h, r); }
+  } catch (x) {
+    if (HEXW.get(k) === tag) { HEXW.delete(k); if (had) DATA.hexes.set(k, old); else DATA.hexes.delete(k); }
+    ctx.toast(errText(x), 'err');
+  } finally { end(); hexRoles(); render(); if (ctx.onData) ctx.onData(); }
 }
 
 function crumbs() {
@@ -1122,8 +1156,20 @@ function editDialog(id) {
     // ancien script Google : pas de créateur, et le type du stockpile doit être renvoyé tel quel (sinon il l'efface)
     if (DATA.noHex && F.creator && v.creator !== p.creator) { ctx.toast(t('err.unknown_action'), 'err'); return; }
     if (DATA.noHex) { delete v.creator; v.role = p.legacy; }
-    try { upsertPile(await call('stockEdit', v)); m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData(); }
-    catch (x) { ctx.toast(errText(x), 'err'); }
+    // affiché tout de suite ; remis comme avant si le script refuse
+    const q = DATA.piles.find(o => o.id === id); if (!q) return;
+    const was = { code: q.code, note: q.note, creator: q.creator }, mine = { code: v.code, note: v.note, ...(v.creator !== undefined ? { creator: v.creator } : {}) };
+    Object.assign(q, mine); q.edit = mine; begin();
+    m.close(); ctx.toast(t('sk.saved')); render(); if (ctx.onData) ctx.onData();
+    try {
+      const r = await queue(id, () => call('stockEdit', v));
+      const c = DATA.piles.find(o => o.id === id);
+      if (c && c.edit === mine) upsertPile(r);
+    } catch (x) {
+      const c = DATA.piles.find(o => o.id === id);
+      if (c && c.edit === mine) { Object.assign(c, was); delete c.edit; }
+      ctx.toast(errText(x), 'err');
+    } finally { end(); render(); if (ctx.onData) ctx.onData(); }
   });
 }
 // autocomplétion d'un pseudo : membres validés du site et créateurs déjà saisis (flèches, Entrée, Échap, clic)
@@ -1157,13 +1203,14 @@ function autoName(inp, box) {
 async function removePile(id) {
   const p = DATA.piles.find(x => x.id === id); if (!p) return;
   if (!await ctx.ask({ title: t('sk.deleteQ', { s: p.townName + ' · ' + p.name }), text: t('sk.deleteT'), ok: t('sk.delete'), danger: true })) return;
-  try {
-    await call('stockDelete', { id });
-    DATA.piles = DATA.piles.filter(x => x.id !== id);
-    ctx.toast(t('sk.deleted'));
-    if (ctx.onData) ctx.onData();
-    if (!DATA.piles.some(x => x.hs === ui.route.hex && x.ts === ui.route.town)) location.hash = '#/stock'; else render();
-  } catch (x) { ctx.toast(errText(x), 'err'); }
+  // retiré tout de suite ; remis si le script refuse
+  DATA.piles = DATA.piles.filter(x => x.id !== id); begin();
+  ctx.toast(t('sk.deleted'));
+  if (ctx.onData) ctx.onData();
+  if (ui && !DATA.piles.some(x => x.hs === ui.route.hex && x.ts === ui.route.town)) location.hash = '#/stock'; else render();
+  try { await queue(id, () => call('stockDelete', { id })); }
+  catch (x) { if (!DATA.piles.some(o => o.id === id)) DATA.piles.push(p); ctx.toast(errText(x), 'err'); render(); if (ctx.onData) ctx.onData(); }
+  finally { end(); }
 }
 
 /* ---------- ajouter au stock : coller un ou plusieurs exports ---------- */
