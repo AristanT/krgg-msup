@@ -1695,8 +1695,8 @@ const DISCORD_WAR_API = 'https://war-service-live.foxholeservices.com/api';
 const DISCORD_SLIDES = '1M-hrxARlM4N8aiByBsZzs7O1F5QokemsXfVVn666Y3w'; // « KRGG HOME - cartes Discord », au format des hexagones (Drive d'Ari)
 const DISCORD_V = 2; // format des messages : changer ce nombre fait tout reposter
 const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite', noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte' };
-const DISCORD_DOT = { red: '🔴', orange: '🟡', green: '🟢', dark: '🟢', empty: '⚫' }; // remplaces par les emojis krgg_red, krgg_orange... s'ils existent
-const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0x45e07f, dark: 0x1f7a43, empty: 0x6b6560 };
+const DISCORD_DOT = { red: '🔴', orange: '🟡', green: '🟣', dark: '🟣', empty: '⚫' }; // remplaces par les emojis krgg_red, krgg_orange... s'ils existent
+const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0xa879ff, dark: 0x5b37b0, empty: 0x6b6560 };
 
 function discordSetup() {
   discordHook_();
