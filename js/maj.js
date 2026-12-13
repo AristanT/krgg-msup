@@ -4,30 +4,30 @@ export const MAJ = [
   {
     d: '2026-12-13',
     fr: {
-      t: 'Un site plus rapide',
+      t: 'Nouvelles couleurs',
       p: [
-        'Le site s’ouvre tout de suite avec les dernières données vues, puis se met à jour tout seul.',
-        'Tes saisies s’affichent dès que tu valides : structures posées, modifiées ou supprimées, refresh de stockpiles, todolists, relevés tech.',
-        'Si une saisie est refusée, elle est retirée et un message te prévient.',
-        'Après 10 minutes sans toucher à la page, la mise à jour passe à toutes les 2 minutes. Elle redevient immédiate dès que tu reviens.'
+        'Les notifications changent de look : bleu quand ça a marché, rouge quand ça n’a pas marché.',
+        'Les rappels (comme celui des todolists) s’affichent comme la dernière mise à jour de l’accueil.',
+        'Le vert devient violet : structures bien ravitaillées, objectifs atteints, todolists farm, hexagones farm.',
+        'Le site s’ouvre tout de suite avec les dernières données vues et tes saisies s’affichent dès que tu valides.'
       ]
     },
     en: {
-      t: 'A faster site',
+      t: 'New colours',
       p: [
-        'The site opens instantly with the last data you saw, then updates on its own.',
-        'Your entries show up as soon as you confirm: structures placed, edited or deleted, stockpile refreshes, to-do lists, tech readings.',
-        'If an entry is refused, it is removed and a message tells you.',
-        'After 10 minutes without touching the page, updates slow to every 2 minutes. They become immediate again as soon as you come back.'
+        'Notifications have a new look: blue when it worked, red when it did not.',
+        'Reminders (like the to-do list one) look like the latest update on the home page.',
+        'Green becomes purple: well-supplied structures, goals reached, farm to-do lists, farm hexes.',
+        'The site opens instantly with the last data you saw, and your entries show up as soon as you confirm.'
       ]
     },
     zh: {
-      t: '网站更快了',
+      t: '新配色',
       p: [
-        '网站立即打开并显示你上次看到的数据，然后自动更新。',
-        '你的输入在确认后立即显示：放置、修改或删除的建筑，仓库刷新，待办清单，科技记录。',
-        '如果某项输入被拒绝，它会被移除，并有消息提示你。',
-        '页面 10 分钟无操作后，改为每 2 分钟更新一次。你一回来就恢复即时更新。'
+        '通知换了新样式：成功为蓝色，失败为红色。',
+        '提醒（如待办清单的提醒）与首页的最新更新样式相同。',
+        '绿色改为紫色：补给充足的建筑、已达成的目标、采集待办清单、采集六边形。',
+        '网站立即打开并显示你上次看到的数据，你的输入在确认后立即显示。'
       ]
     }
   }

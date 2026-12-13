@@ -147,11 +147,17 @@ function regionAt(x, y) {
   for (const r of S.meta.regions) { const d = (r.cx - x) ** 2 + (r.cy - y) ** 2; if (d < bd) { bd = d; best = r; } }
   return best && Math.sqrt(bd) <= S.meta.hexW / 2 ? best.name : '';
 }
+const TOAST_IC = {
+  ok: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  err: '<svg viewBox="0 0 24 24"><path d="M12 7v6M12 16.8v.01"/><circle cx="12" cy="12" r="9"/></svg>',
+  gold: '<svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>'
+};
 function toast(msg, kind = 'ok') {
   let box = $('#toasts');
   if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
   const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.textContent = msg; box.appendChild(el);
+  el.className = 'toast ' + kind; el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  el.innerHTML = `<i>${TOAST_IC[kind] || TOAST_IC.ok}</i><span></span>`; el.lastChild.textContent = msg; box.appendChild(el);
   setTimeout(() => el.remove(), 4500);
 }
 function ask({ title, text = '', input = null, ok = t('confirm.ok'), danger = false }) {
@@ -655,7 +661,7 @@ function feedText(r) {
   return t('feed.' + r[4], v);
 }
 // accueil : seulement l'urgent (MSUP sous 24 h, stockpiles réservés à refresh, todolists urgentes) et la dernière mise à jour (js/maj.js)
-const ACT_TAG = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#c084fc'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#45e07f'];
+const ACT_TAG = r => ({ stock: ['tag.stock', 'var(--accent)'], conso: ['tag.conso', '#3fa7ff'], move: ['tag.move', '#6be3e0'], edit: ['tag.edit', 'var(--text3)'], delete: ['tag.delete', '#ff6b5f'] })[r[4]] || ['tag.create', '#a879ff'];
 const rfLeft = x => x.k === 'over' ? t('sk.rf.over', { t: dur(-x.left / 36e5) }) : t('sk.rf.left', { t: dur(x.left / 36e5) });
 function homeData() {
   const list = S.structures.map(s => ({ s, h: hoursLeft(s), st: statusOf(s) }));
@@ -720,7 +726,7 @@ const visible = (s, st) => !S.hide.types.includes(s.type) && !S.hide.statuses.in
 // une icône API suivie en MSUP est remplacée par le marqueur de la structure (tant que celui-ci est affiché)
 const shownLink = it => { const s = S.links.get(it.key); return !!s && visible(s, statusOf(s)); };
 const apiVisible = it => !S.hide.api.includes(W.catOf(it.t)) && !shownLink(it);
-const SC = { gold: '#e3ae35', dark: '#1f7a43', green: '#45e07f', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
+const SC = { gold: '#e3ae35', dark: '#5b37b0', green: '#a879ff', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
 const PRESETS = ['#fd8c26', '#ffd447', '#45e07f', '#3fa7ff', '#c05cff', '#ff4fa3'];
 const CAT_ICON = { bases: 'TownBaseTier1', indus: 'Factory', logi: 'StorageFacility', res: 'Salvage', def: 'Fort' };
 const rgbaHex = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;

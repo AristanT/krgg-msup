@@ -173,7 +173,7 @@ function render() {
   const drafts = admin ? L.filter(x => x.state === 'draft').sort((a, b) => b.updatedAt - a.updatedAt) : [];
   const open = L.filter(x => x.state !== 'draft').sort((a, b) => (a.state === 'done') - (b.state === 'done') || urgentOf(b) - urgentOf(a) || (b.sentAt || 0) - (a.sentAt || 0));
   box.innerHTML = `${ctx.demoBar()}
-    <section class="td-rule">${SV.warn}<div><b>${te('td.rule')}</b><p>${te('td.ruleT')}</p></div></section>
+    <section class="td-rule"><span class="td-rule-tag">${SV.warn}${te('td.rule')}</span><p>${te('td.ruleT')}</p></section>
     ${admin ? `<div class="td-top"><span class="note">${te('td.faction', { f: t('fac.' + (DATA.war.faction || 'W')) })}</span></div>` : ''}
     ${drafts.length ? `<h2 class="td-h2">${te('td.drafts')}</h2><div class="td-grid">${drafts.map(card).join('')}</div>${open.length ? `<h2 class="td-h2">${te('td.current')}</h2>` : ''}` : ''}
     ${open.length ? `<div class="td-grid">${open.map(card).join('')}</div>` : `<section class="box td-empty"><h3>${te('td.none')}</h3><p class="note">${te(admin ? 'td.noneA' : 'td.noneM')}</p></section>`}`;

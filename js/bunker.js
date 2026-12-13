@@ -16,11 +16,11 @@ export const PIECES = [
   { id: 'corner', g: 'struct', shape: 'corner', st: PLAIN },
   { id: 'ramp', g: 'struct', rot: 1, out: 1, st: [[.97, 750, 50, 75, 50, 0], [.97, 2000, 75, 75, 100, 0], [.97, 3750, 120, 75, 100, 10]] },
   { id: 'base', g: 'struct', shape: 'core', over: 1, st: [[.7, 1500, 100, 75, 300, 0], [.7, 2500, 150, 75, 400, 0], [.7, 3500, 200, 75, 400, 25]] },
-  { id: 'rifle', g: 'gar', over: 1, gar: 1, fire: [0, 5.8, PI, '#45e07f'], st: [[.86, 750, 50, 75, 50, 0], [.86, 2000, 75, 75, 125, 0], [.86, 3750, 120, 75, 125, 15]] },
+  { id: 'rifle', g: 'gar', over: 1, gar: 1, fire: [0, 5.8, PI, '#a879ff'], st: [[.86, 750, 50, 75, 50, 0], [.86, 2000, 75, 75, 125, 0], [.86, 3750, 120, 75, 125, 15]] },
   { id: 'mg', g: 'gar', over: 1, gar: 1, rot: 1, fire: [0, 6.7, PI / 4, '#ffd447'], st: [[.89, 900, 50, 75, 75, 0], [.89, 2250, 75, 75, 175, 0], [.89, 4050, 120, 75, 175, 15]] },
   { id: 'at', g: 'gar', over: 1, gar: 1, rot: 1, fire: [[.6, .593, .95], 6, PI / 2, '#3fa7ff'], st: [[.82, 650, 50, 75, 125, 0], [.82, 1600, 75, 75, 275, 0], [.82, 3450, 120, 75, 275, 20]] },
   { id: 'how', g: 'gar', over: 1, gar: 1, rot: 1, fire: [0, 10, PI / 3, '#ff6b5f'], st: [[.78, 650, 50, 75, 120, 0], [.78, 1600, 75, 75, 275, 0], [.78, 3450, 120, 75, 275, 20]] },
-  { id: 'isg', g: 'gar', over: 1, gar: 1, fire: [[.52, .546, .618], 5.6, PI, '#c05cff'], st: [[.82, 650, 50, 75, 120, 0], [.82, 1400, 75, 75, 250, 0], [.82, 3250, 120, 75, 250, 15]] },
+  { id: 'isg', g: 'gar', over: 1, gar: 1, fire: [[.52, .546, .618], 5.6, PI, '#ff7ad9'], st: [[.82, 650, 50, 75, 120, 0], [.82, 1400, 75, 75, 250, 0], [.82, 3250, 120, 75, 250, 15]] },
   { id: 'obs', g: 'room', over: 1, st: [[.9, 750, 50, 75, 75, 0], [.9, 1600, 75, 75, 200, 0], [.9, 3450, 120, 75, 200, 10]] },
   { id: 'radar', g: 'room', over: 1, rot: 1, fire: [0, 10, 2 * PI / 9, '#6be3e0'], st: [[.9, 750, 50, 75, 75, 0], [.9, 1600, 75, 75, 200, 0], [.9, 3450, 120, 75, 200, 10]] },
   { id: 'ammo', g: 'room', st: [null, [.97, 2000, 75, 75, 110, 0], [.97, 3750, 120, 75, 110, 10]] },
@@ -327,7 +327,7 @@ export function loadIcons() {
 /* ---------- rendu ---------- */
 // niveaux : terre, renforcé, béton (remplissage, liseré)
 export const TIERC = [null, ['#58493e', '#76624f'], ['#615a54', '#857d76'], ['#857f79', '#aaa39c']];
-const EDGE = '#d6ccc3', SEAM = 'rgba(18,17,16,.6)', GOOD = '#45e07f', BAD = '#f0463a', ACC = '#fd8c26';
+const EDGE = '#d6ccc3', SEAM = 'rgba(18,17,16,.6)', GOOD = '#a879ff', BAD = '#f0463a', ACC = '#fd8c26';
 const rgba = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
 function poly(ctx, v, X, Y) { ctx.beginPath(); v.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); }
 function arcOf(ctx, p, X, Y, s, strong) {
