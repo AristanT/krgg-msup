@@ -134,6 +134,32 @@ export async function makers() {
   return { fac, mpf, ref, rules: D.mpf, per, name: c => nameRaw(c), icon: c => obj(c).i, cols: COLS };
 }
 
+// commandes Facilities : tout ce que font les installations (objets, matériaux, liquides en L, véhicules, trains, navires),
+// avec chaque bâtiment (et amélioration) qui le fabrique ; les centrales, qui ne donnent que de l'énergie, n'y sont pas
+export async function facOutputs() {
+  await load();
+  const m = new Map();
+  for (const b of D.batiments) {
+    if (b.type !== 'installation') continue;
+    const put = (x, mod) => {
+      for (const [c, , f] of x.s) {
+        if (!m.has(c)) m.set(c, { code: c, liq: f === 2, cat: obj(c).cat || '', fac: obj(c).fac || '', where: [] });
+        const o = m.get(c), w = { b: b.id, m: mod ? mod.id : '' };
+        if (!o.where.some(v => v.b === w.b && v.m === w.m)) o.where.push(w);
+      }
+    };
+    for (const x of b.recettes || []) put(x, null);
+    for (const mod of b.mods || []) for (const x of mod.recettes) put(x, mod);
+  }
+  const modOf = w => { const b = D.batiments.find(x => x.id === w.b); return b && w.m ? (b.mods || []).find(x => x.id === w.m) : null; };
+  return {
+    list: [...m.values()], cols: COLS,
+    name: c => nameRaw(c), names: c => D.noms[c] || [c], icon: c => obj(c).i,
+    // « Grande station d'assemblage › Assembleuse de Char Lourd »
+    place: w => { const mo = modOf(w); return nameRaw(w.b) + (mo ? ' › ' + (mo.nom[li()] || mo.nom[0]) : ''); }
+  };
+}
+
 /* ---------- calculs ---------- */
 // commandes MPF : au plus « max » caisses, au moins « min » (la dernière prend des caisses à l'avant-dernière)
 export function split(n, max, min) {

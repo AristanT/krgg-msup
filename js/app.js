@@ -8,6 +8,7 @@ import * as CO from './couts.js';
 import * as SK from './stock.js';
 import * as TD from './todo.js';
 import * as IN from './intel.js';
+import * as CM from './commandes.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -15,10 +16,10 @@ const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', admin: 'nav.admin' };
-const PAGES = ['home', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'admin'];
+const ROUTES = { accueil: 'home', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin' };
+const SLUG = { home: 'accueil', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin' };
+const TITLE = { home: 'nav.home', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin' };
+const PAGES = ['home', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin'];
 // Stockpile all : bêta ouverte à tous les membres validés (comme STOCK_ROLES dans Code.gs)
 const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
@@ -42,7 +43,7 @@ S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 // wiki de la guilde (nouvel onglet), en bas du menu
 const WIKI = 'https://krgg.wiki/';
 // menu : catégorie du jeu de chaque page (Accueil et Admin : hors groupe)
-const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', map: 'build', stats: 'build', bunker: 'build' };
+const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', order: 'fac', map: 'build', stats: 'build', bunker: 'build' };
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -230,6 +231,7 @@ async function boot() {
   if (isMock()) initMock(S.meta);
   SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
+  CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
@@ -242,7 +244,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); meCheck(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -328,6 +330,8 @@ function enter() {
   // stockpiles et todolists : derniers gardés dans le navigateur affichés tout de suite, puis ceux du script
   if (stockOn()) { SK.prime().then(ok => { if (ok) stockData(); }); SK.load().then(stockData).catch(() => {}); }
   TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
+  // commandes Facilities : chargées au démarrage pour les admins (pastille du menu), sinon à l'ouverture de leur page
+  if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
   // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
   // onglet caché : rien ; personne ne touche à la page depuis 10 min : une synchro toutes les 2 min au lieu de 30 s
@@ -341,6 +345,7 @@ function enter() {
     if (S.page === 'tech') techLogLoad(true).catch(() => {});
     if (S.page === 'stock') SK.refresh(); else if (stockOn() && SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
     if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
+    if (S.page === 'order') CM.refresh(); else if (isAdmin() && CM.age() > 18e4) CM.load(true).then(orderNav).catch(() => {});
     meCheck();
   }, 30000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
@@ -436,7 +441,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset();
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset();
   gate();
 }
 
@@ -452,14 +457,14 @@ function shell() {
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
   // menu rangé par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
   // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (bêta ; Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
-  // Facilities : Commande Facilities (bientôt, sans lien) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
+  // Facilities : Commande Facilities (bêta ; pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
   // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
   const nav = navLink('home', 'nav.home')
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
       + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
       + navLink('costs', 'nav.costs') + navLink('tech', 'nav.tech'))
-    + navGrp('fac', navSoon('order', 'nav.facOrders'))
+    + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
@@ -508,7 +513,7 @@ function shell() {
   });
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
-  warChip(); syncLabel(); stockNav(); todoNav();
+  warChip(); syncLabel(); stockNav(); todoNav(); orderNav();
 }
 // sous-menu Stockpile all : liste (refresh ; pastille : stockpiles réservés à rafraîchir d'urgence), statistiques, hexagones (type de l'hexagone),
 // villes de l'hexagone ouvert (pastille si une saisie est périmée)
@@ -576,6 +581,14 @@ function todoNav() {
   grpBadges();
   if (S.page === 'home' && $('#view .home')) pageHome();
 }
+// commandes Facilities à traiter dans le menu (admins ; rouge si une date souhaitée est à moins de 6 h ou dépassée)
+function orderNav() {
+  const el = $('#norder'); if (!el) return;
+  const n = CM.count();
+  el.hidden = !n; el.textContent = n; el.classList.toggle('urg', CM.urgent());
+  el.setAttribute('aria-label', t('fo.nOpen', { n }));
+  grpBadges();
+}
 // données des stockpiles chargées ou modifiées : menu et titre
 function stockData() {
   stockNav();
@@ -617,7 +630,7 @@ function route() {
   if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn()) || (page === 'intel' && !IN.on())) { location.hash = '#/accueil'; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount();
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
@@ -628,11 +641,11 @@ function route() {
   markNav();
   const title = page === 'stock' ? SK.title(S.stock) : t(TITLE[page]);
   $('#ptitle').textContent = title;
-  $('#pbeta').hidden = !['stock', 'todo', 'intel'].includes(page);   // outils en bêta (Intel : alpha)
+  $('#pbeta').hidden = !['stock', 'todo', 'intel', 'order'].includes(page);   // outils en bêta (Intel : alpha)
   $('#pbeta').textContent = t(page === 'intel' ? 'it.alpha' : 'sk.beta');
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, admin: pageAdmin })[page]();
+  ({ home: pageHome, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -644,6 +657,8 @@ function pageStock() { SK.mount($('#view'), S.stock); }
 function pageTodo() { TD.mount($('#view')); }
 // Intel (alpha, tous les membres validés) : toute la page est dans js/intel.js
 function pageIntel() { IN.mount($('#view')); }
+// Commande Facilities (bêta, tous les membres validés ; les admins traitent) : toute la page est dans js/commandes.js
+function pageOrder() { CM.mount($('#view')); }
 
 /* ---------- synchronisation ---------- */
 let syncing = null;
@@ -714,9 +729,11 @@ function tick() {
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
   else if (S.page === 'stock') SK.tick();
   else if (S.page === 'todo') TD.tick();
+  else if (S.page === 'order') CM.tick();
   else if (S.page === 'tech') techTick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
   refreshNav();  // stockpiles réservés qui passent sous 6 h
+  orderNav();    // commandes dont la date souhaitée passe sous 6 h
   goldCheck();   // le temps qui passe ne fait que sortir des structures de l'or
 }
 
@@ -843,10 +860,12 @@ function renderActs() {
     : S.page === 'stock' ? b('skadd', I.plus, 'sk.add', 'brass')
     : S.page === 'intel' ? b('itnew', I.image, 'it.import', 'brass') + b('itnoteb', I.info, 'it.noteBtn')
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
+    : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
   if ($('#itnew')) { $('#itnew').addEventListener('click', () => IN.startImport()); $('#itnoteb').addEventListener('click', () => IN.showNote()); }
   if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
+  if ($('#fonew')) $('#fonew').addEventListener('click', () => CM.create());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
   if ($('#bknew')) {

@@ -379,6 +379,80 @@ function todoMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+/* ---------- Démo : commandes Facilities (mêmes règles que le script : tout membre commande pour lui, les admins traitent) ---------- */
+const FO_STEPS = ['pending', 'accepted', 'production', 'delivered'];
+function foSeed() {
+  if (M.orders && M.orders.v === 1) return M.orders;
+  const now = Date.now(), H = 36e5;
+  const O = M.orders = { v: 1, list: [] };
+  const by = (who, h) => ({ at: now - h * H, by: who + '@example.com' });
+  const mk = (id, who, state, lines, dueH, agoH, extra = {}) => O.list.push({ id, state, lines, due: Math.ceil((now + dueH * H) / 9e5) * 9e5, place: '', placeId: '', note: '',
+    createdAt: now - agoH * H, createdBy: who + '@example.com', updatedAt: now - agoH * H, steps: {}, reason: '', ...extra });
+  mk('DO1', 'vosk', 'pending', [{ key: 'HeavyArtilleryAmmo:c', n: 20 }, { key: 'FacilityMaterials4:c', n: 60 }], 30, 2, { place: 'Brodytown · 01 (Reaching Trail)', placeId: 'DK1', note: 'Pour la ligne d’artillerie de Brodytown.' });
+  mk('DO2', 'mira', 'accepted', [{ key: 'MediumTankSiegeW', n: 1 }, { key: 'BattleTankAmmo:c', n: 10 }], 4, 18, { place: 'Abandoned Ward · 01 (Deadlands)', placeId: 'DK6', steps: { accepted: by('kaelen', 6) } });
+  mk('DO3', 'ari', 'production', [{ key: 'Petrol', n: 5000 }, { key: 'FacilityMaterials3:c', n: 120 }], 22, 9, { place: 'Lochan · 01 (Callahan’s Passage)', placeId: 'DK10', note: 'Livrer au port, merci.',
+    steps: { accepted: by('kaelen', 8), production: by('ari', 3) } });
+  mk('DO4', 'dunmore', 'pending', [{ key: 'TrainCombatCarW', n: 1 }], -2, 26, { place: 'Gare de Mousetrap' });
+  mk('DO5', 'hadley', 'delivered', [{ key: 'LRArtilleryAmmo:c', n: 15 }], -20, 50, { place: 'Abandoned Ward · 02 (Deadlands)', placeId: 'DK5',
+    steps: { accepted: by('ari', 46), production: by('ari', 40), delivered: by('kaelen', 22) } });
+  mk('DO6', 'vosk', 'cancelled', [{ key: 'ScoutTankOffensiveW', n: 2 }], 10, 30, { steps: { cancelled: by('kaelen', 20) }, reason: 'Pas assez de matériaux d’assemblage cette semaine.' });
+  return O;
+}
+const foPub = x => {
+  const st = {};
+  Object.entries(x.steps || {}).forEach(([k, v]) => { if (v && v.at) st[k] = { at: v.at, by: tdWho(v.by) }; });
+  return { id: x.id, state: x.state, lines: x.lines, due: x.due, place: x.place, placeId: x.placeId, note: x.note, createdAt: x.createdAt, by: tdWho(x.createdBy),
+    mine: x.createdBy === me().email, updatedAt: x.updatedAt, steps: st, reason: x.reason };
+};
+function orderMock(a, p, now) {
+  const O = foSeed();
+  const find = id => { const x = O.list.find(o => o.id === id); if (!x) throw new ApiError('not_found'); return x; };
+  const closed = x => x.state === 'delivered' || x.state === 'cancelled';
+  const lines = raw => {
+    if (!Array.isArray(raw) || !raw.length || raw.length > 40) throw new ApiError('invalid_text');
+    const seen = new Set();
+    return raw.map(l => { const key = str(l && l.key, 1, 80); if (seen.has(key)) throw new ApiError('invalid_text'); seen.add(key); return { key, n: Math.round(num(l && l.n, 1, 1e6)) }; });
+  };
+  switch (a) {
+    case 'orderList': {
+      const all = admin() && !!p.all;
+      return { now, war: M.war, admin: admin(), min: 20, orders: O.list.filter(x => !closed(x) || all || now - ((x.steps[x.state] || {}).at || 0) < 7 * 864e5).map(foPub) };
+    }
+    case 'orderSave': {
+      const L = lines(p.lines), v = { place: str(p.place, 0, 120), placeId: str(p.placeId, 0, 60), note: str(p.note, 0, 500), due: Math.round(num(p.due, 1, 1e15)) };
+      let x;
+      if (p.id) {
+        x = find(p.id);
+        if (closed(x)) throw new ApiError('order_closed');
+        if (!admin() && (x.createdBy !== me().email || x.state !== 'pending')) throw new ApiError('forbidden');
+      } else x = { id: 'DO' + now.toString(36), state: 'pending', createdAt: now, createdBy: me().email, steps: {}, reason: '' };
+      if (v.due < x.createdAt + 20 * 36e5 - 12e4 || v.due > x.createdAt + 60 * 864e5) throw new ApiError('order_due');
+      Object.assign(x, { lines: L, due: v.due, place: v.place, placeId: v.place ? v.placeId : '', note: v.note, updatedAt: now });
+      if (!p.id) O.list.push(x);
+      return foPub(x);
+    }
+    case 'orderCancel': {
+      const reason = str(p.reason, 0, 200), x = find(p.id);
+      if (closed(x)) throw new ApiError('order_closed');
+      if (!admin() && (x.createdBy !== me().email || x.state !== 'pending')) throw new ApiError('forbidden');
+      Object.assign(x, { state: 'cancelled', steps: { ...x.steps, cancelled: { at: now, by: me().email } }, reason, updatedAt: now });
+      return foPub(x);
+    }
+  }
+  if (!admin()) throw new ApiError('forbidden');
+  switch (a) {
+    case 'orderStep': {   // étape choisie, en avant ou en arrière : dates gardées pour les étapes atteintes, effacées après
+      const k = FO_STEPS.indexOf(String(p.to || '')); if (k < 0) throw new ApiError('invalid_text');
+      const x = find(p.id); if (x.state === p.to) return foPub(x);
+      const st = {}; FO_STEPS.slice(1).forEach((s, i) => { if (i < k) st[s] = x.steps[s] || { at: now, by: me().email }; });
+      Object.assign(x, { steps: st, reason: '', state: p.to, updatedAt: now });
+      return foPub(x);
+    }
+    case 'orderDelete': { const x = find(p.id); O.list = O.list.filter(o => o !== x); return true; }
+  }
+  throw new ApiError('unknown_action');
+}
+
 /* ---------- Démo : relevés du scanner tech (mêmes règles que le script : tout membre enregistre, chacun supprime les siens, un admin tous) ---------- */
 const TECH_TREES = ['armes', 'vehicules'];
 function techSeed() {
@@ -423,6 +497,7 @@ async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('order')) { const out = orderMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('tech')) { const out = techMock(a, p, now); save(); return wait(out); }
   if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
@@ -498,6 +573,7 @@ async function mock(a, p) {
       M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;
       if (M.stock) { M.stock.piles = []; M.stock.journal = []; M.stock.hexes = []; } // stockpiles archivés puis vidés, objectifs gardés
       if (M.todo) { M.todo.lists = []; M.todo.vals = []; }        // todolists archivées puis vidées
+      if (M.orders) M.orders.list = [];                           // commandes Facilities archivées puis vidées
       if (M.tech) M.tech.rows = [];                               // relevés tech archivés puis vidés
       break;
     }

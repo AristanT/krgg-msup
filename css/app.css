@@ -1803,6 +1803,87 @@ svg.fill{fill:currentColor;stroke:none}
   .td-pt .sk-find{flex:1 1 100%}
 }
 
+/* ---------- commandes Facilities : une carte par commande, couleur de son étape (clair en haut à gauche, foncé en bas à droite) ----------
+   en attente gris chaud, acceptée bleu, en production orange, livrée violet, annulée rouge ; pas de bordure de couleur */
+.fo-card.st-pending{--g1:#6e655d;--g2:#38322d;--g3:#181513;--tc:#efe6dc}
+.fo-card.st-accepted{--g1:#2d73bf;--g2:#163a63;--g3:#0f161f;--tc:#3fa7ff}
+.fo-card.st-production{--g1:#c9691f;--g2:#6b3313;--g3:#221612;--tc:#fd8c26}
+.fo-card.st-delivered{--g1:#7449c4;--g2:#36215f;--g3:#15101d;--tc:#a879ff}
+.fo-card.st-cancelled{--g1:#8a2f28;--g2:#3f1612;--g3:#1a1110;--tc:#ff6b5f}
+.fo-card{display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:24px;color:#fff;min-width:0;
+  background:linear-gradient(150deg,var(--g1) 0%,var(--g2) 42%,var(--g3) 100%);box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.07)}
+.fo-card.st-delivered,.fo-card.st-cancelled{opacity:.86}
+.fo-card.tmp{opacity:.7}
+.fo-ch h3{margin:10px 0 0;font-size:22px;line-height:1.15;text-shadow:0 1px 2px rgba(0,0,0,.35);overflow-wrap:anywhere}
+.td-ty.fo-n{background:rgba(255,255,255,.14);padding-left:11px}
+.fo-due{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin:10px 0 0;padding:5px 12px 5px 9px;border-radius:999px;background:rgba(0,0,0,.32);font-size:13px;color:rgba(255,255,255,.94)}
+.fo-due svg{width:16px;height:16px;flex:none}
+.fo-due em{font-style:normal;font-weight:700}
+.fo-due.soon{background:rgba(245,166,35,.24);color:#ffd58f}
+.fo-due.urg,.fo-due.late{background:#f0463a;color:#fff}
+.fo-pl,.fo-note{display:flex;align-items:flex-start;gap:7px;margin:8px 0 0;font-size:14px;color:rgba(255,255,255,.94)}
+.fo-pl svg,.fo-note svg{width:16px;height:16px;flex:none;margin-top:2px}
+.fo-pl b{font-weight:600;overflow-wrap:anywhere}
+.fo-pl small{display:block;font-size:12px;color:rgba(255,255,255,.72)}
+.fo-note span{font-style:italic;overflow-wrap:anywhere}
+.fo-ls{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.fo-l{display:flex;align-items:center;gap:12px;min-width:0;padding:6px 12px 6px 6px;border-radius:16px;background:rgba(0,0,0,.32)}
+.sk-s.fo-ic{width:52px;flex:none;cursor:default}
+.sk-s.fo-ic:hover{background:radial-gradient(circle at 50% 40%,#36302b,#272320 72%);box-shadow:inset 0 0 0 1px #3d3530,inset 0 -10px 18px rgba(0,0,0,.25)}
+.fo-ic>.ci{--s:40px}
+.sk-s.fo-ic>b{right:4px;bottom:3px;font-size:12px}
+.fo-ln{min-width:0}
+.fo-ln b{display:block;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.fo-ln small{display:block;margin-top:2px;font-size:12px;color:rgba(255,255,255,.82)}
+.fo-ln small.fo-w{color:rgba(255,255,255,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* étapes : rond plein = atteinte, rond blanc cerclé = étape en cours ; qui sous chaque étape atteinte (date au survol) */
+.fo-steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.fo-steps li{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;text-align:center}
+.fo-steps li::before{content:'';position:absolute;top:13px;right:calc(50% + 17px);width:calc(100% - 30px);height:3px;border-radius:2px;background:rgba(255,255,255,.18)}
+.fo-steps li:first-child::before{display:none}
+.fo-steps li.ok::before,.fo-steps li.on::before{background:var(--tc)}
+.fo-steps i{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:rgba(0,0,0,.35);box-shadow:inset 0 0 0 2px rgba(255,255,255,.22);font:700 12px/1 var(--f-body);font-style:normal;color:rgba(255,255,255,.7)}
+.fo-steps i svg{width:15px;height:15px;stroke-width:2.8}
+.fo-steps li.ok i{background:var(--tc);box-shadow:none;color:var(--ink)}
+.fo-steps li.on i{background:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--tc) 45%,transparent);color:var(--ink)}
+.fo-steps span{font-size:12px;font-weight:600;line-height:1.2;color:rgba(255,255,255,.7)}
+.fo-steps li.ok span,.fo-steps li.on span{color:#fff}
+.fo-steps small{max-width:100%;font-size:11px;color:rgba(255,255,255,.72);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fo-cx{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.32);font-size:13px}
+.fo-cx svg{width:18px;height:18px;flex:none;color:#ff8a80}
+.fo-cx p{margin:0;color:rgba(255,255,255,.9)}
+.fo-cx b{display:block;margin-top:4px;font-weight:600;color:#fff;overflow-wrap:anywhere}
+.td-cf .btn.fo-next{background:var(--paper);color:var(--ink);box-shadow:none}
+.td-cf .btn.fo-next:hover{background:#fff}
+.fo-wait{align-self:center;font-size:13px;color:rgba(255,255,255,.8)}
+.fo-top{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.fo-seg{flex-wrap:wrap}
+.fo-seg button{display:inline-flex;align-items:center;gap:8px}
+.fo-seg button b{min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:var(--panel3);color:var(--text2);font-size:12px;line-height:20px;text-align:center}
+.fo-seg button.on b{background:rgba(0,0,0,.2);color:var(--ink)}
+.fo-cta{margin-top:14px}
+/* fenêtre de commande : date (raccourcis + fuseau), livraison (autocomplétion des stockpiles), commentaire, objets en cases */
+.fo-bf .field{align-content:start}
+.fo-bf .fo-wide{grid-column:1/-1}
+.fo-bf textarea{min-height:64px}
+.fo-when input{color-scheme:dark}
+.fo-qd{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.fo-qd button{height:30px;padding:0 12px;border:0;border-radius:999px;background:var(--panel2);color:var(--text2);font:600 12px var(--f-body);cursor:pointer}
+.fo-qd button:hover{background:var(--panel3);color:var(--text)}
+.fo-hint{display:block;font-size:12px;color:var(--text3)}
+.fo-hint.bad{color:#ff8a80}
+.fo-b .td-lc .ci{--s:34px}
+.fo-it .ci{--s:58px;margin:5px;border-radius:12px;background-color:#2f2a26;box-shadow:0 0 0 5px #2f2a26}
+.fo-it p+p{margin-top:2px}
+.fo-pb{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--bg2)}
+.fo-pb img{width:24px;height:24px}
+@media (max-width:700px){
+  .fo-card{padding:14px}
+  .fo-steps span{font-size:11px}
+  .fo-seg{border-radius:18px}
+  .fo-seg button{padding:0 10px}
+}
+
 /* ---------- connexion Discord, photo et grade ---------- */
 .btn.dsc{min-height:48px;padding:0 24px;background:#5865f2;color:#fff;font-weight:700}
 .btn.dsc:hover{background:#4752c4}

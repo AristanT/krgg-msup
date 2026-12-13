@@ -173,6 +173,11 @@ export function whereIs(keys, max = 3) {
     .filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, max);
 }
 export const pileCount = () => DATA ? DATA.piles.length : 0;
+// commandes Facilities : stockpiles proposés pour la livraison (hexagone, puis ville, puis 01, 02…)
+export function piles() {
+  if (!DATA) return [];
+  return sortPiles(DATA.piles).map(p => ({ id: p.id, label: p.townName + ' · ' + p.name, town: p.townName, name: p.name, hex: p.hexName, bat: batName(p.type), img: batImg(p.type), role: p.role }));
+}
 // objectifs pas atteints d'un objet ; scope (ville) : seulement ceux qui la couvrent (partout, son hexagone, la ville)
 export function goalGaps(key, scope) {
   if (!DATA) return [];

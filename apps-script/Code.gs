@@ -95,7 +95,7 @@ function onEdit() {
 // a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'SK', 'TD', 'TK'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'FO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -125,6 +125,7 @@ function route_(req) {
   if (a === 'delete') return delete_(u, req);
   if (String(a).indexOf('stock') === 0) return stock_(u, a, req); // stockpiles : roles verifies dans stock_
   if (String(a).indexOf('todo') === 0) return todo_(u, a, req);   // todolists : tout membre voit et valide, les admins gerent
+  if (String(a).indexOf('order') === 0) return order_(u, a, req); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
@@ -1023,7 +1024,9 @@ const STOCK_HEAD = {
   Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee'],
   Todolists: ['id', 'type', 'titre', 'note', 'etat', 'depart', 'arrivee', 'lieu', 'lignes', 'cree_le', 'cree_par', 'maj_le', 'maj_par', 'envoyee_le', 'terminee_le', 'guerre'],
   Validations: ['id', 'todolist', 'ligne', 'quantite', 'date', 'email', 'pseudo'],
-  Hexagones: ['hexagone', 'type', 'maj_le', 'maj_par']
+  Hexagones: ['hexagone', 'type', 'maj_le', 'maj_par'],
+  Commandes: ['id', 'etat', 'objets', 'pour_le', 'livraison', 'stockpile_id', 'commentaire', 'cree_le', 'cree_par', 'demandeur', 'maj_le', 'maj_par',
+    'acceptee_le', 'acceptee_par', 'production_le', 'production_par', 'livree_le', 'livree_par', 'annulee_le', 'annulee_par', 'motif', 'guerre']
 };
 const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type d'hexagone (avant le 12/12/2026 : de stockpile) : Front, Midline, Backline, zone de farm
 const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole) ; pour un futur bot Discord
@@ -1470,7 +1473,7 @@ function stockHistory_(req) {
    Si la copie echoue, rien n'est efface. */
 function stockWarEnd_(n) {
   if (!PropertiesService.getScriptProperties().getProperty('STOCK_SHEET_ID')) return;
-  dirty_('SK', 'TD');
+  dirty_('SK', 'TD', 'FO');
   try {
     const ss = stockSs_();
     ss.copy('KRGG HOME - Stockpiles - Guerre ' + n);
@@ -1478,7 +1481,7 @@ function stockWarEnd_(n) {
       const sh = ss.getSheetByName(p.tab);
       if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
     });
-    ['Stockpiles', 'Journal', 'Todolists', 'Validations', 'Hexagones'].forEach(function (name) {
+    ['Stockpiles', 'Journal', 'Todolists', 'Validations', 'Hexagones', 'Commandes'].forEach(function (name) {
       const sh = stockSheet_(name);
       if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
     });
@@ -1677,6 +1680,170 @@ function todoUndo_(u, req) {
     if (!x) return true;
     if (todoState_(x, rest, Date.now())) stockSheet_('Todolists').getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
     return todoPub_(x, rest, u);
+  });
+}
+
+/* ---------- Commandes Facilities ----------
+   Tout membre valide passe des commandes pour lui : objets fabriques en installations (materiaux, munitions, vehicules, trains, navires...),
+   plusieurs objets avec leur quantite (cle du catalogue des stockpiles, ou code du jeu pour ce que les stockpiles ne gardent pas),
+   une date souhaitee (au moins 20 h apres la commande), un lieu de livraison (stockpile, facultatif) et un commentaire (facultatif).
+   Les admins les traitent : en attente -> acceptee -> en production -> livree (retour en arriere possible), ou annulee (motif facultatif).
+   Le demandeur modifie ou annule sa commande tant qu'elle est en attente ; un admin modifie une commande pas encore livree.
+   Onglet Commandes du Sheet des stockpiles (cache FO). Livree ou annulee : affichee 7 jours, puis seulement dans le Sheet.
+   Fin de guerre : copiee avec le Sheet des stockpiles, puis videe. */
+const ORDER_STEPS = ['pending', 'accepted', 'production', 'delivered']; // + cancelled (annulee)
+const ORDER_MIN_H = 20;            // delai minimum entre la commande et la date souhaitee
+const ORDER_MAX_D = 60;            // date souhaitee au plus 60 jours apres la commande
+const ORDER_LINES = 40;            // objets au plus par commande
+const ORDER_SHOW_DONE = 7 * 864e5; // livree ou annulee : affichee 7 jours
+
+function order_(u, a, req) {
+  switch (a) {
+    case 'orderList': return orderList_(u, req);
+    case 'orderSave': return orderSave_(u, req);     // nouvelle commande ; modifier : le demandeur (en attente) ou un admin
+    case 'orderCancel': return orderCancel_(u, req); // le demandeur (en attente) ou un admin
+  }
+  if (u.role !== 'admin') throw new Error('forbidden');
+  switch (a) {
+    case 'orderStep': return orderStep_(u, req);
+    case 'orderDelete': return orderDelete_(u, req);
+  }
+  throw new Error('unknown_action');
+}
+
+function orders_() {
+  return stockRows_('Commandes').map(function (r, i) {
+    let lines = [];
+    try { lines = JSON.parse(r[2] || '[]'); } catch (e) { lines = []; }
+    return {
+      row: i + 2, id: String(r[0]), state: String(r[1] || 'pending'), lines: Array.isArray(lines) ? lines : [], due: ms_(r[3]),
+      place: String(r[4] || ''), placeId: String(r[5] || ''), note: String(r[6] || ''),
+      createdAt: ms_(r[7]), createdBy: String(r[8] || ''), pseudo: String(r[9] || ''), updatedAt: ms_(r[10]), updatedBy: String(r[11] || ''),
+      steps: { accepted: [ms_(r[12]), String(r[13] || '')], production: [ms_(r[14]), String(r[15] || '')], delivered: [ms_(r[16]), String(r[17] || '')], cancelled: [ms_(r[18]), String(r[19] || '')] },
+      reason: String(r[20] || ''), war: Number(r[21]) || 0
+    };
+  }).filter(function (x) { return x.id; });
+}
+
+function orderRow_(x) {
+  const S = x.steps, d = function (v) { return v ? new Date(v) : ''; };
+  return [x.id, x.state, JSON.stringify(x.lines), d(x.due), safe_(x.place), safe_(x.placeId), safe_(x.note), d(x.createdAt), safe_(x.createdBy), safe_(x.pseudo),
+    d(x.updatedAt), safe_(x.updatedBy), d(S.accepted[0]), safe_(S.accepted[1]), d(S.production[0]), safe_(S.production[1]),
+    d(S.delivered[0]), safe_(S.delivered[1]), d(S.cancelled[0]), safe_(S.cancelled[1]), safe_(x.reason), x.war];
+}
+
+// jamais d'adresse ni d'identifiant Discord : le nom sur le serveur (celui de la commande si le compte n'existe plus)
+function orderPub_(x, u) {
+  const st = {};
+  ['accepted', 'production', 'delivered', 'cancelled'].forEach(function (k) { const s = x.steps[k]; if (s[0]) st[k] = { at: s[0], by: who_(s[1]) }; });
+  const by = who_(x.createdBy);
+  return { id: x.id, state: x.state, lines: x.lines, due: x.due, place: x.place, placeId: x.placeId, note: x.note, createdAt: x.createdAt,
+    by: by === '?' ? (x.pseudo || '?') : by, mine: x.createdBy === u.email, updatedAt: x.updatedAt, steps: st, reason: x.reason };
+}
+
+function orderFind_(id) {
+  const x = orders_().filter(function (o) { return o.id === String(id || ''); })[0];
+  if (!x) throw new Error('not_found');
+  return x;
+}
+
+const orderClosed_ = function (x) { return x.state === 'delivered' || x.state === 'cancelled'; };
+
+function orderWrite_(x) {
+  const sh = stockSheet_('Commandes');
+  if (x.row) sh.getRange(x.row, 1, 1, STOCK_HEAD.Commandes.length).setValues([orderRow_(x)]);
+  else sh.appendRow(orderRow_(x));
+}
+
+// en cours, puis livrees ou annulees depuis moins de 7 jours ; all : toutes (admins)
+function orderList_(u, req) {
+  const list = cached_('FO', orders_);
+  const now = Date.now(), admin = u.role === 'admin', all = admin && !!req.all;
+  return {
+    now: now, war: war_(), admin: admin, min: ORDER_MIN_H,
+    orders: list.filter(function (x) {
+      if (!orderClosed_(x)) return true;
+      return all || now - (x.state === 'delivered' ? x.steps.delivered[0] : x.steps.cancelled[0]) < ORDER_SHOW_DONE;
+    }).map(function (x) { return orderPub_(x, u); })
+  };
+}
+
+function orderLines_(raw) {
+  if (!Array.isArray(raw) || !raw.length || raw.length > ORDER_LINES) throw new Error('invalid_text');
+  const seen = {};
+  return raw.map(function (l) {
+    const key = str_(l && l.key, 1, 80);
+    if (seen[key]) throw new Error('invalid_text');
+    seen[key] = true;
+    return { key: key, n: Math.round(num_(l && l.n, 1, 1e6)) };
+  });
+}
+
+function orderSave_(u, req) {
+  const lines = orderLines_(req.lines);
+  const v = { place: str_(req.place, 0, 120), placeId: str_(req.placeId, 0, 60), note: str_(req.note, 0, 500), due: Math.round(num_(req.due, 1, 1e15)) };
+  return locked_(function () {
+    dirty_('FO');
+    const now = Date.now();
+    let x;
+    if (req.id) {
+      x = orderFind_(req.id);
+      if (orderClosed_(x)) throw new Error('order_closed');
+      if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw new Error('forbidden');
+    } else {
+      x = { id: 'O' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), state: 'pending', createdAt: now, createdBy: u.email, pseudo: u.pseudo,
+        steps: { accepted: [0, ''], production: [0, ''], delivered: [0, ''], cancelled: [0, ''] }, reason: '', war: war_().n };
+    }
+    // date souhaitee : au moins 20 h apres la commande (2 min de marge pour l'horloge du navigateur), au plus 60 jours
+    if (v.due < x.createdAt + ORDER_MIN_H * 36e5 - 12e4 || v.due > x.createdAt + ORDER_MAX_D * 864e5) throw new Error('order_due');
+    x.lines = lines; x.due = v.due; x.place = v.place; x.placeId = v.place ? v.placeId : ''; x.note = v.note;
+    x.updatedAt = now; x.updatedBy = u.email;
+    orderWrite_(x);
+    return orderPub_(x, u);
+  });
+}
+
+function orderCancel_(u, req) {
+  const reason = str_(req.reason, 0, 200);
+  return locked_(function () {
+    dirty_('FO');
+    const x = orderFind_(req.id);
+    if (orderClosed_(x)) throw new Error('order_closed');
+    if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw new Error('forbidden');
+    const now = Date.now();
+    x.state = 'cancelled'; x.steps.cancelled = [now, u.email]; x.reason = reason; x.updatedAt = now; x.updatedBy = u.email;
+    orderWrite_(x);
+    return orderPub_(x, u);
+  });
+}
+
+// etape choisie par un admin, en avant ou en arriere (une commande annulee repart a cette etape) :
+// date et auteur gardes pour les etapes atteintes, effaces pour celles d'apres
+function orderStep_(u, req) {
+  const to = String(req.to || ''), k = ORDER_STEPS.indexOf(to);
+  if (k < 0) throw new Error('invalid_text');
+  return locked_(function () {
+    dirty_('FO');
+    const x = orderFind_(req.id);
+    if (x.state === to) return orderPub_(x, u);
+    const now = Date.now();
+    ORDER_STEPS.slice(1).forEach(function (s, i) {
+      if (i < k) { if (!x.steps[s][0]) x.steps[s] = [now, u.email]; }
+      else x.steps[s] = [0, ''];
+    });
+    x.steps.cancelled = [0, '']; x.reason = '';
+    x.state = to; x.updatedAt = now; x.updatedBy = u.email;
+    orderWrite_(x);
+    return orderPub_(x, u);
+  });
+}
+
+function orderDelete_(u, req) {
+  return locked_(function () {
+    dirty_('FO');
+    const x = orderFind_(req.id);
+    stockSheet_('Commandes').deleteRow(x.row);
+    return true;
   });
 }
 
@@ -2172,6 +2339,7 @@ function prefetch_(sid, a) {
   if (a === 'list' || a === 'boot') fam.push('L');
   else if (a === 'stockList') fam.push('SK');
   else if (a === 'todoList') fam.push('TD');
+  else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK');
   const keys = ['dc_roles'];
   if (sid) keys.push('s_' + sid);
