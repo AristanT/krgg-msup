@@ -4,6 +4,6 @@ export const CONFIG = {
   DISCORD_ID: '1580670637133795526',
   REDIRECT: 'https://aristant.github.io/krgg-msup/',
   // Intel (alpha) : URL du script Apps Script à part (apps-script/intel/Code.gs) ; vide tant qu'il n'est pas déployé (outil masqué, sauf en démo)
-  INTEL_URL: ''
+  INTEL_URL: 'https://script.google.com/macros/s/AKfycbygp_EG4A74lOYKnEH4oumuUWTKw7TEeY0iwsEWUfcPkUbZJfT7FsPF-ntY4UeyumCH/exec'
 };
 CONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;

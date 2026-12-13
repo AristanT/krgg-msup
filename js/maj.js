@@ -4,30 +4,33 @@ export const MAJ = [
   {
     d: '2026-12-13',
     fr: {
-      t: 'Nouvelles couleurs',
+      t: 'Nouvel outil : Intel (alpha)',
       p: [
-        'Les notifications changent de look : bleu quand ça a marché, rouge quand ça n’a pas marché.',
-        'Les rappels (comme celui des todolists) s’affichent comme la dernière mise à jour de l’accueil.',
-        'Le vert devient violet : structures bien ravitaillées, objectifs atteints, todolists farm, hexagones farm.',
-        'Le site s’ouvre tout de suite avec les dernières données vues et tes saisies s’affichent dès que tu valides.'
+        'Importe une capture de la carte du jeu, cale-la sur la carte du site : les défenses ennemies sont détectées toutes seules.',
+        'Les pentagones forment des zones hachurées, les bunkers, croix, drapeaux et autres icônes s’affichent un par un.',
+        'Tu vérifies, tu corriges, puis tu partages : tout le régiment voit l’intel.',
+        'Range les intels en groupes (une ville, une ligne) : fusionne, renomme ou supprime les tiens.',
+        'Avant ta capture, lis la note de l’outil : elle dit quoi désactiver dans le jeu.'
       ]
     },
     en: {
-      t: 'New colours',
+      t: 'New tool: Intel (alpha)',
       p: [
-        'Notifications have a new look: blue when it worked, red when it did not.',
-        'Reminders (like the to-do list one) look like the latest update on the home page.',
-        'Green becomes purple: well-supplied structures, goals reached, farm to-do lists, farm hexes.',
-        'The site opens instantly with the last data you saw, and your entries show up as soon as you confirm.'
+        'Import a screenshot of the game map and line it up with the site map: enemy defences are detected automatically.',
+        'Pentagons become hatched zones; bunkers, crosses, flags and the other icons are shown one by one.',
+        'Check, fix, then share: the whole regiment sees the intel.',
+        'Sort intel into groups (a town, a line): merge, rename or delete your own.',
+        'Before your screenshot, read the tool’s note: it says what to turn off in game.'
       ]
     },
     zh: {
-      t: '新配色',
+      t: '新工具：情报（内测）',
       p: [
-        '通知换了新样式：成功为蓝色，失败为红色。',
-        '提醒（如待办清单的提醒）与首页的最新更新样式相同。',
-        '绿色改为紫色：补给充足的建筑、已达成的目标、采集待办清单、采集六边形。',
-        '网站立即打开并显示你上次看到的数据，你的输入在确认后立即显示。'
+        '导入游戏地图截图并与网站地图对齐：自动识别敌方防御。',
+        '五边形组成斜线区域，地堡、十字、旗帜等其他图标逐个显示。',
+        '检查、修正后分享：全团都能看到情报。',
+        '把情报整理成分组（一个城镇、一条防线）：可合并、重命名或删除自己的分组。',
+        '截图前请阅读工具里的提示：它会说明游戏中需要关闭哪些内容。'
       ]
     }
   }
