@@ -31,14 +31,18 @@ const S = {
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
   api: { items: [], at: 0, err: false, loading: null, icons: false }, links: new Map(), linkSig: '', tech: null, techLog: techLogEmpty(),
   bk: null, stock: { view: '', hex: '', town: '' }, navHex: '',
+  // menu : groupe ouvert (un seul à la fois, gardé dans le navigateur ; Logistique la 1re fois), route déjà marquée
+  navG: localStorage.getItem('krgg.navg') ?? 'logi', navR: '', lgDoc: false,
   // listV : version de la liste reçue (le script répond « same » si rien n'a changé) ; apiV : 2 = script avec cache ;
   // pend : saisies en cours d'envoi ; wgen : compteur d'écritures (une synchro partie avant une écriture est ignorée)
   listV: '', apiV: 1, primed: null, pend: 0, wgen: 0, again: false, meAt: 0, meBusy: false
 };
 S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
-// gestion des stockpiles (site externe, nouvel onglet)
-const STOCKPILE = 'https://foxhole-logi-manager-eta.vercel.app/';
+// wiki de la guilde (nouvel onglet), en bas du menu
+const WIKI = 'https://krgg.wiki/';
+// menu : catégorie du jeu de chaque page (Accueil et Admin : hors groupe)
+const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', map: 'build', stats: 'build', bunker: 'build' };
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -57,7 +61,13 @@ const I = {
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
   arrow: '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg>',
-  box: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9M7.5 5.2l9 4.6"/></svg>',
+  // catégories du menu : Front (épées), Logistique (camion), Facilities (usine), Build (marteau) ; commande (bloc-notes), wiki (livre)
+  gfront: '<svg viewBox="0 0 24 24"><path d="M4 4l10 10M20 4 10 14M11.5 16.5l5-5M7.5 11.5l5 5M14 14l5.5 5.5M10 14l-5.5 5.5"/></svg>',
+  glogi: '<svg viewBox="0 0 24 24"><path d="M2.5 6.5H14V16H2.5zM14 9.5h3.8l3.2 3.6V16H14"/><circle cx="6.5" cy="17.6" r="1.9"/><circle cx="17" cy="17.6" r="1.9"/></svg>',
+  gfac: '<svg viewBox="0 0 24 24"><path d="M3 20.5V11l5.5 3.2V11l5.5 3.2V4h4.5v16.5zM2 20.5h20M7 17.5h2M12 17.5h2"/></svg>',
+  gbuild: '<svg viewBox="0 0 24 24"><g transform="rotate(45 12 12)"><rect x="6.5" y="3" width="11" height="4.5" rx="1"/><path d="M12 7.5V21"/></g></svg>',
+  order: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>',
+  wiki: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>',
   ext: '<svg class="x" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   filter: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
   place: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
@@ -433,28 +443,40 @@ async function logout() {
 /* ---------- coque et navigation ---------- */
 // lien du menu ; r : route qu'il ouvre (sert à le marquer actif)
 const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}" data-p="${p}" data-r="${esc(r)}" class="${cls}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`;
+// catégorie du menu : titre qui ouvre ou ferme le groupe (fermé : total des pastilles de ses outils) ; sans outil : pas affichée
+const navGrp = (g, body) => body ? `<div class="grp${S.navG === g ? '' : ' closed'}" data-g="${g}"><button class="gh" data-g="${g}" aria-expanded="${S.navG === g}">${I['g' + g]}<span>${te('nav.g.' + g)}</span><em class="ncount gbad" hidden></em><i class="gchev">${I.chev}</i></button><div class="gb">${body}</div></div>` : '';
+// outil pas encore créé : grisé, « Bientôt » sous son nom, sans lien
+const navSoon = (ic, k) => `<a class="soon" aria-disabled="true" title="${te('nav.soonT', { t: t(k) })}">${I[ic]}<span class="sn">${te(k)}<small>${te('nav.soon')}</small></span></a>`;
 function shell() {
   if (phone()) S.rail = false;
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
-  // Statistiques des MSUP : sous-menu de la carte de consommation ; Stockpile all (bêta) : hexagones puis villes ; Todolist et Stockpile all : pastille Bêta
+  // menu rangé par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
+  // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (bêta ; Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
+  // Facilities : Commande Facilities (bientôt, sans lien) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
+  // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
   const nav = navLink('home', 'nav.home')
-    + `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
-    + (IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
-    + navLink('tech', 'nav.tech') + navLink('bunker', 'nav.bunker') + navLink('costs', 'nav.costs')
-    + `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
-    + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
-    + `<a href="${STOCKPILE}" target="_blank" rel="noopener noreferrer" title="${te('nav.stockpileTip')}">${I.box}<span>${te('nav.stockpile')}</span>${I.ext}</a>`
-    + (isAdmin() ? navLink('admin', 'nav.admin') : '');
+    + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
+    + navGrp('logi', `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
+      + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
+      + navLink('costs', 'nav.costs') + navLink('tech', 'nav.tech'))
+    + navGrp('fac', navSoon('order', 'nav.facOrders'))
+    + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
+    + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
+  const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
   document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
       <nav class="nav">${nav}</nav>
-      <div class="warcard" id="warcard"></div>
       <div class="rail-foot">
-        <div class="who">${avatarHTML(S.user)}<span><b>${esc(name)}</b>${S.user.rank ? rankHTML(S.user.rank) : `<small>${te('role.' + S.user.role)}</small>`}</span></div>
-        <div class="rail-langs">${langsHTML()}</div>
-        <button class="navbtn" id="out" title="${te('logout')}">${I.logout}<span>${te('logout')}</span></button>
+        <div class="warcard" id="warcard"></div>
+        <div class="who">${avatarHTML(S.user)}<span class="wn"><b>${esc(name)}</b>${S.user.rank ? rankHTML(S.user.rank) : `<small>${te('role.' + S.user.role)}</small>`}</span>
+          <div class="fbtns">
+            <div class="lgsel"><button class="fbtn lgcur" id="lgbtn" aria-haspopup="true" aria-expanded="false" aria-controls="lgpop" title="${te('menu.lang')}">${esc(cur)}</button>
+              <div class="lgpop" id="lgpop" role="group" aria-label="${te('menu.lang')}" hidden>${LANGS.map(([k, l]) => `<button data-l="${k}" class="${k === lang() ? 'on' : ''}" aria-pressed="${k === lang()}">${l}</button>`).join('')}</div></div>
+            ${isAdmin() ? `<a class="fbtn" href="#/admin" data-p="admin" data-r="admin" title="${te('nav.admin')}" aria-label="${te('nav.admin')}">${I.admin}</a>` : ''}
+            <button class="fbtn" id="out" title="${te('logout')}" aria-label="${te('logout')}">${I.logout}</button>
+          </div></div>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
@@ -472,6 +494,13 @@ function shell() {
   $('#burger2').addEventListener('click', () => toggleRail(true));
   $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
+  $('.nav').addEventListener('click', e => { const h = e.target.closest('.gh'); if (h) setGrp(S.navG === h.dataset.g ? '' : h.dataset.g); });
+  $('#lgbtn').addEventListener('click', e => { e.stopPropagation(); langPop(); });
+  if (!S.lgDoc) {   // une seule fois : un clic ailleurs ou Échap ferme le choix de la langue
+    S.lgDoc = true;
+    document.addEventListener('click', e => { if (!e.target.closest('.lgsel')) langPop(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') langPop(false); });
+  }
   if ($('#nstock')) $('#nstock').addEventListener('click', e => {
     const b = e.target.closest('[data-hx]'); if (!b) return;
     e.preventDefault();
@@ -503,11 +532,40 @@ function refreshNav() {
   const n = SK.refreshCount();
   el.hidden = !n; el.textContent = n;
   el.setAttribute('aria-label', t('sk.rf.nUrg', { n }));
+  grpBadges();
 }
 function markNav() {
   const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
-  $$('.nav a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
+  $$('.rail a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
   $$('.nav .ngrp').forEach(g => g.classList.toggle('in', !!g.querySelector('a.on')));
+  // catégorie de la page ouverte : titre en couleur, groupe ouvert à chaque changement de page
+  const pg = PGRP[S.page] || '';
+  $$('.nav .grp').forEach(g => g.classList.toggle('in', g.dataset.g === pg));
+  if (r !== S.navR) { S.navR = r; if (pg && pg !== S.navG) setGrp(pg); }
+  grpBadges();
+}
+// groupe ouvert du menu ('' : tous fermés), gardé dans le navigateur
+function setGrp(g) {
+  S.navG = g;
+  try { localStorage.setItem('krgg.navg', g); } catch (e) { /* stockage refusé : seulement pour cette visite */ }
+  $$('.nav .grp').forEach(x => { const o = x.dataset.g === g; x.classList.toggle('closed', !o); $('.gh', x).setAttribute('aria-expanded', o); });
+  grpBadges();
+}
+// groupe fermé : total des pastilles de ses outils sur son titre (rouge s'il y a de l'urgent)
+function grpBadges() {
+  $$('.nav .grp').forEach(g => {
+    const b = $('.gbad', g); if (!b) return;
+    const cs = $$('.gb .ncount', g).filter(c => !c.hidden), n = cs.reduce((a, c) => a + (+c.textContent || 0), 0);
+    b.hidden = !n || !g.classList.contains('closed'); b.textContent = n;
+    b.classList.toggle('urg', cs.some(c => c.classList.contains('urg')));
+  });
+}
+// choix de la langue en bas du menu : ouvre ou ferme la liste (v : true, false, sinon l'inverse)
+function langPop(v) {
+  const p = $('#lgpop'), b = $('#lgbtn'); if (!p || !b) return;
+  const o = v === undefined ? p.hidden : v;
+  if (o === !p.hidden) return;
+  p.hidden = !o; b.setAttribute('aria-expanded', o);
 }
 // nombre de todolists en cours dans le menu (rouge s'il y a de l'urgent)
 function todoNav() {
@@ -515,6 +573,7 @@ function todoNav() {
   const n = TD.count();
   el.hidden = !n; el.textContent = n; el.classList.toggle('urg', TD.urgent());
   el.setAttribute('aria-label', t('td.nOpen', { n }));
+  grpBadges();
   if (S.page === 'home' && $('#view .home')) pageHome();
 }
 // données des stockpiles chargées ou modifiées : menu et titre
