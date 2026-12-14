@@ -2,32 +2,32 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
-    d: '2026-12-13',
+    d: '2026-12-14',
     fr: {
-      t: 'Nouvel outil : Commande Facilities (bêta)',
+      t: 'Nouvelle page : Évènements',
       p: [
-        'Dans Facilities, commande ce dont tu as besoin aux facilities : matériaux, munitions, véhicules, trains, navires…',
-        'Choisis tes objets dans les cases façon inventaire, la date (au moins 20 h à l’avance), le stockpile de livraison et un commentaire.',
-        'Les admins acceptent ta commande, lancent la production puis la livrent : tu suis chaque étape sur la commande.',
-        'Tu peux modifier ou annuler ta commande tant qu’elle est en attente.'
+        'Dans le menu, sous Accueil : le calendrier du régiment, avec la liste des prochains évènements à côté.',
+        'Les évènements créés sur le Discord KRGG s’y ajoutent tout seuls, avec le nombre d’intéressés.',
+        'Tu peux aussi ajouter un évènement avec le bouton Ajouter, puis le modifier ou le supprimer quand tu veux.',
+        'Sur l’accueil, les évènements des prochaines 48 h. Depuis leur fiche, ajoute-les à ton agenda en un clic.'
       ]
     },
     en: {
-      t: 'New tool: Facility orders (beta)',
+      t: 'New page: Events',
       p: [
-        'Under Facilities, order what you need from the facilities: materials, ammunition, vehicles, trains, ships…',
-        'Pick your items from inventory-style slots, the date (at least 20 h ahead), the delivery stockpile and a comment.',
-        'Admins accept your order, start production, then deliver it: you follow each step on the order.',
-        'You can edit or cancel your order while it is pending.'
+        'In the menu, under Home: the regiment calendar, with the list of upcoming events next to it.',
+        'Events created on the KRGG Discord show up by themselves, with the number of people interested.',
+        'You can also add an event with the Add button, then edit or delete it whenever you want.',
+        'On the home page, the events of the next 48 h. From their card, add them to your calendar in one click.'
       ]
     },
     zh: {
-      t: '新工具：设施订单（测试版）',
+      t: '新页面：活动',
       p: [
-        '在“设施”中向设施订购你需要的东西：材料、弹药、载具、火车、舰船……',
-        '在仿游戏库存的格子中选择物品，填写需要的时间（至少提前 20 小时）、送达仓库和备注。',
-        '管理员会接受订单、开始生产并送达：每个步骤都会显示在订单上。',
-        '订单在等待中时，你可以修改或取消。'
+        '菜单中“首页”下方：团的日历，旁边是即将开始的活动列表。',
+        '在 KRGG Discord 上创建的活动会自动出现，并显示感兴趣的人数。',
+        '你也可以用“添加”按钮添加活动，之后随时修改或删除。',
+        '首页显示未来 48 小时内的活动。在活动详情中一键添加到你的日历。'
       ]
     }
   }

@@ -9,6 +9,7 @@ import * as SK from './stock.js';
 import * as TD from './todo.js';
 import * as IN from './intel.js';
 import * as CM from './commandes.js';
+import * as EV from './events.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -16,10 +17,10 @@ const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin' };
-const SLUG = { home: 'accueil', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin' };
-const TITLE = { home: 'nav.home', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin' };
-const PAGES = ['home', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin'];
+const ROUTES = { accueil: 'home', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin' };
+const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin' };
+const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin' };
+const PAGES = ['home', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin'];
 // Stockpile all : bêta ouverte à tous les membres validés (comme STOCK_ROLES dans Code.gs)
 const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
@@ -47,6 +48,7 @@ const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech:
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  events: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><rect x="7.5" y="13" width="3.5" height="3.5" rx=".8"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M9 4 3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>',
   intel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18 6M12 2.5v3M21.5 12h-3"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/></svg>',
@@ -232,6 +234,7 @@ async function boot() {
   SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
+  EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
@@ -244,7 +247,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); meCheck(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); if (S.page === 'events') EV.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -332,6 +335,8 @@ function enter() {
   TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
   // commandes Facilities : chargées au démarrage pour les admins (pastille du menu), sinon à l'ouverture de leur page
   if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
+  // évènements : gardés dans le navigateur affichés tout de suite (accueil : ceux des 48 h), puis ceux du script
+  EV.prime().then(ok => { if (ok) eventsData(); }); EV.load().then(eventsData).catch(() => {});
   // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
   // onglet caché : rien ; personne ne touche à la page depuis 10 min : une synchro toutes les 2 min au lieu de 30 s
@@ -346,6 +351,7 @@ function enter() {
     if (S.page === 'stock') SK.refresh(); else if (stockOn() && SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
     if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
     if (S.page === 'order') CM.refresh(); else if (isAdmin() && CM.age() > 18e4) CM.load(true).then(orderNav).catch(() => {});
+    if (S.page === 'events') EV.refresh(); else if (EV.age() > 18e4) EV.load(true).then(eventsData).catch(() => {});
     meCheck();
   }, 30000), setInterval(tick, 30000),
     setInterval(() => { if (S.page === 'map' && document.visibilityState === 'visible') loadApi(true); }, 600000));
@@ -441,7 +447,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset();
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset();
   gate();
 }
 
@@ -459,7 +465,7 @@ function shell() {
   // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (bêta ; Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
   // Facilities : Commande Facilities (bêta ; pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
   // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
-  const nav = navLink('home', 'nav.home')
+  const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events')
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
       + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
@@ -589,6 +595,10 @@ function orderNav() {
   el.setAttribute('aria-label', t('fo.nOpen', { n }));
   grpBadges();
 }
+// évènements chargés ou modifiés : accueil (évènements des 48 h)
+function eventsData() {
+  if (S.page === 'home' && $('#view .home')) pageHome();
+}
 // données des stockpiles chargées ou modifiées : menu et titre
 function stockData() {
   stockNav();
@@ -630,7 +640,7 @@ function route() {
   if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn()) || (page === 'intel' && !IN.on())) { location.hash = '#/accueil'; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount();
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
@@ -645,7 +655,7 @@ function route() {
   $('#pbeta').textContent = t(page === 'intel' ? 'it.alpha' : 'sk.beta');
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin })[page]();
+  ({ home: pageHome, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -659,6 +669,8 @@ function pageTodo() { TD.mount($('#view')); }
 function pageIntel() { IN.mount($('#view')); }
 // Commande Facilities (bêta, tous les membres validés ; les admins traitent) : toute la page est dans js/commandes.js
 function pageOrder() { CM.mount($('#view')); }
+// Évènements (tous les membres validés : Discord + ajoutés sur le site) : toute la page est dans js/events.js
+function pageEvents() { EV.mount($('#view'), S.query); }
 
 /* ---------- synchronisation ---------- */
 let syncing = null;
@@ -730,6 +742,7 @@ function tick() {
   else if (S.page === 'stock') SK.tick();
   else if (S.page === 'todo') TD.tick();
   else if (S.page === 'order') CM.tick();
+  else if (S.page === 'events') EV.tick();
   else if (S.page === 'tech') techTick();
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
   refreshNav();  // stockpiles réservés qui passent sous 6 h
@@ -784,12 +797,13 @@ function pageHome() {
   const okbar = list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : '';
   const recent = S.recent.length ? S.recent.slice(0, 4).map(actRow).join('') : `<p class="empty">${te('home.noRecent')}</p>`;
   const rfHead = D.rf ? `<a class="link" href="#/stock/liste">${te('home.rfAll')}</a>` : '';
-  // bandeau : titre MSUP et dernière mise à jour ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
+  // bandeau : titre MSUP et dernière mise à jour ; évènements des 48 h (s'il y en a) ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
     <section class="hero hhero"><div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
       <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
       <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
       ${majBox()}</section>
+    ${EV.homeStrip()}
     <div class="hgrid">
       <section class="box hbox"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>${okbar}</div>${sorted.length ? sorted.slice(0, 5).map(prioRow).join('') : `<p class="empty">${te('home.none')}</p>`}</section>
       ${stockOn() ? `<section class="box hbox"><div class="shead"><div><p>${te('home.rfSub', { h: D.rf ? nf(D.rf.expire) : 50 })}</p><h2>${te('home.rfTitle')}</h2></div>${rfHead}</div>${rfBlock(D, 5)}</section>` : ''}
@@ -861,11 +875,13 @@ function renderActs() {
     : S.page === 'intel' ? b('itnew', I.image, 'it.import', 'brass') + b('itnoteb', I.info, 'it.noteBtn')
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
+    : S.page === 'events' ? b('evnew', I.plus, 'ev.newShort', 'brass')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
   if ($('#itnew')) { $('#itnew').addEventListener('click', () => IN.startImport()); $('#itnoteb').addEventListener('click', () => IN.showNote()); }
   if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
   if ($('#fonew')) $('#fonew').addEventListener('click', () => CM.create());
+  if ($('#evnew')) $('#evnew').addEventListener('click', () => EV.create());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
   if ($('#bknew')) {

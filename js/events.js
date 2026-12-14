@@ -1,0 +1,521 @@
+// Évènements : calendrier de la guilde. Évènements de l'onglet Événements du Discord KRGG (lus par le bot du script Google, toutes les 10 min)
+// et évènements ajoutés sur le site par les membres validés (chacun modifie ou supprime les siens, un admin tous ; ceux de Discord se modifient
+// sur Discord). Données : onglet Evenements du Sheet principal. L'accueil montre ceux des prochaines 48 h (soon).
+import { t, locale, dur } from './i18n.js';
+import { call, snap } from './api.js';
+
+export const KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
+const LEN0 = 2 * 36e5;           // sans heure de fin : affiché « en cours » pendant 2 h
+const AHEAD = 60 * 864e5;        // liste « À venir » : 60 jours
+const SV = {
+  close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  prev: '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  voice: '<svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="16.8" cy="9.5" r="2.4"/><path d="M15.6 14.6c2.6-.3 4.4 1.3 5 4.4"/></svg>',
+  rep: '<svg viewBox="0 0 24 24"><path d="M4 11a7 7 0 0 1 12.5-4.3M20 4v4h-4M20 13a7 7 0 0 1-12.5 4.3M4 20v-4h4"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H9l-5 4z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg>',
+  ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M12 14v3M10.5 15.5h3"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-4 3.8-6.2 7.5-6.2s6.7 2.2 7.5 6.2"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/></svg>',
+  rfr: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 5v4h4M4 13a8 8 0 0 0 14.6 4.5M20 19v-4h-4"/></svg>',
+  warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>'
+};
+// icône de chaque type : viseur (opération), camion (logistique), marteau (build), chevrons de grade (entraînement), bulle (réunion), drapeau (autre)
+export const KI = {
+  op: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4.5M12 17.5V22M2 12h4.5M17.5 12H22"/></svg>',
+  logi: '<svg viewBox="0 0 24 24"><path d="M2.5 6.5H14V16H2.5zM14 9.5h3.8l3.2 3.6V16H14"/><circle cx="6.5" cy="17.6" r="1.9"/><circle cx="17" cy="17.6" r="1.9"/></svg>',
+  build: '<svg viewBox="0 0 24 24"><g transform="rotate(45 12 12)"><rect x="6.5" y="3" width="11" height="4.5" rx="1"/><path d="M12 7.5V21"/></g></svg>',
+  train: '<svg viewBox="0 0 24 24"><path d="m5 9.5 7-4.5 7 4.5M5 14.5 12 10l7 4.5M5 19.5l7-4.5 7 4.5"/></svg>',
+  meet: '<svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H9l-5 4z"/></svg>',
+  other: '<svg viewBox="0 0 24 24"><path d="M5.5 21V4M5.5 4.5h11l-2.2 4 2.2 4h-11"/></svg>'
+};
+
+let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, onData, me, isAdmin
+let ui = null;               // page affichée : { el, q }
+let DATA = null, DP = null;  // évènements, chargement en cours
+let WG = 0, PW = 0;          // saisies affichées avant la réponse du script : un rechargement parti avant est ignoré
+const V = { m: null, sel: '' };   // mois affiché (1er du mois, heure locale), jour choisi (AAAA-MM-JJ)
+const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
+const isTmp = id => String(id).startsWith('tmp');
+
+/* ---------- outils ---------- */
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const te = (k, v) => esc(t(k, v));
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const now = () => Date.now() + (DATA ? DATA.off : 0);
+const pad = n => String(n).padStart(2, '0');
+const dkey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayStart = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const addDays = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+const F = o => new Intl.DateTimeFormat(locale(), o);
+const fTime = ms => F({ hour: '2-digit', minute: '2-digit' }).format(ms);
+const fDay = ms => F({ weekday: 'long', day: 'numeric', month: 'long' }).format(ms);
+const fDayShort = ms => F({ weekday: 'short', day: 'numeric', month: 'short' }).format(ms);
+const fMonth = ms => F({ month: 'long', year: 'numeric' }).format(ms);
+const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
+const toLocal = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fromLocal = v => { const x = v ? new Date(v).getTime() : NaN; return Number.isFinite(x) ? x : NaN; };
+function errText(x) {
+  const code = (x && x.code) || (x && x.message) || 'other', k = 'err.' + code, m = t(k);
+  return m === k ? t('err.other', { e: code }) : m;
+}
+// « Aujourd'hui », « Demain », sinon le jour en toutes lettres
+function relDay(ms, long = true) {
+  const d = Math.round((dayStart(ms) - dayStart(now())) / 864e5);
+  if (d === 0) return t('ev.today');
+  if (d === 1) return t('ev.tomorrow');
+  return long ? fDay(ms) : fDayShort(ms);
+}
+const kindOf = e => (KINDS.includes(e.kind) ? e.kind : 'other');
+const finish = o => (o.x > o.s ? o.x : o.s + LEN0);
+// état d'une date d'évènement : à venir, en cours, terminé, annulé
+function stateOf(o) {
+  if (o.e.status === 'cancelled') return 'cancelled';
+  if (o.e.status === 'active' && !o.rep) return 'live';
+  if (o.e.status === 'completed' && !o.rep) return 'done';
+  const n = now();
+  return n < o.s ? 'soon' : n < finish(o) ? 'live' : 'done';
+}
+function cdText(o) {
+  const st = stateOf(o);
+  if (st === 'soon') return t('ev.in', { t: dur((o.s - now()) / 36e5) });
+  return t('ev.st.' + st);
+}
+const cdPill = (o, cls = '') => `<span class="ev-cd ${stateOf(o)} ${cls}" data-cd="${esc(o.e.id)}" data-s="${o.s}">${esc(cdText(o))}</span>`;
+const timeRange = o => (o.x > o.s ? (dkey(o.x) === dkey(o.s) ? `${fTime(o.s)} – ${fTime(o.x)}` : `${fTime(o.s)} – ${fDayShort(o.x)} ${fTime(o.x)}`) : fTime(o.s));
+const countText = n => t(n === 1 ? 'ev.interested1' : 'ev.interested', { n });
+
+/* ---------- répétitions Discord : dates entre a et b ----------
+   À partir de la prochaine date connue (Discord la met à jour après chaque séance), pas à pas dans le fuseau de la personne
+   (même heure locale d'une semaine à l'autre). f : 0 annuelle, 1 mensuelle, 2 hebdomadaire, 3 quotidienne ; jours Discord : 0 = lundi. */
+export function occ(e, a, b) {
+  const len = e.end > e.start ? e.end - e.start : 0;
+  const mk = s => ({ e, s, x: len ? s + len : 0, rep: s !== e.start });
+  const R = e.rec;
+  if (!R || e.status === 'cancelled' || e.status === 'completed') return e.start <= b && (len ? e.start + len : e.start + LEN0) >= a ? [mk(e.start)] : [];
+  const out = [], f = Number(R.f), iv = Math.max(1, Number(R.i) || 1), d0 = new Date(e.start), stop = Number(R.e) || 0;
+  const wd = Array.isArray(R.d) && R.d.length ? R.d.map(x => (Number(x) + 1) % 7) : null;
+  const add = s => { if ((!stop || s <= stop) && s <= b && (len ? s + len : s + LEN0) >= a) out.push(mk(s)); };
+  const days0 = Date.UTC(d0.getFullYear(), d0.getMonth(), d0.getDate());
+  if (f === 2 || f === 3) {
+    const d = new Date(e.start);
+    for (let i = 0; i < 800; i++) {
+      const s = d.getTime();
+      if (s > b || (stop && s > stop)) break;
+      const days = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - days0) / 864e5);
+      const on = f === 3 ? (wd ? wd.includes(d.getDay()) : days % iv === 0) : (wd ? wd.includes(d.getDay()) : d.getDay() === d0.getDay()) && Math.floor(days / 7) % iv === 0;
+      if (on) add(s);
+      d.setDate(d.getDate() + 1);
+    }
+  } else if (f === 1 || f === 0) {
+    const nw = Array.isArray(R.n) && R.n[0] ? R.n[0] : null;
+    for (let i = 0; i < 120; i++) {
+      const m = f === 1 ? new Date(d0.getFullYear(), d0.getMonth() + i * iv, 1, d0.getHours(), d0.getMinutes()) : new Date(d0.getFullYear() + i * iv, d0.getMonth(), 1, d0.getHours(), d0.getMinutes());
+      if (m.getTime() > b) break;
+      const last = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+      let day = d0.getDate();
+      if (f === 1 && nw) { const js = (Number(nw.day) + 1) % 7, first = ((js - m.getDay() + 7) % 7) + 1; day = first + (Math.max(1, Number(nw.n) || 1) - 1) * 7; }
+      if (day > last) continue;
+      const s = new Date(m.getFullYear(), m.getMonth(), day, d0.getHours(), d0.getMinutes()).getTime();
+      if (s >= e.start) add(s);
+    }
+  } else add(e.start);
+  return out;
+}
+// toutes les dates d'évènements entre a et b, dans l'ordre
+function occs(a, b) {
+  if (!DATA) return [];
+  return DATA.events.flatMap(e => occ(e, a, b)).sort((x, y) => x.s - y.s || String(x.e.title).localeCompare(String(y.e.title)));
+}
+
+/* ---------- données ---------- */
+export function init(c) { ctx = c; }
+const shape = (d, off) => ({ t: Date.now(), off: off ?? (Number(d.now) || Date.now()) - Date.now(), admin: !!d.admin, sync: d.sync || {}, events: Array.isArray(d.events) ? d.events : [], err: '' });
+export function load(force = false) {
+  if (DATA && !DATA.err && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
+  if (DP) return DP;
+  const g = WG;
+  DP = call('eventList').then(d => {
+    DP = null;
+    if (DATA && !DATA.err && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
+    DATA = shape(d);
+    snap.set('ev', d, { off: DATA.off });
+    return DATA;
+  }).catch(e => {
+    DP = null;
+    // script Google pas encore à jour (action inconnue, refusée par l'ancien script) : la page le dit, l'accueil n'affiche rien
+    if (e && (e.code === 'unknown_action' || e.code === 'forbidden')) DATA = { ...shape({ events: [] }), err: 'unknown_action' };
+    throw e;
+  });
+  return DP;
+}
+// ouverture : derniers évènements gardés dans le navigateur, affichés en attendant le script (t = 0 : rechargés tout de suite)
+export function prime() {
+  const o = snap.get('ev');
+  if (!o || DATA) return Promise.resolve(false);
+  DATA = { ...shape(o.d, o.off || 0), t: 0 };
+  return Promise.resolve(true);
+}
+export const age = () => DATA ? Date.now() - DATA.t : Infinity;
+export function reset() { DATA = null; DP = null; V.m = null; V.sel = ''; }
+const find = id => DATA && DATA.events.find(e => e.id === id);
+function upsert(e) {
+  if (!e || !e.id) return;
+  const i = DATA.events.findIndex(a => a.id === e.id);
+  if (i >= 0) DATA.events[i] = e; else DATA.events.push(e);
+}
+const changed = () => { render(); if (ctx.onData) ctx.onData(); };
+// accueil : évènements en cours ou qui commencent dans les h prochaines heures (pas les annulés)
+export function soon(h = 48) {
+  if (!DATA || DATA.err) return null;
+  const n = now();
+  return occs(n - 7 * 864e5, n + h * 36e5).filter(o => ['soon', 'live'].includes(stateOf(o)));
+}
+// accueil : bandeau des évènements en cours ou des 48 prochaines heures (rien s'il n'y en a pas : l'accueil ne montre que l'urgent)
+export function homeStrip() {
+  const L = soon(48);
+  if (!L || !L.length) return '';
+  return `<section class="box hbox hev"><div class="shead hev-h"><div><p>${te('ev.h48Sub')}</p><h2>${te('ev.h48')}</h2></div><a class="link" href="#/evenements">${te('ev.homeAll')}</a></div>
+    <div class="hev-g">${L.slice(0, 3).map(o => {
+      const e = o.e, k = kindOf(e);
+      return `<a class="hev-t k-${k}" href="#/evenements?ev=${encodeURIComponent(e.id)}&s=${o.s}"><span class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span>${cdPill(o, 'on-card')}</span>
+        <b>${esc(e.title)}</b><small>${SV.clock}<span>${esc(relDay(o.s) + ' · ' + timeRange(o))}</span></small>${e.place ? `<small>${e.voice ? SV.voice : SV.pin}<span>${esc(e.place)}</span></small>` : ''}${e.count ? `<small>${SV.people}<span>${esc(countText(e.count))}</span></small>` : ''}</a>`;
+    }).join('')}</div>${L.length > 3 ? `<p class="hnote">${te('ev.h48More', { n: L.length - 3 })}</p>` : ''}</section>`;
+}
+
+/* ---------- page ---------- */
+export function mount(el, q = {}) {
+  ui = { el, q };
+  if (!V.m) { const d = new Date(now()); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
+  el.innerHTML = `<div class="wrap ev" id="ev">${DATA ? '' : '<p class="loading">…</p>'}</div>`;
+  if (!el.dataset.evb) { el.dataset.evb = '1'; el.addEventListener('click', onClick); el.addEventListener('keydown', onKey); }
+  if (DATA) { render(); openFromQuery(); }
+  refresh().then(() => openFromQuery());
+}
+export function unmount() { ui = null; }
+export function refresh(force = true) {
+  return load(force).then(() => { if (ui) render(); if (ctx.onData) ctx.onData(); })
+    .catch(x => { if (ui) { if (!DATA || DATA.err || !DATA.events.length) render(x); else ctx.toast(errText(x), 'err'); } if (ctx.onData) ctx.onData(); });
+}
+// lien depuis l'accueil : #/evenements?ev=ID&s=DATE ouvre la fiche (une seule fois)
+function openFromQuery() {
+  if (!ui || !ui.q || !ui.q.ev || ui.opened || !DATA || DATA.err) return;
+  const e = find(ui.q.ev); if (!e) return;
+  ui.opened = true;
+  const s = Number(ui.q.s) || e.start;
+  const d = new Date(s); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); V.sel = dkey(s);
+  render();
+  detail(e.id, s);
+}
+// toutes les 30 s : comptes à rebours
+export function tick() {
+  if (!ui || !DATA) return;
+  $$('[data-cd]', ui.el).forEach(el => {
+    const e = find(el.dataset.cd); if (!e) return;
+    const o = { e, s: +el.dataset.s, x: e.end > e.start ? +el.dataset.s + (e.end - e.start) : 0, rep: +el.dataset.s !== e.start };
+    el.textContent = cdText(o);
+    el.className = el.className.replace(/\b(soon|live|done|cancelled)\b/, stateOf(o));
+  });
+}
+
+function render(err) {
+  if (!ui) return;
+  const box = $('#ev', ui.el); if (!box) return;
+  if (!DATA || DATA.err) {
+    const x = DATA && DATA.err ? { code: DATA.err } : err;   // ancien script : « pas à jour » (refus d'un membre compris)
+    box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('nav.events')}</h3><p class="note">${x ? esc(errText(x)) : '…'}</p></section>`;
+    return;
+  }
+  const n = now();
+  const up = occs(n - 7 * 864e5, n + AHEAD).filter(o => ['soon', 'live'].includes(stateOf(o)) || (o.e.status === 'cancelled' && o.s > n));
+  // le mois (heure et titre dans chaque case ; téléphone : des points), les prochains évènements à côté (ou ceux du jour choisi), les types dessous
+  box.innerHTML = `${ctx.demoBar()}${syncNote()}<div class="ev-cols">
+    <div class="ev-main">${calBox()}</div>
+    <aside class="ev-side"><section class="box ev-list">${listHead()}${dayList(up)}</section>${legend()}</aside></div>`;
+  if (ctx.bindTips) ctx.bindTips(box);
+}
+
+// état de la lecture de Discord : admins (problème à régler, bouton pour relire), membres (une ligne grise)
+function syncNote() {
+  const s = DATA.sync || {}, adm = DATA.admin;
+  const when = s.at ? t('ev.sync.ok', { t: agoText(s.at) }) : t('ev.sync.never');
+  if (adm && s.on === false) return `<section class="ev-warn"><i>${SV.info}</i><p>${te('ev.sync.no_bot')}</p></section>`;
+  if (adm && s.on && !s.ok && s.err) return `<section class="ev-warn bad"><i>${SV.warn}</i><p><b>${te('ev.sync.err.' + (['blocked', 'auth', 'down', 'relay_key'].includes(s.err) ? s.err : 'down'))}</b><span>${esc(when)}</span></p><button type="button" class="btn sm" data-sync>${SV.rfr}<span>${te('ev.sync.btn')}</span></button></section>`;
+  if (!s.on) return '';
+  return `<p class="ev-sync">${SV.chat}<span>${esc(when)}${s.auto ? '' : ' · ' + te('ev.sync.lazy')}</span>${adm ? `<button type="button" class="link" data-sync>${te('ev.sync.btn')}</button>` : ''}</p>`;
+}
+function agoText(ms) {
+  const sec = Math.round((ms - now()) / 1000), a = Math.abs(sec), r = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
+  if (a < 45) return r.format(0, 'second');
+  if (a < 3600) return r.format(Math.round(sec / 60), 'minute');
+  if (a < 86400) return r.format(Math.round(sec / 3600), 'hour');
+  return r.format(Math.round(sec / 86400), 'day');
+}
+const legend = () => `<section class="box ev-leg"><h3>${te('ev.legend')}</h3><ul>${KINDS.map(k => `<li class="k-${k}"><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</li>`).join('')}</ul>
+  <p class="note">${te('ev.legendT')}</p></section>`;
+
+// mois : grille du lundi au dimanche (6 semaines) ; dans chaque case l'heure puis le titre (2 au plus, sinon 1 et « +N ») ;
+// téléphone : des points de la couleur du type sous le numéro du jour
+function calBox() {
+  const m = new Date(V.m), first = new Date(m.getFullYear(), m.getMonth(), 1), off = (first.getDay() + 6) % 7;
+  const a = addDays(first.getTime(), -off), b = addDays(a, 42), today = dkey(now()), mon = m.getMonth();
+  const all = occs(a, b), by = {};
+  all.forEach(o => { const k = dkey(o.s); (by[k] = by[k] || []).push(o); });
+  const wd = [...Array(7)].map((_, i) => F({ weekday: 'short' }).format(addDays(a, i)));
+  const cells = [...Array(42)].map((_, i) => {
+    const ms = addDays(a, i), k = dkey(ms), d = new Date(ms), list = by[k] || [];
+    const cls = [d.getMonth() !== mon ? 'out' : '', k === today ? 'today' : '', k < today ? 'past' : '', k === V.sel ? 'sel' : '', list.length ? 'has' : ''].filter(Boolean).join(' ');
+    const max = 2, chips = list.slice(0, list.length > max ? max - 1 : max).map(o => `<button type="button" class="ev-chip k-${kindOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}${stateOf(o) === 'done' ? ' dn' : ''}" data-ev="${esc(o.e.id)}" data-s="${o.s}" title="${esc(fTime(o.s) + ' · ' + o.e.title)}"><i></i><time>${esc(fTime(o.s))}</time><span>${esc(o.e.title)}</span></button>`).join('')
+      + (list.length > max ? `<button type="button" class="ev-more" data-day="${k}">${te('ev.more', { n: list.length - max + 1 })}</button>` : '');
+    const dots = list.length ? `<span class="ev-dots">${list.slice(0, 4).map(o => `<i class="k-${kindOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}"></i>`).join('')}</span>` : '';
+    const lbl = F({ weekday: 'long', day: 'numeric', month: 'long' }).format(ms) + (list.length ? ', ' + t('ev.nDay', { n: list.length }) : '');
+    return `<div class="ev-d ${cls}" data-day="${k}" role="gridcell" tabindex="0" aria-label="${esc(lbl)}"${k === V.sel ? ' aria-selected="true"' : ''}><b>${d.getDate()}</b><div class="ev-cs">${chips}</div>${dots}</div>`;
+  }).join('');
+  return `<section class="box ev-cal"><div class="ev-mnav">
+      <button type="button" class="icon-btn" data-mv="-1" aria-label="${te('ev.prev')}" title="${te('ev.prev')}">${SV.prev}</button>
+      <h2><span class="ml">${esc(fMonth(V.m))}</span><span class="ms">${esc(F({ month: 'short', year: 'numeric' }).format(V.m))}</span></h2>
+      <button type="button" class="icon-btn" data-mv="1" aria-label="${te('ev.next')}" title="${te('ev.next')}">${SV.next}</button>
+      <button type="button" class="btn sm ghost" data-mv="0">${te('ev.today')}</button></div>
+    <div class="ev-grid" role="grid" aria-label="${esc(fMonth(V.m))}">${wd.map(x => `<span class="ev-wd" aria-hidden="true">${esc(x)}</span>`).join('')}${cells}</div></section>`;
+}
+
+// liste à côté du mois : le jour choisi, sinon les prochains évènements
+function listHead() {
+  if (!V.sel) return `<div class="shead ev-lh"><h2>${te('ev.upcoming')}</h2></div>`;
+  return `<div class="shead ev-lh"><div><p>${te('ev.dayOf')}</p><h2>${esc(relDay(new Date(V.sel + 'T12:00').getTime()))}</h2></div><button type="button" class="link" data-unsel>${te('ev.seeAll')}</button></div>`;
+}
+function dayList(up) {
+  let list = up;
+  if (V.sel) { const a = new Date(V.sel + 'T00:00').getTime(); list = occs(a, addDays(a, 1) - 1).filter(o => dkey(o.s) === V.sel); }
+  else list = up.slice(0, 8);
+  if (!list.length) return `<p class="empty">${te(V.sel ? 'ev.noneDay' : 'ev.noneUp')}</p>${V.sel ? '' : addCta()}`;
+  return `<div class="ev-rows">${list.map(row).join('')}</div>`;
+}
+const addCta = () => `<button type="button" class="btn brass ev-cta" data-new>${SV.plus}<span>${te('ev.new')}</span></button>`;
+// une ligne : type dans une case, titre, jour et heure, lieu, intéressés ; compte à rebours à droite
+function row(o) {
+  const e = o.e, k = kindOf(e), sub = [V.sel ? timeRange(o) : relDay(o.s, false) + ' · ' + fTime(o.s), e.place].filter(Boolean).join(' · ');
+  return `<button type="button" class="ev-row k-${k}${e.status === 'cancelled' ? ' cx' : ''}${isTmp(e.id) ? ' tmp' : ''}" data-ev="${esc(e.id)}" data-s="${o.s}">
+    <span class="ev-ic">${KI[k]}</span><span class="ev-rn"><b>${esc(e.title)}</b><small>${esc(sub)}</small>
+    <small class="ev-rm">${e.src === 'discord' ? `<em class="ev-src">${SV.chat}Discord</em>` : `<em class="ev-src site">${te('ev.src.site')}</em>`}${e.count ? `<em>${SV.people}${esc(String(e.count))}</em>` : ''}${o.rep || e.rec ? `<em>${SV.rep}${te('ev.repShort')}</em>` : ''}</small></span>
+    ${cdPill(o)}</button>`;
+}
+
+/* ---------- interactions ---------- */
+function onClick(e) {
+  if (!ui || !$('#ev', ui.el)) return;
+  const t0 = e.target;
+  const ev = t0.closest('[data-ev]');
+  if (ev && $('#ev', ui.el).contains(ev)) { detail(ev.dataset.ev, +ev.dataset.s); return; }
+  const mv = t0.closest('[data-mv]');
+  if (mv) {
+    const d = new Date(V.m);
+    if (mv.dataset.mv === '0') { const n = new Date(now()); V.m = new Date(n.getFullYear(), n.getMonth(), 1).getTime(); V.sel = ''; }
+    else V.m = new Date(d.getFullYear(), d.getMonth() + Number(mv.dataset.mv), 1).getTime();
+    render(); return;
+  }
+  if (t0.closest('[data-unsel]')) { V.sel = ''; render(); return; }
+  if (t0.closest('[data-new]')) { create(); return; }
+  if (t0.closest('[data-sync]')) { syncNow(); return; }
+  const day = t0.closest('[data-day]');
+  if (day) pickDay(day.dataset.day);
+}
+function onKey(e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const el = e.target.closest('.ev-d[data-day]');
+  if (!el) return;
+  e.preventDefault();
+  pickDay(el.dataset.day);
+}
+function pickDay(k) {
+  V.sel = V.sel === k ? '' : k;
+  const d = new Date(k + 'T12:00');
+  if (d.getMonth() !== new Date(V.m).getMonth()) V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  render();
+  const L = $('.ev-list', ui.el);
+  if (L && window.innerWidth <= 1100) L.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function syncNow() {
+  const b = $$('[data-sync]', ui.el); b.forEach(x => { x.disabled = true; });
+  ctx.toast(t('ev.syncing'));
+  try {
+    const d = await call('eventSync');
+    DATA = shape(d); snap.set('ev', d, { off: DATA.off });
+    ctx.toast(DATA.sync.ok ? t('ev.synced') : t('ev.sync.err.' + (DATA.sync.err || 'down')), DATA.sync.ok ? 'ok' : 'err');
+  } catch (x) { ctx.toast(errText(x), 'err'); }
+  changed();
+}
+
+/* ---------- fenêtres ---------- */
+function modal(html, cls = '', sticky = false) {
+  const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
+  const w = document.createElement('div');
+  w.className = 'modal';
+  w.innerHTML = `<div class="plate mbox sk-m ${cls}" role="dialog" aria-modal="true"><div class="in">${html}</div></div>`;
+  document.body.appendChild(w);
+  const api = { w, onClose: null };
+  const top = () => { const all = document.querySelectorAll('.modal'); return all[all.length - 1] === w; };
+  const key = e => { if (e.key === 'Escape' && top() && !sticky) { e.stopImmediatePropagation(); api.close(); } };
+  api.close = () => { if (!w.isConnected) return; w.remove(); document.removeEventListener('keydown', key); if (api.onClose) api.onClose(); };
+  document.addEventListener('keydown', key);
+  w.addEventListener('click', e => { if ((e.target === w && !sticky) || e.target.closest('[data-close]')) api.close(); });
+  return api;
+}
+const mhead = (title, attr = 'data-close') => `<div class="sk-mh"><h3>${title}</h3><button type="button" class="icon-btn" ${attr} aria-label="${te('sk.close')}">${SV.close}</button></div>`;
+// description : texte, liens https cliquables, **gras**, dates Discord <t:…> dans le fuseau de la personne
+function richText(s) {
+  return esc(s).replace(/&lt;t:(\d+)(?::(\w))?&gt;/g, (m, n, f) => { const ms = +n * 1000; return `<time>${esc(f === 'R' ? agoText(ms) : f === 't' || f === 'T' ? fTime(ms) : fDay(ms) + ' · ' + fTime(ms))}</time>`; })
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/https:\/\/[^\s<>"']+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+}
+// description en texte simple (fichier .ics) : dates Discord lisibles, sans **
+const plain = s => String(s || '').replace(/<t:(\d+)(?::\w)?>/g, (m, n) => fDayShort(+n * 1000) + ' ' + fTime(+n * 1000)).replace(/\*\*([^*]+)\*\*/g, '$1');
+const canEdit = e => e.src === 'site' && !isTmp(e.id) && (e.mine || (ctx.isAdmin && ctx.isAdmin()));
+const repText = R => { const f = Number(R.f), i = Math.max(1, Number(R.i) || 1); return f === 2 && i > 1 ? t('ev.rep.w2', { n: i }) : t('ev.rep.' + (['y', 'm', 'w', 'd'][f] || 'w')); };
+
+// fiche d'un évènement (une de ses dates s'il se répète)
+function detail(id, s) {
+  const e = find(id); if (!e) { ctx.toast(t('ev.notFound'), 'err'); return; }
+  const o = { e, s: s || e.start, x: e.end > e.start ? (s || e.start) + (e.end - e.start) : 0, rep: !!s && s !== e.start }, k = kindOf(e);
+  const z = zone(), st = stateOf(o);
+  const by = e.src === 'discord' ? (e.by ? t('ev.byDiscord', { who: e.by }) : t('ev.byDiscord0')) : t('ev.bySite', { who: e.by || '?' });
+  const acts = [];
+  if (st !== 'cancelled') acts.push(`<button type="button" class="btn ghost" data-ics>${SV.cal}<span>${te('ev.ics')}</span></button>`);
+  if (e.url) acts.push(`<a class="btn ${e.src === 'discord' ? 'dsc' : 'ghost'}" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${SV.ext}<span>${te(e.src === 'discord' ? 'ev.openDiscord' : 'ev.openLink')}</span></a>`);
+  if (canEdit(e)) { acts.push(`<button type="button" class="btn ghost" data-del>${SV.trash}<span>${te('ev.del')}</span></button>`); acts.push(`<button type="button" class="btn brass" data-edit>${SV.pencil}<span>${te('ev.edit')}</span></button>`); }
+  const m = modal(`<div class="ev-mh k-${k}${e.status === 'cancelled' ? ' cx' : ''}">
+      <div class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span><span class="td-ty ev-dsc">${e.src === 'discord' ? SV.chat + 'Discord' : te('ev.src.site')}</span>${cdPill(o, 'on-card')}
+        <button type="button" class="icon-btn ev-x" data-close aria-label="${te('sk.close')}">${SV.close}</button></div>
+      <h3>${esc(e.title)}</h3>
+      <p class="ev-cl">${SV.clock}<span><b>${esc(relDay(o.s))}</b> · ${esc(timeRange(o))}${z ? ` <small>· ${esc(t('ev.tz', { z }))}</small>` : ''}</span></p></div>
+    ${e.img ? `<img class="ev-img" src="${esc(e.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+    <ul class="ev-facts">
+      ${e.place ? `<li>${e.voice ? SV.voice : SV.pin}<span>${e.voice && e.chanUrl ? `<a href="${esc(e.chanUrl)}" target="_blank" rel="noopener noreferrer">${esc(e.place)}</a> <small>${te('ev.voice')}</small>` : esc(e.place)}</span></li>` : ''}
+      ${e.src === 'discord' ? `<li title="${te('ev.interestedT')}">${SV.people}<span>${esc(countText(e.count || 0))} <small>${te('ev.onDiscord')}</small></span></li>` : ''}
+      ${e.rec ? `<li>${SV.rep}<span>${esc(repText(e.rec))} <small>${te('ev.repT')}</small></span></li>` : ''}
+      <li>${SV.user}<span>${esc(by)}</span></li></ul>
+    ${e.desc ? `<div class="ev-desc">${richText(e.desc)}</div>` : ''}
+    ${acts.length ? `<div class="macts ev-acts">${acts.join('')}</div>` : ''}`, 'ev-m');
+  m.w.addEventListener('click', ev => {
+    if (ev.target.closest('[data-ics]')) ics(o);
+    else if (ev.target.closest('[data-edit]')) { m.close(); form(e); }
+    else if (ev.target.closest('[data-del]')) { m.close(); remove(e.id); }
+  });
+}
+
+// fichier .ics : Google Agenda, Outlook, calendrier du téléphone
+function ics(o) {
+  const e = o.e, z = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const tx = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const fold = l => { const out = []; let s = l; while (s.length > 74) { out.push(s.slice(0, 74)); s = ' ' + s.slice(74); } out.push(s); return out.join('\r\n'); };
+  const desc = [plain(e.desc), e.url].filter(Boolean).join('\n\n');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KRGG HOME//Evenements//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    'UID:' + e.id + '-' + o.s + '@krgg-home', 'DTSTAMP:' + z(Date.now()), 'DTSTART:' + z(o.s), 'DTEND:' + z(finish(o)), 'SUMMARY:' + tx(e.title)];
+  if (e.place) L.push('LOCATION:' + tx(e.place));
+  if (desc) L.push('DESCRIPTION:' + tx(desc));
+  if (e.url) L.push('URL:' + e.url);
+  L.push('END:VEVENT', 'END:VCALENDAR');
+  const blob = new Blob([L.map(fold).join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'krgg-' + (String(e.title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40) || 'evenement') + '.ics';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ---------- ajouter ou modifier un évènement du site ---------- */
+export function create(day) {
+  const base = day ? new Date(day + 'T21:00').getTime() : 0;
+  const n = now(), d = new Date(n); d.setHours(21, 0, 0, 0);
+  let s = base || d.getTime();
+  if (s < n + 30 * 6e4) s = addDays(s, 1);
+  form(null, s);
+}
+function form(e, s0) {
+  if (!DATA) return;
+  const st = e ? { id: e.id, title: e.title, kind: kindOf(e), start: e.start, end: e.end, place: e.place, link: e.url || '', desc: e.desc }
+    : { id: '', title: '', kind: 'op', start: s0, end: 0, place: '', link: '', desc: '' };
+  let dirty = false;
+  const z = zone();
+  const m = modal(`${mhead(te(st.id ? 'ev.editT' : 'ev.newT'), 'data-fx')}
+    <form class="ev-f" id="evf" autocomplete="off" novalidate>
+      <label class="field ev-wide"><span>${te('ev.titleL')}</span><input name="title" maxlength="100" required value="${esc(st.title)}" placeholder="${te('ev.titleP')}"></label>
+      <div class="field ev-wide"><span>${te('ev.kindL')}</span><div class="ev-kinds" role="radiogroup" aria-label="${te('ev.kindL')}">${KINDS.map(k => `<button type="button" role="radio" class="k-${k}${k === st.kind ? ' on' : ''}" aria-checked="${k === st.kind}" data-k="${k}"><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</button>`).join('')}</div></div>
+      <label class="field"><span>${te('ev.startL')}</span><input type="datetime-local" name="start" required step="300"><small class="fo-hint" id="evsh" aria-live="polite"></small></label>
+      <label class="field"><span>${te('ev.endL')}</span><input type="datetime-local" name="end" step="300"><small class="fo-hint">${te('ev.endT')}</small></label>
+      <label class="field"><span>${te('ev.placeL')}</span><input name="place" maxlength="120" value="${esc(st.place)}" placeholder="${te('ev.placeP')}"></label>
+      <label class="field"><span>${te('ev.linkL')}</span><input name="link" maxlength="300" inputmode="url" value="${esc(st.link)}" placeholder="https://discord.com/channels/…"></label>
+      <label class="field ev-wide"><span>${te('ev.descL')}</span><textarea name="desc" maxlength="1500" rows="3" placeholder="${te('ev.descP')}">${esc(st.desc)}</textarea></label>
+    </form>
+    <div class="macts"><button type="button" class="btn ghost" data-fx>${te('confirm.cancel')}</button><button type="button" class="btn brass" id="evsave">${st.id ? SV.pencil : SV.plus}<span>${te(st.id ? 'ev.save' : 'ev.add')}</span></button></div>`, 'wide ev-fm', true);
+  const f = $('#evf', m.w);
+  f.start.value = toLocal(st.start);
+  if (st.end) f.end.value = toLocal(st.end);
+  const hint = () => {
+    const v = fromLocal(f.start.value), el = $('#evsh', m.w), tz = z ? t('ev.tz', { z }) : '';
+    if (!Number.isFinite(v)) { el.textContent = tz; el.classList.remove('bad'); return; }
+    const past = v < now() - 36e5 && !(st.id && v === st.start);
+    el.textContent = past ? t('err.event_date') : [v > now() ? t('ev.inCap', { t: dur((v - now()) / 36e5) }) : t('ev.past'), tz].filter(Boolean).join(' · ');
+    el.classList.toggle('bad', past);
+  };
+  hint();
+  f.title.focus();
+  f.addEventListener('input', ev => { dirty = true; if (ev.target === f.start) hint(); });
+  f.addEventListener('submit', ev => ev.preventDefault());
+  m.w.addEventListener('click', async ev => {
+    const kb = ev.target.closest('[data-k]');
+    if (kb) { st.kind = kb.dataset.k; dirty = true; $$('[data-k]', m.w).forEach(b => { const on = b === kb; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); return; }
+    if (ev.target.closest('[data-fx]')) {
+      if (dirty && !await ctx.ask({ title: t('ev.discardQ'), text: t('td.discardT'), ok: t('td.discard'), danger: true })) return;
+      m.close();
+    }
+  });
+  $('#evsave', m.w).addEventListener('click', () => {
+    const v = { id: st.id, title: f.title.value.trim(), kind: st.kind, start: fromLocal(f.start.value), end: f.end.value ? fromLocal(f.end.value) : 0, place: f.place.value.trim(), link: f.link.value.trim(), desc: f.desc.value.trim() };
+    const bad = (msg, el) => { ctx.toast(msg, 'err'); if (el) el.focus(); };
+    if (v.title.length < 2) return bad(t('ev.needTitle'), f.title);
+    if (!Number.isFinite(v.start)) return bad(t('ev.needStart'), f.start);
+    if ((!st.id || v.start !== st.start) && v.start < now() - 36e5) return bad(t('err.event_date'), f.start);
+    if (v.end && (!Number.isFinite(v.end) || v.end <= v.start || v.end - v.start > 7 * 864e5)) return bad(t('err.event_end'), f.end);
+    if (v.link && !/^https:\/\/[^\s<>"']+$/i.test(v.link)) return bad(t('err.event_link'), f.link);
+    m.close();
+    send(v);
+  });
+}
+// envoi : l'évènement s'affiche tout de suite (identifiant provisoire « tmp… »), puis la réponse du script le remplace ;
+// s'il refuse, il est retiré (ou remis comme avant) et la fenêtre se rouvre avec ce qui avait été saisi
+async function send(v) {
+  const payload = { id: v.id || undefined, title: v.title, kind: v.kind, start: v.start, end: v.end, place: v.place, link: v.link, desc: v.desc };
+  const at = now(), cur = v.id ? find(v.id) : null;
+  const next = cur ? { ...cur, title: v.title, kind: v.kind, start: v.start, end: v.end, place: v.place, url: v.link, desc: v.desc, updatedAt: at }
+    : { id: 'tmp' + at.toString(36), src: 'site', title: v.title, desc: v.desc, kind: v.kind, start: v.start, end: v.end, place: v.place, voice: false, status: 'scheduled', count: null, img: '', rec: null, url: v.link, chanUrl: '', by: (ctx.me && ctx.me()) || '?', mine: true, createdAt: at, updatedAt: at };
+  upsert(next); begin();
+  const d = new Date(v.start); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  ctx.toast(t(cur ? 'ev.ok.saved' : 'ev.ok.added'));
+  if (ui) changed(); else { if (ctx.onData) ctx.onData(); location.hash = '#/evenements'; }
+  try {
+    const r = await call('eventSave', payload);
+    if (find(next.id) === next) { if (!cur) DATA.events = DATA.events.filter(a => a.id !== next.id); upsert(r); }
+  } catch (x) {
+    if (find(next.id) === next) { if (cur) upsert(cur); else DATA.events = DATA.events.filter(a => a.id !== next.id); }
+    ctx.toast(errText(x), 'err');
+    form(cur || null, v.start);
+    const f = $('#evf'); if (f) { f.title.value = v.title; f.place.value = v.place; f.link.value = v.link; f.desc.value = v.desc; if (v.end) f.end.value = toLocal(v.end); f.start.value = toLocal(v.start); }
+  } finally { end(); changed(); }
+}
+async function remove(id) {
+  const e = find(id); if (!e) return;
+  if (!await ctx.ask({ title: t('ev.delQ', { t: e.title }), text: t('ev.delT'), ok: t('ev.del'), danger: true })) return;
+  DATA.events = DATA.events.filter(a => a.id !== id); begin(); ctx.toast(t('ev.ok.deleted')); changed();
+  try { await call('eventDelete', { id }); }
+  catch (x) { if (!find(id)) DATA.events.push(e); ctx.toast(errText(x), 'err'); }
+  finally { end(); changed(); }
+}

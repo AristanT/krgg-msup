@@ -493,12 +493,85 @@ function techMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+/* ---------- Démo : évènements (mêmes règles que le script : ceux de Discord en lecture seule, tout membre en ajoute sur le site,
+   chacun modifie ou supprime les siens, un admin tous). Refaits toutes les 6 h pour rester autour d'aujourd'hui. ---------- */
+const EV_KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
+function evSeed() {
+  const now = Date.now();
+  if (M.events && M.events.v === 1 && now - M.events.at < 6 * 36e5) return M.events;
+  const d0 = new Date(now);
+  const at = (dd, h, m = 0) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + dd, h, m).getTime();
+  const tonight = at(0, 21) > now + 36e5 ? 0 : 1;
+  const thu = (4 - d0.getDay() + 7) % 7 || 7;   // prochain jeudi
+  const E = M.events = { v: 1, at: now, list: [] };
+  const dsc = (id, title, kind, start, o = {}) => E.list.push({ id: 'D' + id, src: 'discord', title, kind, start, end: 0, place: '', chan: '', status: 'scheduled', count: 0, img: '', rec: null, desc: '', createdBy: '', creator: '', createdAt: now - 3 * 864e5, ...o });
+  const site = (id, title, kind, start, who, o = {}) => E.list.push({ id: 'DE' + id, src: 'site', title, kind, start, end: 0, place: '', chan: '', status: 'scheduled', count: 0, img: '', rec: null, desc: '', link: '', createdBy: who + '@example.com', createdAt: now - 864e5, ...o });
+  dsc('1', 'Op du soir : push sur Callahan', 'op', at(tonight, 21), { end: at(tonight, 23, 30), place: 'ops-vocal', chan: '1', count: 14, creator: 'Kaelen',
+    desc: 'Rassemblement **20 h 45** dans le vocal. Objectif : reprendre la ligne nord de Callahan.\nPrenez vos kits AT, la logi suit avec les MSUP. Briefing complet dans #annonces.' });
+  dsc('2', 'Convoi logi vers Deadlands', 'logi', at(tonight + 1, 19, 30), { place: 'Deadlands, dépôt d’Abandoned Ward', count: 6, creator: 'Mira', desc: '3 camions de bmats et 2 de MSUP pour les tunnels du front.' });
+  dsc('3', 'Entraînement tank du jeudi', 'train', at(thu, 20, 30), { end: at(thu, 22), place: 'formation', chan: '2', count: 9, creator: 'Ari', rec: { f: 2, i: 1, d: [3], n: null, m: null, md: null, e: 0, c: 0 },
+    desc: 'Chaque jeudi : conduite, tir et communication en équipage. Ouvert à tous les grades.' });
+  dsc('4', 'Réunion des officiers', 'meet', at(4, 21), { place: 'état-major', chan: '3', count: 4, creator: 'Kaelen' });
+  dsc('5', 'Chantier : base bunker à Westgate', 'build', at(6, 18), { end: at(6, 22), place: 'Westgate, Lord’s Mouth', count: 11, creator: 'Dunmore', desc: 'On pose le T2 et les garnisons. Apportez des bmats, le reste est sur place.' });
+  dsc('6', 'Op partisane derrière les lignes', 'op', at(2, 23), { status: 'cancelled', place: 'ops-vocal', chan: '1', count: 3, creator: 'Hadley' });
+  dsc('7', 'Push sur Marban', 'op', at(-3, 20), { end: at(-3, 23), status: 'completed', place: 'ops-vocal', chan: '1', count: 18, creator: 'Kaelen' });
+  dsc('8', 'Farm de salvage à Westgate', 'logi', now - 35 * 6e4, { status: 'active', place: 'farm', chan: '4', count: 5, creator: 'Vosk' });
+  site('1', 'Tuto artillerie pour les recrues', 'train', at(3, 20), 'vosk', { end: at(3, 21, 30), place: 'Salon vocal Formation', desc: 'Calcul des tirs, rôle du spotter, portées. Venez avec un casque.' });
+  site('2', 'Soirée build : tunnels de la ligne est', 'build', at(9, 20, 30), 'ari', { place: 'Callahan’s Passage', link: 'https://krgg.wiki/' });
+  site('3', 'Récap de la guerre 143', 'meet', at(12, 21), 'hadley', { place: 'Vocal général' });
+  return E;
+}
+const evPub = x => {
+  const disc = x.src === 'discord', by = disc ? x.creator : tdWho(x.createdBy);
+  return { id: x.id, src: x.src, title: x.title, desc: x.desc, kind: x.kind, start: x.start, end: x.end, place: x.place, voice: !!x.chan, status: x.status,
+    count: disc ? x.count : null, img: x.img, rec: x.rec, url: disc ? 'https://discord.com/events/815567975603109909/' + x.id.slice(1) : x.link || '',
+    chanUrl: x.chan ? 'https://discord.com/channels/815567975603109909/' + x.chan : '', by: by === '?' ? '' : by, mine: !disc && x.createdBy === me().email,
+    createdAt: x.createdAt, updatedAt: x.updatedAt || x.createdAt };
+};
+function eventMock(a, p, now) {
+  const E = evSeed();
+  const find = id => { const x = E.list.find(o => o.id === id); if (!x) throw new ApiError('not_found'); return x; };
+  const list = () => ({ now, admin: admin(), sync: { on: true, ok: true, at: E.syncAt || now - 4 * 6e4, err: '', n: E.list.filter(x => x.src === 'discord').length, auto: true },
+    events: E.list.filter(x => x.rec || Math.max(x.start, x.end) >= now - 40 * 864e5).map(evPub) });
+  switch (a) {
+    case 'eventList': return list();
+    case 'eventSave': {
+      const v = { title: str(p.title, 2, 100), desc: str(p.desc, 0, 1500), kind: EV_KINDS.includes(p.kind) ? p.kind : 'other', start: Math.round(num(p.start, 1, 1e15) / 6e4) * 6e4,
+        end: p.end ? Math.round(num(p.end, 1, 1e15) / 6e4) * 6e4 : 0, place: str(p.place, 0, 120), link: str(p.link, 0, 300) };
+      if (v.link && !/^https:\/\/[^\s<>"']+$/i.test(v.link)) throw new ApiError('event_link');
+      if (v.end && (v.end <= v.start || v.end - v.start > 7 * 864e5)) throw new ApiError('event_end');
+      let x;
+      if (p.id) {
+        x = find(p.id);
+        if (x.src !== 'site') throw new ApiError('event_discord');
+        if (!admin() && x.createdBy !== me().email) throw new ApiError('forbidden');
+        if (v.start !== x.start && (v.start < now - 36e5 || v.start > now + 366 * 864e5)) throw new ApiError('event_date');
+      } else {
+        if (v.start < now - 36e5 || v.start > now + 366 * 864e5) throw new ApiError('event_date');
+        x = { id: 'DE' + now.toString(36), src: 'site', status: 'scheduled', count: 0, img: '', rec: null, chan: '', createdAt: now, createdBy: me().email };
+        E.list.push(x);
+      }
+      Object.assign(x, v, { updatedAt: now });
+      return evPub(x);
+    }
+    case 'eventDelete': {
+      const x = find(p.id);
+      if (x.src !== 'site') throw new ApiError('event_discord');
+      if (!admin() && x.createdBy !== me().email) throw new ApiError('forbidden');
+      E.list = E.list.filter(o => o !== x); return true;
+    }
+    case 'eventSync': if (!admin()) throw new ApiError('forbidden'); E.syncAt = now; return list();
+  }
+  throw new ApiError('unknown_action');
+}
+
 async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('order')) { const out = orderMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('tech')) { const out = techMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('event')) { const out = eventMock(a, p, now); save(); return wait(out); }
   if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
