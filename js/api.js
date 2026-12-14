@@ -188,13 +188,13 @@ function rng(seed) {
   return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 function skSeed() {
-  if (M.stock && M.stock.v === 4) return M.stock;
+  if (M.stock && M.stock.v === 5) return M.stock;
   const now = Date.now(), H = 36e5, R = rng(143), people = ['Ari', 'Kaelen', 'Vosk', 'Mira'];
   const g = (key, n, scope = '') => ({ key, scope, n });
   // type par hexagone ; Reaching Trail sans type choisi : celui des anciens types de ses stockpiles
-  const st = M.stock = { v: 4, piles: [], journal: [], hexes: [{ hex: 'Deadlands', role: 'front' }, { hex: "Callahan's Passage", role: 'mid' }], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
+  const st = M.stock = { v: 5, piles: [], journal: [], hexes: [{ hex: 'Deadlands', role: 'front' }, { hex: "Callahan's Passage", role: 'mid' }], goals: [g('SoldierSupplies:c', 300), g('Cloth:c', 900), g('MaintenanceSupplies:c', 300), g('RifleAmmo:c', 200), g('Bandages:c', 80),
     g('Shovel:c', 40), g('GasMaskFilter:c', 60), g('LightArtilleryAmmo:c', 150), g('TruckW', 10),
-    g('RifleAmmo:c', 120, 'V:Deadlands|Abandoned Ward'), g('Bandages:c', 40, 'V:Deadlands|Abandoned Ward'), g('Explosive:c', 150, 'H:Deadlands'), g('Cloth:c', 300, 'V:Reaching Trail|Brodytown')] };
+    g('RifleAmmo:c', 120, 'V:Deadlands|Abandoned Ward'), g('Bandages:c', 40, 'V:Deadlands|Abandoned Ward'), g('Explosive:c', 150, 'H:Deadlands'), g('RifleW:c', 30, 'H:Deadlands'), g('HEGrenade:c', 40, 'H:Deadlands'), g('MGAmmo:c', 50, 'H:Deadlands'), g('FirstAidKit:c', 25, 'H:Deadlands'), g('BloodPlasma:c', 30, 'H:Deadlands'), g('StickyBomb:c', 25, 'H:Deadlands'), g('SmokeGrenade:c', 20, 'H:Deadlands'), g('SandbagMaterials:c', 60, 'H:Deadlands'), g('BarbedWireMaterials:c', 40, 'H:Deadlands'), g('MortarAmmo:c', 40, 'H:Deadlands'), g('LightArtilleryAmmo:c', 60, 'H:Deadlands'), g('GasMaskFilter:c', 30, 'H:Deadlands'), g('TruckW', 3, 'H:Deadlands'), g('SoldierSupplies:c', 120, 'V:Deadlands|Abandoned Ward'), g('ATRifleAmmo:c', 30, 'V:Deadlands|Abandoned Ward'), g('MetalBeamMaterials:c', 40, "V:Deadlands|Iron's End"), g('Cloth:c', 300, 'V:Reaching Trail|Brodytown')] };
   SK_SEED.forEach((s, i) => {
     const items = {};
     SK_ITEMS.forEach(c => { if (R() < 0.62) items[c + ':c'] = Math.round(2 + R() * R() * (c === 'Cloth' ? 260 : c === 'SoldierSupplies' ? 120 : 60)); });

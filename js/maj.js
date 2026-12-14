@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-14',
     fr: {
+      t: 'Flatbed et train vers le front',
+      p: [
+        'Sur un hexagone Front et ses villes, le bouton Ajouter au stock s’accompagne de deux boutons : flatbed et train.',
+        'Choisis ton départ : l’outil dit quoi mettre dans le conteneur, en commençant par ce qui manque le plus au front par rapport à ses objectifs.',
+        'Flatbed : choisis un type de stuff ou prends le plus urgent. Train : indique le nombre de conteneurs, chacun a sa liste.',
+        'Pour chaque objet, le stockpile où le prendre, et le bouton Copier la liste pour Discord.'
+      ]
+    },
+    en: {
+      t: 'Flatbed and train to the front',
+      p: [
+        'On a Front hex and its towns, the Add to stock button now comes with two buttons: flatbed and train.',
+        'Pick your departure: the tool tells you what to put in the container, starting with what the front lacks most against its goals.',
+        'Flatbed: choose a type of stuff or take the most urgent. Train: set the number of containers, each one gets its own list.',
+        'For each item, the stockpile to take it from, and a Copy the list button for Discord.'
+      ]
+    },
+    zh: {
+      t: '平板车和火车运往前线',
+      p: [
+        '在前线区域及其城镇页面，“添加库存”按钮旁新增两个按钮：平板车和火车。',
+        '选择出发地：工具会告诉你集装箱里装什么，优先装前线相对目标最缺的物资。',
+        '平板车：选择物资类型，或直接装最紧急的。火车：设置集装箱数量，每个集装箱都有自己的清单。',
+        '每种物品都会标明从哪个仓库取，还有“复制清单”按钮，方便发到 Discord。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-14',
+    fr: {
       t: 'Todolist : plus lisible, même avec de très grandes listes',
       p: [
         'En haut de la page, filtre les todolists par type (Craft, Farm, Déplacer) ou affiche seulement les urgentes.',
@@ -31,36 +61,6 @@ export const MAJ = [
         '打开清单即可放大查看，分为 3 栏：待办、进行中、已完成。可按名称搜索物品。',
         '点击 + 按钮一键确认一个订单，或点击物品查看全部详情。',
         '今天还新增了“活动”页面，位于首页下方。'
-      ]
-    }
-  },
-  {
-    d: '2026-12-14',
-    fr: {
-      t: 'Nouvelle page : Évènements',
-      p: [
-        'Dans le menu, sous Accueil : le calendrier du régiment, avec la liste des prochains évènements à côté.',
-        'Les évènements créés sur le Discord KRGG s’y ajoutent tout seuls, avec le nombre d’intéressés.',
-        'Tu peux aussi ajouter un évènement avec le bouton Ajouter, puis le modifier ou le supprimer quand tu veux.',
-        'Sur l’accueil, les évènements des prochaines 48 h. Depuis leur fiche, ajoute-les à ton agenda en un clic.'
-      ]
-    },
-    en: {
-      t: 'New page: Events',
-      p: [
-        'In the menu, under Home: the regiment calendar, with the list of upcoming events next to it.',
-        'Events created on the KRGG Discord show up by themselves, with the number of people interested.',
-        'You can also add an event with the Add button, then edit or delete it whenever you want.',
-        'On the home page, the events of the next 48 h. From their card, add them to your calendar in one click.'
-      ]
-    },
-    zh: {
-      t: '新页面：活动',
-      p: [
-        '菜单中“首页”下方：团的日历，旁边是即将开始的活动列表。',
-        '在 KRGG Discord 上创建的活动会自动出现，并显示感兴趣的人数。',
-        '你也可以用“添加”按钮添加活动，之后随时修改或删除。',
-        '首页显示未来 48 小时内的活动。在活动详情中一键添加到你的日历。'
       ]
     }
   }

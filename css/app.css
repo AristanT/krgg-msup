@@ -2308,3 +2308,75 @@ small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2
 }
 .td-col{container:tdc / inline-size}
 .td-rows{grid-template-columns:minmax(0,1fr)}
+
+/* ---------- flatbed et train vers le front (js/convoi.js) ---------- */
+/* icônes du jeu (img/convoi.png) : 0 flatbed, 1 locomotive, 2 conteneur */
+.cvi{--s:28px;display:block;flex:none;width:var(--s);height:var(--s);background:url(../img/convoi.png) no-repeat;background-size:calc(var(--s) * 3) var(--s);background-position:calc(var(--c) * var(--s) * -1) 0}
+.cvi.big{--s:38px}
+/* ovale de la barre du haut : Ajouter au stock (la plus grande part), flatbed (camion du menu Logistique), train (locomotive) */
+.tbpill{display:flex;flex:none;border-radius:999px;background:var(--accent);overflow:hidden}
+.tbpill .btn{border-radius:0;background:transparent}
+.tbpill .btn:hover{background:var(--accent-hi)}
+.tbacts .tbpill .btn.ic{padding:0 13px;min-width:48px}
+.tbpill .btn+.btn{box-shadow:inset 1px 0 0 rgba(28,21,18,.22)}
+.tbpill .btn.ic svg{width:22px;height:22px}
+/* fenêtre */
+.mbox.cv{width:min(720px,100%)}
+.cv-t{display:inline-flex;align-items:center;gap:10px}
+.cv-route{display:grid;grid-template-columns:minmax(0,1.25fr) auto minmax(0,1fr);align-items:end;gap:10px;margin-top:16px}
+.cv-ar{height:46px;display:grid;place-items:center;color:var(--text3)}
+.cv-ar svg{width:20px;height:20px}
+.cv-fix{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 14px;border-radius:12px;background:var(--panel2);color:var(--text);font-size:15px;min-width:0}
+.cv-fix svg{width:16px;height:16px;flex:none;color:var(--text3)}
+.cv-fix b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-fix small{color:var(--text3);font-size:13px;white-space:nowrap}
+.cv-fr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.cv-fr:empty{display:none}
+.mbox .cv-warn{flex:1 1 100%;display:flex;align-items:flex-start;gap:8px;margin:2px 0 0;font-size:13px;color:#ffd447}
+.cv-warn svg{width:16px;height:16px;flex:none;margin-top:2px}
+.cv-sec{margin-top:16px}
+.cv-lb{display:block;margin-bottom:6px;font-size:13px;color:var(--text2)}
+.cv-cats{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.cv-cats button{flex:none;width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;background:var(--panel2);color:var(--text2);cursor:pointer}
+.cv-cats button:hover{background:var(--panel3);color:var(--text)}
+.cv-cats button.on{background:var(--paper);color:var(--pink)}
+.cv-cats button svg{width:22px;height:22px}
+.cv-catn{display:grid;margin-left:6px;line-height:1.3;min-width:0}
+.cv-catn b{font-size:14px;color:var(--text)}
+.cv-catn small{font-size:12px;color:var(--text3)}
+.cv-step{display:inline-flex;align-items:center;gap:6px}
+.cv-step .icon-btn{background:var(--panel2);color:var(--text)}
+.cv-step .icon-btn:hover{background:var(--panel3)}
+.cv-num{display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;border-radius:12px;background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line)}
+.cv-num:focus-within{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 1px var(--accent)}
+.cv-num input{width:52px;padding:8px 0;border:0;background:none;text-align:center;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+.cv-num input:focus{box-shadow:none}
+.cv-num input::-webkit-inner-spin-button,.cv-num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.cv-out{display:grid;gap:12px;margin-top:18px}
+.cv-out:empty{display:none}
+.cv-sum{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:10px 14px;border-radius:14px;background:var(--panel2);font-size:14px;color:var(--text2)}
+.cv-sum b{color:var(--text);font-variant-numeric:tabular-nums}
+.cv-box{border-radius:16px;background:var(--bg2)}
+.cv-box h4{display:flex;align-items:center;gap:8px;margin:0;padding:12px 14px 0;font:700 15px var(--f-head)}
+.cv-box h4 small{margin-left:auto;font:600 12px var(--f-body);color:var(--text3);font-variant-numeric:tabular-nums}
+.sk-grid.cv-grid{padding:10px 14px 14px}
+.sk-s.cv-s{cursor:default}
+.cv-g{position:absolute;left:8px;right:8px;top:6px;height:4px;display:flex;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.cv-g i{height:100%;background:#8a817a}
+.cv-g i.add{background:var(--accent)}
+.mbox .cv-note{margin:0;font-size:13px;color:var(--text3)}
+.cv-take h4{margin:0 0 8px;font:700 15px var(--f-head)}
+.cv-tl{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.cv-tl li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;border-radius:12px;background:var(--panel2);font-size:14px;color:var(--text2)}
+.cv-pl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.cv-pl img{width:24px;height:24px}
+.cv-pl b{color:var(--text)}
+.cv-mini{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+.cv-mini>span{display:inline-flex;align-items:center;gap:2px;padding:1px 7px 1px 1px;border-radius:9px;background:var(--bg2);color:var(--text);font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.cv-mini .sk-i{--s:28px}
+.cv-empty{margin:0;padding:14px 16px;border-radius:14px;background:var(--panel2);color:var(--text2);font-size:14px}
+.cv-empty p{margin:0}
+.cv-empty p+p{margin-top:6px}
+.cv-empty .btn{margin-top:10px}
+@media (max-width:900px){.tbacts .tbpill .btn.ic{min-width:0;width:40px;padding:0}}
+@media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}}

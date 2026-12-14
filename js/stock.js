@@ -186,6 +186,17 @@ export function goalGaps(key, scope) {
     .map(g => ({ scope: g.scope, n: g.n, have: stockIn(g.scope, g.key) })).filter(g => g.have < g.n).map(g => ({ ...g, miss: g.n - g.have }));
 }
 
+/* ---------- pour js/convoi.js : flatbed et train vers un hexagone Front ---------- */
+// page d'un hexagone Front (l'hexagone ou une de ses villes) : { hex, hexName, town } (town vide sur la page de l'hexagone), sinon null
+export function frontHere(r) {
+  if (!DATA || !r || r.view || !r.hex) return null;
+  const p = DATA.piles.find(x => x.hs === r.hex && (!r.town || x.ts === r.town));
+  return p && p.role === 'front' ? { hex: p.hex, hexName: p.hexName, town: r.town ? p.town : '' } : null;
+}
+// stockpiles et objectifs, en lecture seule ; fenêtre, en-tête de fenêtre et icône de bâtiment de cette page
+export const convoyData = () => DATA ? { piles: DATA.piles, goals: DATA.goals, off: DATA.off } : null;
+export { modal, mhead, batImg };
+
 /* ---------- types de stockpile ---------- */
 const roleOk = r => ROLES.includes(r);
 // petite icône colorée (menu, listes)

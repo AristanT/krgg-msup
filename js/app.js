@@ -6,6 +6,7 @@ import { EDGE, FULL, MAX_MP, readImage, analyse, measure, isBig, crop, nearest }
 import * as BK from './bunker.js';
 import * as CO from './couts.js';
 import * as SK from './stock.js';
+import * as CV from './convoi.js';
 import * as TD from './todo.js';
 import * as IN from './intel.js';
 import * as CM from './commandes.js';
@@ -67,6 +68,8 @@ const I = {
   // catégories du menu : Front (épées), Logistique (camion), Facilities (usine), Build (marteau) ; commande (bloc-notes), wiki (livre)
   gfront: '<svg viewBox="0 0 24 24"><path d="M4 4l10 10M20 4 10 14M11.5 16.5l5-5M7.5 11.5l5 5M14 14l5.5 5.5M10 14l-5.5 5.5"/></svg>',
   glogi: '<svg viewBox="0 0 24 24"><path d="M2.5 6.5H14V16H2.5zM14 9.5h3.8l3.2 3.6V16H14"/><circle cx="6.5" cy="17.6" r="1.9"/><circle cx="17" cy="17.6" r="1.9"/></svg>',
+  // train vers le front (Stockpile all, hexagone Front) : locomotive à vapeur, même trait que le camion de Logistique
+  train: '<svg viewBox="0 0 24 24"><path d="M3 15.5V5.5h6.5v10"/><path d="M9.5 9h9a2.5 3.25 0 0 1 0 6.5H3"/><path d="M15.2 9 14.6 5.2h3.8L17.8 9"/><path d="M11 9a1.4 1.4 0 0 1 2.8 0"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg>',
   gfac: '<svg viewBox="0 0 24 24"><path d="M3 20.5V11l5.5 3.2V11l5.5 3.2V4h4.5v16.5zM2 20.5h20M7 17.5h2M12 17.5h2"/></svg>',
   gbuild: '<svg viewBox="0 0 24 24"><g transform="rotate(45 12 12)"><rect x="6.5" y="3" width="11" height="4.5" rx="1"/><path d="M12 7.5V21"/></g></svg>',
   order: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>',
@@ -232,6 +235,7 @@ async function boot() {
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
   SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
+  CV.init({ toast, bindTips });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
   EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
@@ -604,6 +608,7 @@ function stockData() {
   stockNav();
   if (S.page === 'home' && $('#view .home')) pageHome();
   if (S.page === 'stock' && $('#ptitle')) { $('#ptitle').textContent = SK.title(S.stock); document.title = SK.title(S.stock) + ' · KRGG HOME'; }
+  if (S.page === 'stock' && !!SK.frontHere(S.stock) !== !!S.skFront) renderActs();   // hexagone Front connu : ovale flatbed / train
 }
 function toggleRail(v) {
   S.rail = v === undefined ? !S.rail : v;
@@ -864,6 +869,13 @@ function pageMap() {
   if (S.query.point) { const p = S.points.find(x => x.id === S.query.point); if (p) focusPoint(p); }
   if (S.go) { const g = S.go; S.go = null; goTo(g); }
 }
+// Stockpile all : « Ajouter au stock » ; sur un hexagone Front (et ses villes), ovale avec le flatbed et le train (js/convoi.js)
+function skActs(b) {
+  S.skFront = !!SK.frontHere(S.stock);
+  if (!S.skFront) return b('skadd', I.plus, 'sk.add', 'brass');
+  const ic = (id, svg, k) => `<button class="btn brass ic" id="${id}" title="${te(k)}" aria-label="${te(k)}">${svg}</button>`;
+  return `<div class="tbpill" role="group" aria-label="${te('cv.group')}">${b('skadd', I.plus, 'sk.add', 'brass')}${ic('skflat', I.glogi, 'cv.flat')}${ic('sktrain', I.train, 'cv.train')}</div>`;
+}
 // boutons d'ajout dans la barre du haut quand la carte est ouverte : structure pour tous, réserve MSUP pour les admins
 function renderActs() {
   const box = $('#tbacts'); if (!box) return;
@@ -871,13 +883,14 @@ function renderActs() {
   box.innerHTML = S.page === 'map'
     ? `<button class="btn brass" id="addbtn" title="${te('map.add')}" aria-label="${te('map.add')}">${I.plus}<span>${te('map.addShort')}</span></button>${isAdmin() ? `<button class="btn" id="addres" title="${te('res.add')}" aria-label="${te('res.add')}"><img src="img/msup.png" alt=""><span>${te('res.addShort')}</span></button>` : ''}`
     : S.page === 'bunker' ? b('bknew', I.plus, 'bk.new', 'brass') + b('bkplans', I.folder, 'bk.plans') + b('bkshare', I.link, 'bk.share') + b('bkimg', I.image, 'bk.image')
-    : S.page === 'stock' ? b('skadd', I.plus, 'sk.add', 'brass')
+    : S.page === 'stock' ? skActs(b)
     : S.page === 'intel' ? b('itnew', I.image, 'it.import', 'brass') + b('itnoteb', I.info, 'it.noteBtn')
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
     : S.page === 'events' ? b('evnew', I.plus, 'ev.newShort', 'brass')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
+  if ($('#skflat')) { $('#skflat').addEventListener('click', () => CV.open('flat', S.stock)); $('#sktrain').addEventListener('click', () => CV.open('train', S.stock)); }
   if ($('#itnew')) { $('#itnew').addEventListener('click', () => IN.startImport()); $('#itnoteb').addEventListener('click', () => IN.showNote()); }
   if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
   if ($('#fonew')) $('#fonew').addEventListener('click', () => CM.create());
