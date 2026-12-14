@@ -1,10 +1,12 @@
 /* KRGG HOME - API (Google Apps Script)
    A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu).
-   Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles), jamais dans le repo. */
+   Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles,
+   evenements du serveur), jamais dans le repo. */
 
 /* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
    (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
-   Le bot, facultatif, ne sert qu'aux noms et couleurs des roles. ---------- */
+   Le bot, facultatif, sert aux noms et couleurs des roles et aux evenements du serveur (page Evenements). S'il est bloque, il passe par
+   le relais facultatif DISCORD_RELAY (Cloudflare Worker, outils/discord-relay.js). ---------- */
 const DC_CLIENT_ID = '1580670637133795526';
 const DC_GUILD = '815567975603109909';                      // serveur Discord KRGG
 const DC_OWNER = '882630896421863524';                      // proprietaire de l'appli : toujours admin
@@ -39,7 +41,9 @@ const HEAD = {
   Historique: ['date', 'email', 'pseudo', 'structure_id', 'structure', 'action', 'msup_estime_avant', 'msup', 'conso', 'ajout_estime', 'guerre'],
   Config: ['cle', 'valeur'],
   Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par'],
-  Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre']
+  Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre'],
+  Evenements: ['id', 'source', 'titre', 'description', 'type', 'debut', 'fin', 'lieu', 'salon', 'statut', 'interesses', 'image', 'lien', 'repetition',
+    'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par']
 };
 
 /* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
@@ -95,7 +99,7 @@ function onEdit() {
 // a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'FO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'FO', 'EV'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -127,6 +131,7 @@ function route_(req) {
   if (String(a).indexOf('todo') === 0) return todo_(u, a, req);   // todolists : tout membre voit et valide, les admins gerent
   if (String(a).indexOf('order') === 0) return order_(u, a, req); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
+  if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
@@ -344,10 +349,20 @@ function discordTest() {
       Logger.log('Grade affiche : ' + (rk ? rk.n : 'aucun (admin d\'office quand meme)'));
     }
   } else Logger.log('Info - lecture de la fiche non testable ici : essaie la connexion sur le site');
-  if (!tok) Logger.log('Info - pas de bot (facultatif) : noms des grades par defaut, sans couleur');
+  const relay = String(all.DISCORD_RELAY || '').trim();
+  if (relay) Logger.log('Info - relais Discord : ' + relay + (String(all.DISCORD_RELAY_KEY || '').trim() ? '' : ' (PROBLEME : DISCORD_RELAY_KEY absent)'));
+  CacheService.getScriptCache().remove('dc_direct_ko');
+  if (!tok && !relay) Logger.log('Info - pas de bot (facultatif) : noms des grades par defaut, sans couleur ; page Evenements sans les evenements Discord');
   else {
-    const r = dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true });
-    Logger.log((r.code === 200 ? 'OK - ' : 'Info - ') + 'Noms et couleurs des roles par le bot : ' + (r.code === 200 ? r.json.length + ' roles' : 'indisponibles (' + r.code + '), noms par defaut utilises'));
+    const r = dcBotGet_('/guilds/' + DC_GUILD + '/roles');
+    Logger.log((r.code === 200 ? 'OK - ' : 'Info - ') + 'Noms et couleurs des roles par le bot' + dcVia_(r) + ' : ' + (r.code === 200 ? r.json.length + ' roles' : 'indisponibles (' + dcWhy_(r) + '), noms par defaut utilises'));
+    // evenements du serveur (onglet Evenements de Discord) : page Evenements du site
+    const ev = dcBotGet_('/guilds/' + DC_GUILD + '/scheduled-events?with_user_count=true');
+    if (ev.code === 200 && Array.isArray(ev.json)) say(true, 'Evenements Discord lus par le bot' + dcVia_(ev) + ' : ' + ev.json.length + ' a venir');
+    else say(false, 'Evenements Discord : ' + dcWhy_(ev) + (dcBlocked_(ev) && !relay ? ' : installer le relais (DISCORD_RELAY, voir outils/discord-relay.js)' : ''));
+    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'evenementsSync'; })) {
+      Logger.log('Info - evenements Discord relus a l\'ouverture de la page (toutes les 15 min au plus) : lancer evenementsSetup() pour les relire toutes les ' + EV_EVERY_MIN + ' min');
+    }
   }
   CacheService.getScriptCache().remove('dc_roles');
   Logger.log('Fin du test : si tout est OK, reconnecte-toi sur le site.');
@@ -355,6 +370,34 @@ function discordTest() {
 
 const dcSecret_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_CLIENT_SECRET') || '').trim();
 const dcBot_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_BOT_TOKEN') || '').trim();
+const dcRelayUrl_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY') || '').trim().replace(/\/+$/, '');
+const dcBotOn_ = () => !!(dcBot_() || dcRelayUrl_());
+const dcBlocked_ = r => !!r && r.code === 403 && !!r.json && r.json.code === 40333;
+const dcVia_ = r => (r && r.via === 'relay' ? ' (par le relais)' : '');
+const dcRelayKo_ = r => !!r && r.via === 'relay' && !!r.json && r.json.message === 'relay_key';
+const dcWhy_ = r => (dcBlocked_(r) ? 'Discord bloque le bot appele depuis le script Google (40333)' : dcRelayKo_(r) ? 'cle du relais refusee (DISCORD_RELAY_KEY differente de RELAY_KEY du Worker)'
+  : !r || !r.code ? 'Discord ne repond pas' : 'reponse ' + r.code + (r.text ? ' ' + r.text : ''));
+
+/* Lecture par le bot (GET, chemin de l'API Discord) : appel direct, sinon par le relais quand Discord bloque le script Google (40333).
+   Relais facultatif : Cloudflare Worker (outils/discord-relay.js) qui garde le token du bot ; proprietes DISCORD_RELAY (adresse du Worker)
+   et DISCORD_RELAY_KEY (cle partagee avec le Worker). Appel direct bloque : relais seul pendant 6 h. */
+function dcBotGet_(path) {
+  const relay = dcRelayUrl_(), key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  let r = null;
+  if (dcBot_() && !(relay && cacheGet1_('dc_direct_ko'))) {
+    r = dcFetch_(DC_API + path, { bot: true });
+    r.via = 'direct';
+    if (!relay || !(dcBlocked_(r) || !r.code)) return r;
+    if (dcBlocked_(r)) { try { cache_().put('dc_direct_ko', '1', 21600); } catch (e) { /* nouvel essai direct la prochaine fois */ } }
+  }
+  if (!relay) return r || { code: 0, json: null, text: '', via: '' };
+  let x;
+  try { x = UrlFetchApp.fetch(relay + '/?p=' + encodeURIComponent(path), { headers: { 'X-KRGG-Key': key }, muteHttpExceptions: true }); }
+  catch (e) { return { code: 0, json: null, text: '', via: 'relay' }; }
+  let j = null;
+  try { j = JSON.parse(x.getContentText()); } catch (e) { j = null; }
+  return { code: x.getResponseCode(), json: j, text: String(x.getContentText() || '').slice(0, 200), via: 'relay' };
+}
 
 // reponse de Discord : Discord absent, jeton refuse (se reconnecter), ou bloque (40333)
 function dcCheck_(r) {
@@ -424,7 +467,7 @@ function dcRoles_() {
   const c = CacheService.getScriptCache(), hit = cacheGet1_('dc_roles');
   if (hit) { try { DC_ROLES_ = JSON.parse(hit); return DC_ROLES_; } catch (e) { DC_ROLES_ = null; } }
   const m = {};
-  const r = dcBot_() ? dcFetch_(DC_API + '/guilds/' + DC_GUILD + '/roles', { bot: true }) : { code: 0 };
+  const r = dcBotOn_() ? dcBotGet_('/guilds/' + DC_GUILD + '/roles') : { code: 0 };
   if (r.code === 200 && Array.isArray(r.json)) {
     r.json.forEach(function (x) {
       const col = Number((x.colors && x.colors.primary_color) || x.color || 0);
@@ -1847,6 +1890,312 @@ function orderDelete_(u, req) {
   });
 }
 
+/* ---------- Evenements ----------
+   Calendrier de la guilde (page Evenements du site) :
+   - Discord : evenements de l'onglet Evenements du serveur KRGG, lus par le bot (ou par son relais, voir dcBotGet_). Relus toutes les
+     EV_EVERY_MIN minutes par le declencheur evenementsSync (lancer evenementsSetup() une fois depuis l'editeur ; evenementsStop() l'arrete),
+     et sans declencheur a l'ouverture de la page quand la derniere lecture date de plus de 15 min. Un evenement qui disparait de Discord
+     avant son debut est annule, apres : termine. Lecture seule sur le site (il se modifie sur Discord) ; type devine d'apres le titre.
+   - Site : tout membre valide en ajoute ; chacun modifie ou supprime les siens, un admin tous.
+   Onglet Evenements du Sheet principal (cache EV), textes enregistres comme du texte (apostrophe invisible devant). Pas vide en fin de
+   guerre : la guilde continue entre deux guerres. Le site recoit les evenements des 40 derniers jours, ceux a venir et les repetitions. */
+const EV_KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
+const EV_EVERY_MIN = 10;          // declencheur evenementsSync (1, 5, 10, 15 ou 30)
+const EV_LAZY = 15 * 6e4;         // sans declencheur : relu a l'ouverture de la page si la derniere lecture date de plus de 15 min...
+const EV_RETRY = 5 * 6e4;         // ... et pas plus d'un essai toutes les 5 min
+const EV_PAST = 40 * 864e5;       // evenements passes envoyes au site
+const EV_MAX_LEN = 7 * 864e5;     // duree maximale d'un evenement du site
+const EV_AHEAD = 366 * 864e5;     // debut au plus 1 an a l'avance
+const EV_STATUS = { 1: 'scheduled', 2: 'active', 3: 'completed', 4: 'cancelled' };
+// type d'un evenement Discord devine d'apres son titre et sa description (francais et anglais, sans accents), dans cet ordre
+const EV_GUESS = [
+  ['train', /\b(entrainements?|trainings?|formations?|tutos?|tutoriels?|tutorials?|exercices?|drills?|academie|academy)\b/],
+  ['meet', /\b(reunions?|meetings?|briefings?|debriefings?|debrief|ag|assemblees?|conseils?|votes?|recap|bilan)\b/],
+  ['build', /\b(builds?|building|constructions?|chantiers?|bunkers?|tunnels?|fortifications?|fortif|bb)\b/],
+  ['logi', /\b(logi|logis|logistique|logistics?|convois?|convoys?|ravitaillements?|ravito|supply|supplies|farm|farming|salvage|scrap|raffinerie|refinery|msup|stockpiles?)\b/],
+  ['op', /\b(op|ops|ope|opes|operations?|attaques?|assauts?|offensives?|defense|defence|push|raids?|front|qrf|partisans?|combat)\b/]
+];
+
+function event_(u, a, req) {
+  switch (a) {
+    case 'eventList': return eventList_(u);
+    case 'eventSave': return eventSave_(u, req);     // nouvel evenement du site ; modifier : son auteur ou un admin
+    case 'eventDelete': return eventDelete_(u, req); // son auteur ou un admin
+  }
+  if (u.role !== 'admin') throw new Error('forbidden');
+  if (a === 'eventSync') { eventsSync_(false); return eventList_(u); } // admins : relire Discord tout de suite
+  throw new Error('unknown_action');
+}
+
+function evRows_() {
+  return rows_('Evenements').map(function (r, i) {
+    return {
+      row: i + 2, id: String(r[0]), src: String(r[1]) === 'discord' ? 'discord' : 'site', title: String(r[2] || ''), desc: String(r[3] || ''),
+      kind: EV_KINDS.indexOf(String(r[4])) >= 0 ? String(r[4]) : 'other', start: ms_(r[5]), end: ms_(r[6]), place: String(r[7] || ''), chan: String(r[8] || ''),
+      status: String(r[9] || 'scheduled'), count: Number(r[10]) || 0, img: String(r[11] || ''), link: String(r[12] || ''), rec: String(r[13] || ''),
+      createdAt: ms_(r[14]), createdBy: String(r[15] || ''), creator: String(r[16] || ''), updatedAt: ms_(r[17]), updatedBy: String(r[18] || '')
+    };
+  }).filter(function (x) { return x.id; });
+}
+
+// texte : toujours enregistre comme du texte (apostrophe devant, invisible), jamais pris pour un nombre, une date ou une formule
+function evTx_(s) {
+  s = String(s === undefined || s === null ? '' : s);
+  return s ? "'" + s : '';
+}
+function evRow_(x) {
+  const d = function (v) { return v ? new Date(v) : ''; };
+  return [x.id, x.src, evTx_(x.title), evTx_(x.desc), x.kind, d(x.start), d(x.end), evTx_(x.place), evTx_(x.chan), x.status, Number(x.count) || 0,
+    evTx_(x.img), evTx_(x.link), evTx_(x.rec), d(x.createdAt), evTx_(x.createdBy), evTx_(x.creator), d(x.updatedAt), evTx_(x.updatedBy)];
+}
+
+// jamais d'adresse ni d'identifiant Discord : nom sur le serveur (celui enregistre si la personne n'utilise pas KRGG HOME)
+function evPub_(x, u) {
+  const disc = x.src === 'discord';
+  let rec = null;
+  if (x.rec) { try { rec = JSON.parse(x.rec); } catch (e) { rec = null; } }
+  const by = who_(x.createdBy);
+  return {
+    id: x.id, src: x.src, title: x.title, desc: x.desc, kind: x.kind, start: x.start, end: x.end, place: x.place, voice: !!x.chan, status: x.status,
+    count: disc ? x.count : null, img: x.img, rec: rec,
+    url: disc ? 'https://discord.com/events/' + DC_GUILD + '/' + x.id.slice(1) : x.link,
+    chanUrl: x.chan ? 'https://discord.com/channels/' + DC_GUILD + '/' + x.chan : '',
+    by: !by || by === '?' ? x.creator : by, mine: !disc && x.createdBy === u.email, createdAt: x.createdAt, updatedAt: x.updatedAt
+  };
+}
+
+function evFind_(id) {
+  const x = evRows_().filter(function (o) { return o.id === String(id || ''); })[0];
+  if (!x) throw new Error('not_found');
+  return x;
+}
+
+function evWrite_(x) {
+  const sh = sheet_('Evenements');
+  if (x.row) sh.getRange(x.row, 1, 1, HEAD.Evenements.length).setValues([evRow_(x)]);
+  else sh.appendRow(evRow_(x));
+}
+
+// etat de la derniere lecture de Discord (propriete EV_SYNC) : at (reussie), try (essai), ok, err, n (evenements lus), trig (par le declencheur)
+function evState_() {
+  let st = null;
+  try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty('EV_SYNC') || 'null'); } catch (e) { st = null; }
+  return st && typeof st === 'object' ? st : {};
+}
+function evSave_(st) {
+  try { PropertiesService.getScriptProperties().setProperty('EV_SYNC', JSON.stringify(st)); } catch (e) { /* garde pour cet appel */ }
+  return st;
+}
+
+// evenements des 40 derniers jours, a venir et repetes ; sans declencheur, Discord relu ici si la derniere lecture date de plus de 15 min
+function eventList_(u) {
+  let st = evState_();
+  const now = Date.now();
+  if (dcBotOn_() && now - (Number(st.at) || 0) > EV_LAZY && now - (Number(st.try) || 0) > EV_RETRY) {
+    try { st = eventsSync_(false); } catch (e) { console.warn('Evenements Discord : ' + e); }
+  }
+  const from = now - EV_PAST;
+  const list = cached_('EV', evRows_).filter(function (x) { return x.rec || Math.max(x.start, x.end) >= from; });
+  return {
+    now: Date.now(), admin: u.role === 'admin',
+    sync: { on: dcBotOn_(), ok: !!st.ok, at: Number(st.at) || 0, err: String(st.err || ''), n: Number(st.n) || 0, auto: now - (Number(st.trig) || 0) < 3 * EV_EVERY_MIN * 6e4 },
+    events: list.map(function (x) { return evPub_(x, u); })
+  };
+}
+
+function eventSave_(u, req) {
+  const v = {
+    title: str_(req.title, 2, 100), desc: str_(req.desc, 0, 1500), kind: EV_KINDS.indexOf(String(req.kind || '')) >= 0 ? String(req.kind) : 'other',
+    start: Math.round(num_(req.start, 1, 1e15) / 6e4) * 6e4, end: req.end ? Math.round(num_(req.end, 1, 1e15) / 6e4) * 6e4 : 0,
+    place: str_(req.place, 0, 120), link: str_(req.link, 0, 300)
+  };
+  if (v.link && !/^https:\/\/[^\s<>"']+$/i.test(v.link)) throw new Error('event_link');
+  if (v.end && (v.end <= v.start || v.end - v.start > EV_MAX_LEN)) throw new Error('event_end');
+  return locked_(function () {
+    dirty_('EV');
+    const now = Date.now();
+    let x;
+    if (req.id) {
+      x = evFind_(req.id);
+      if (x.src !== 'site') throw new Error('event_discord');
+      if (u.role !== 'admin' && x.createdBy !== u.email) throw new Error('forbidden');
+      // date changee : pas dans le passe (1 h de marge), au plus 1 an ; date gardee : un evenement passe se corrige quand meme
+      if (v.start !== x.start && (v.start < now - 36e5 || v.start > now + EV_AHEAD)) throw new Error('event_date');
+    } else {
+      if (v.start < now - 36e5 || v.start > now + EV_AHEAD) throw new Error('event_date');
+      x = {
+        row: 0, id: 'E' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), src: 'site', status: 'scheduled', count: 0, img: '', rec: '', chan: '',
+        createdAt: now, createdBy: u.email, creator: u.pseudo
+      };
+    }
+    x.title = v.title; x.desc = v.desc; x.kind = v.kind; x.start = v.start; x.end = v.end; x.place = v.place; x.link = v.link;
+    x.updatedAt = now; x.updatedBy = u.email;
+    evWrite_(x);
+    return evPub_(x, u);
+  });
+}
+
+function eventDelete_(u, req) {
+  return locked_(function () {
+    dirty_('EV');
+    const x = evFind_(req.id);
+    if (x.src !== 'site') throw new Error('event_discord');
+    if (u.role !== 'admin' && x.createdBy !== u.email) throw new Error('forbidden');
+    sheet_('Evenements').deleteRow(x.row);
+    return true;
+  });
+}
+
+/* Lecture des evenements du serveur Discord par le bot : nouveaux ajoutes, modifies mis a jour, disparus annules (avant leur debut)
+   ou termines (apres). trig : appel du declencheur. Renvoie l'etat de la lecture (EV_SYNC). */
+function eventsSync_(trig) {
+  const st = evState_(), now = Date.now();
+  st.try = now;
+  if (trig) st.trig = now;
+  evSave_(st);
+  if (!dcBotOn_()) { st.ok = false; st.err = 'no_bot'; return evSave_(st); }
+  const r = dcBotGet_('/guilds/' + DC_GUILD + '/scheduled-events?with_user_count=true');
+  if (r.code !== 200 || !Array.isArray(r.json)) {
+    st.ok = false; st.err = dcBlocked_(r) ? 'blocked' : dcRelayKo_(r) ? 'relay_key' : r.code === 401 || r.code === 403 ? 'auth' : 'down';
+    return evSave_(st);
+  }
+  const list = r.json.filter(function (e) { return e && e.id; });
+  const chans = evChans_(list);
+  const roles = list.some(function (e) { return /<@&\d+>/.test(e.description || ''); }) ? dcRoles_() : {};
+  locked_(function () {
+    dirty_('EV');
+    const rows = evRows_(), by = {}, seen = {}, add = [], sh = sheet_('Evenements'), W = HEAD.Evenements.length;
+    rows.forEach(function (x) { by[x.id] = x; });
+    list.forEach(function (e) {
+      const v = evDiscord_(e, chans, roles), old = by[v.id];
+      seen[v.id] = true;
+      if (!old) { v.createdAt = now; v.updatedAt = now; v.updatedBy = ''; add.push(evRow_(v)); return; }
+      if (evSame_(old, v)) return;
+      v.row = old.row; v.createdAt = old.createdAt; v.updatedAt = now; v.updatedBy = '';
+      sh.getRange(old.row, 1, 1, W).setValues([evRow_(v)]);
+    });
+    rows.forEach(function (x) {
+      if (x.src !== 'discord' || seen[x.id] || (x.status !== 'scheduled' && x.status !== 'active')) return;
+      x.status = now < x.start ? 'cancelled' : 'completed';
+      x.updatedAt = now;
+      sh.getRange(x.row, 1, 1, W).setValues([evRow_(x)]);
+    });
+    if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, W).setValues(add);
+  });
+  st.ok = true; st.err = ''; st.at = Date.now(); st.n = list.length;
+  return evSave_(st);
+}
+
+// evenement Discord -> donnees de l'onglet
+function evDiscord_(e, chans, roles) {
+  const ch = e.channel_id ? String(e.channel_id) : '', meta = e.entity_metadata || {}, cr = e.creator || {};
+  const title = String(e.name || '').slice(0, 100), desc = evMentions_(String(e.description || ''), chans, roles).slice(0, 1500);
+  const place = Number(e.entity_type) === 3 ? String(meta.location || '') : ch ? String(chans[ch] || '') : '';
+  return {
+    id: 'D' + String(e.id), src: 'discord', title: title, desc: desc, kind: evGuess_(title + ' ' + desc),
+    start: evMs_(e.scheduled_start_time), end: evMs_(e.scheduled_end_time), place: place.slice(0, 120), chan: ch,
+    status: EV_STATUS[Number(e.status)] || 'scheduled', count: Number(e.user_count) || 0,
+    img: e.image ? 'https://cdn.discordapp.com/guild-events/' + String(e.id) + '/' + String(e.image) + '.png?size=600' : '',
+    link: '', rec: e.recurrence_rule ? JSON.stringify(evRec_(e.recurrence_rule)) : '',
+    createdBy: e.creator_id ? 'd:' + String(e.creator_id) : '', creator: String(cr.global_name || cr.username || '').slice(0, 32)
+  };
+}
+
+function evMs_(v) {
+  const n = v ? Date.parse(v) : 0;
+  return isFinite(n) && n > 0 ? Math.round(n / 1000) * 1000 : 0;
+}
+
+// repetition Discord (recurrence_rule) : f frequence (0 annuelle, 1 mensuelle, 2 hebdomadaire, 3 quotidienne), i intervalle,
+// d jours de la semaine (0 = lundi), n n-ieme jour du mois ({ n, day }), m mois, md jours du mois, e fin, c nombre de fois
+function evRec_(rr) {
+  return {
+    f: Number(rr.frequency), i: Math.max(1, Number(rr.interval) || 1), d: Array.isArray(rr.by_weekday) ? rr.by_weekday : null,
+    n: Array.isArray(rr.by_n_weekday) ? rr.by_n_weekday : null, m: Array.isArray(rr.by_month) ? rr.by_month : null,
+    md: Array.isArray(rr.by_month_day) ? rr.by_month_day : null, e: evMs_(rr.end), c: Number(rr.count) || 0
+  };
+}
+
+// meme contenu (dates a la seconde pres) : pas de reecriture inutile
+function evSame_(a, b) {
+  const s = function (v) { return Math.round((Number(v) || 0) / 1000); };
+  return ['title', 'desc', 'kind', 'place', 'chan', 'status', 'img', 'rec', 'createdBy', 'creator'].every(function (k) { return String(a[k] || '') === String(b[k] || ''); })
+    && s(a.start) === s(b.start) && s(a.end) === s(b.end) && (Number(a.count) || 0) === (Number(b.count) || 0);
+}
+
+// mentions Discord lisibles : <@id> -> @nom (membre de KRGG HOME), <@&id> -> @role, <#id> -> #salon, emojis du serveur -> :nom: ;
+// les dates <t:...> restent : le site les affiche dans le fuseau horaire de chacun
+function evMentions_(s, chans, roles) {
+  const N = names_();
+  return s.replace(/<@!?(\d+)>/g, function (m, id) { return '@' + (N['d:' + id] || 'membre'); })
+    .replace(/<@&(\d+)>/g, function (m, id) {
+      const k = DC_RANKS.filter(function (x) { return x[0] === id; })[0];
+      return '@' + ((roles[id] && roles[id].n) || (k && k[1]) || DC_NAMES[id] || 'role');
+    })
+    .replace(/<#(\d+)>/g, function (m, id) { return '#' + (chans[id] || 'salon'); })
+    .replace(/<a?:(\w+):\d+>/g, ':$1:');
+}
+
+function evGuess_(s) {
+  let f = String(s || '').toLowerCase();
+  try { f = f.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) { /* sans accents retires */ }
+  for (let i = 0; i < EV_GUESS.length; i++) if (EV_GUESS[i][1].test(f)) return EV_GUESS[i][0];
+  return 'other';
+}
+
+// noms des salons (lieu des evenements vocaux, mentions #salon) : lus par le bot au plus une fois par heure, gardes 6 h
+function evChans_(list) {
+  const want = {};
+  list.forEach(function (e) {
+    if (e.channel_id) want[String(e.channel_id)] = true;
+    String(e.description || '').replace(/<#(\d+)>/g, function (m, id) { want[id] = true; return m; });
+  });
+  let c = null;
+  try { c = JSON.parse(cacheGet1_('dc_chans') || 'null'); } catch (e) { c = null; }
+  if (!c || typeof c !== 'object' || !c.m) c = { m: {}, at: 0 };
+  const miss = Object.keys(want).some(function (id) { return !c.m[id]; });
+  if (!miss || Date.now() - c.at < 36e5) return c.m;
+  const r = dcBotGet_('/guilds/' + DC_GUILD + '/channels');
+  c.at = Date.now();
+  if (r.code === 200 && Array.isArray(r.json)) {
+    c.m = {};
+    r.json.forEach(function (x) { if (x && x.id) c.m[String(x.id)] = String(x.name || ''); });
+  }
+  try { cache_().put('dc_chans', JSON.stringify(c), 21600); } catch (e) { /* trop gros ou cache en panne : relus la prochaine fois */ }
+  return c.m;
+}
+
+/* Declencheur : evenements Discord relus toutes les EV_EVERY_MIN minutes. Lancer evenementsSetup() une fois depuis l'editeur Apps Script
+   (et apres chaque changement de EV_EVERY_MIN) ; evenementsStop() l'arrete (la page relit alors Discord a l'ouverture, 15 min au plus). */
+function evenementsSetup() {
+  evenementsStop();
+  ScriptApp.newTrigger('evenementsSync').timeBased().everyMinutes(EV_EVERY_MIN).create();
+  const st = eventsSync_(true);
+  Logger.log(st.ok ? 'OK - ' + st.n + ' evenements Discord lus, puis toutes les ' + EV_EVERY_MIN + ' min'
+    : 'PROBLEME - evenements Discord : ' + evErr_(st.err) + ' (le declencheur est en place et reessaiera)');
+}
+
+function evenementsStop() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'evenementsSync') ScriptApp.deleteTrigger(t);
+  });
+}
+
+function evenementsSync() {
+  const st = eventsSync_(true);
+  if (!st.ok) console.warn('Evenements Discord : ' + evErr_(st.err));
+}
+
+function evErr_(k) {
+  return ({
+    no_bot: 'pas de bot (DISCORD_BOT_TOKEN) ni de relais (DISCORD_RELAY)',
+    blocked: 'Discord bloque le bot appele depuis le script Google (40333) : installer le relais (outils/discord-relay.js)',
+    auth: 'token du bot refuse : refais Reset Token (portail Discord > Bot) et recolle-le dans DISCORD_BOT_TOKEN (ou dans le relais)',
+    relay_key: 'cle du relais refusee : DISCORD_RELAY_KEY doit etre la meme phrase que RELAY_KEY dans le Worker',
+    down: 'Discord ne repond pas, nouvel essai plus tard'
+  })[k] || String(k || '?');
+}
+
 /* ---------- Discord : un message par hexagone (carte + liste par sous-region), mis a jour par un webhook ----------
    Installation (une fois) :
    1. Apps Script > Services (+) > Google Slides API > Ajouter : dessine les cartes. Sans ce service, les messages partent sans carte.
@@ -2341,6 +2690,7 @@ function prefetch_(sid, a) {
   else if (a === 'todoList') fam.push('TD');
   else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK');
+  else if (a === 'eventList') fam.push('EV');
   const keys = ['dc_roles'];
   if (sid) keys.push('s_' + sid);
   fam.forEach(function (k) { cacheKeys_(k).forEach(function (x) { keys.push(x); }); });
