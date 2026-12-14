@@ -307,10 +307,32 @@ function tdSeed() {
   mk('DT3', 'farm', 'Salvage pour les bmats', 'Raffinerie de Brodytown.', { place: BT }, [
     { key: 'Cloth:c', n: 2500, raw: 5000 }, { key: 'Wood:c', n: 400, raw: 8000 }], 8, 'ari@example.com');
   mk('DT4', 'craft', 'Défense de Mousetrap', '', {}, [{ key: 'BarbedWireMaterials:c', n: 10, urgent: false, mpf: false, fac: true }], null, 'ari@example.com');
+  mk('DT5', 'craft', 'Commande de guerre', 'Grosse commande pour toute la semaine.', {}, [{"key": "PistolAmmo:c", "n": 4, "urgent": false, "mpf": false, "fac": true}, {"key": "RifleHeavyW:c", "n": 36, "urgent": true, "mpf": true, "fac": false}, {"key": "MGW:c", "n": 36, "urgent": true, "mpf": true, "fac": false}, {"key": "RifleLightW:c", "n": 36, "urgent": false, "mpf": true, "fac": true}, {"key": "RifleW:c", "n": 36, "urgent": false, "mpf": false, "fac": true}, {"key": "GrenadeW:c", "n": 4, "urgent": false, "mpf": true, "fac": false}, {"key": "AssaultRifleAmmo:c", "n": 8, "urgent": false, "mpf": true, "fac": false}, {"key": "ShotgunAmmo:c", "n": 18, "urgent": false, "mpf": true, "fac": true}, {"key": "ATRPGW:c", "n": 12, "urgent": false, "mpf": true, "fac": true}, {"key": "RpgW:c", "n": 4, "urgent": true, "mpf": false, "fac": true}, {"key": "HEGrenade:c", "n": 18, "urgent": false, "mpf": false, "fac": true}, {"key": "MortarAmmoFlame:c", "n": 27, "urgent": false, "mpf": true, "fac": true}, {"key": "ATRPGHeavyW:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "MGTW:c", "n": 8, "urgent": false, "mpf": true, "fac": true}, {"key": "SurfaceWaterMine:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "WaterWallMaterials:c", "n": 9, "urgent": false, "mpf": false, "fac": true}, {"key": "DepthChargeAmmo:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "BattleTankAAAmmo:c", "n": 36, "urgent": false, "mpf": false, "fac": true}, {"key": "HeavyArtilleryAmmo:c", "n": 8, "urgent": false, "mpf": true, "fac": true}, {"key": "BomberAmmo:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "MaceW:c", "n": 12, "urgent": false, "mpf": true, "fac": true}, {"key": "TankMine:c", "n": 18, "urgent": false, "mpf": true, "fac": true}, {"key": "Bayonet:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "SatchelChargeT:c", "n": 12, "urgent": false, "mpf": true, "fac": true}, {"key": "FlameBackpackW:c", "n": 4, "urgent": false, "mpf": true, "fac": false}, {"key": "Petrol:c", "n": 9, "urgent": false, "mpf": true, "fac": true}, {"key": "FacilityMaterials4:c", "n": 8, "urgent": false, "mpf": false, "fac": true}, {"key": "Diesel:c", "n": 18, "urgent": false, "mpf": false, "fac": true}, {"key": "FacilityMaterials6:c", "n": 36, "urgent": false, "mpf": true, "fac": false}, {"key": "TraumaKit:c", "n": 12, "urgent": false, "mpf": false, "fac": true}, {"key": "SoldierSupplies:c", "n": 18, "urgent": false, "mpf": false, "fac": true}, {"key": "BloodPlasma:c", "n": 9, "urgent": false, "mpf": false, "fac": true}, {"key": "MedicUniformW:c", "n": 8, "urgent": true, "mpf": false, "fac": true}, {"key": "SnowUniformW:c", "n": 9, "urgent": false, "mpf": true, "fac": true}, {"key": "SoldierUniformW:c", "n": 18, "urgent": false, "mpf": true, "fac": false}, {"key": "Construction:c", "n": 9, "urgent": false, "mpf": true, "fac": false}, {"key": "ArmoredCarW:c", "n": 3, "urgent": false, "mpf": false, "fac": true}, {"key": "AircraftBomberW:c", "n": 9, "urgent": false, "mpf": false, "fac": true}, {"key": "MaterialPlatform:c", "n": 3, "urgent": true, "mpf": false, "fac": true}, {"key": "LiquidContainer:c", "n": 9, "urgent": false, "mpf": false, "fac": true}], 2, 'ari@example.com');
   const v = (list, line, q, h, who) => T.vals.push({ id: 'DV' + T.vals.length, list, line, q, at: now - h * H, email: who + '@example.com', pseudo: who[0].toUpperCase() + who.slice(1) });
   v('DT1', 'RifleAmmo:c', 9, 2.5, 'vosk'); v('DT1', 'GrenadeW:c', 4, 1.2, 'mira'); v('DT1', 'Bandages:c', 5, 0.8, 'kaelen');
   v('DT2', 'RifleAmmo:c', 40, 4, 'mira'); v('DT2', 'Bandages:c', 8, 3, 'vosk');
   v('DT3', 'Cloth:c', 5000, 6, 'dunmore'); v('DT3', 'Wood:c', 3000, 2, 'hadley');
+  v('DT5', 'RifleLightW:c', 36, 0.8, 'hadley');
+  v('DT5', 'GrenadeW:c', 4, 1.7, 'kaelen');
+  v('DT5', 'ATRPGW:c', 1, 1.6, 'vosk');
+  v('DT5', 'RpgW:c', 4, 0.3, 'hadley');
+  v('DT5', 'HEGrenade:c', 18, 1.0, 'mira');
+  v('DT5', 'MGTW:c', 8, 1.5, 'kaelen');
+  v('DT5', 'WaterWallMaterials:c', 9, 0.9, 'dunmore');
+  v('DT5', 'BattleTankAAAmmo:c', 36, 1.7, 'dunmore');
+  v('DT5', 'HeavyArtilleryAmmo:c', 2, 0.4, 'vosk');
+  v('DT5', 'BomberAmmo:c', 6, 1.8, 'kaelen');
+  v('DT5', 'TankMine:c', 8, 1.1, 'dunmore');
+  v('DT5', 'SatchelChargeT:c', 8, 0.9, 'dunmore');
+  v('DT5', 'FlameBackpackW:c', 1, 0.3, 'mira');
+  v('DT5', 'FacilityMaterials4:c', 1, 1.3, 'dunmore');
+  v('DT5', 'FacilityMaterials6:c', 11, 0.9, 'hadley');
+  v('DT5', 'BloodPlasma:c', 9, 0.5, 'mira');
+  v('DT5', 'MedicUniformW:c', 8, 0.5, 'mira');
+  v('DT5', 'ArmoredCarW:c', 3, 0.8, 'kaelen');
+  v('DT5', 'AircraftBomberW:c', 8, 0.6, 'vosk');
+  v('DT5', 'MaterialPlatform:c', 3, 1.4, 'vosk');
+  v('DT5', 'LiquidContainer:c', 9, 1.3, 'vosk');
   return T;
 }
 const tdTarget = (x, l) => x.type === 'farm' ? l.raw : l.n;

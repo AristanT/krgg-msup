@@ -664,7 +664,7 @@ function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
 function pageStock() { SK.mount($('#view'), S.stock); }
 // todolists (tous les membres) : toute la page est dans js/todo.js
-function pageTodo() { TD.mount($('#view')); }
+function pageTodo() { TD.mount($('#view'), S.query.l); }
 // Intel (alpha, tous les membres validés) : toute la page est dans js/intel.js
 function pageIntel() { IN.mount($('#view')); }
 // Commande Facilities (bêta, tous les membres validés ; les admins traitent) : toute la page est dans js/commandes.js
@@ -778,7 +778,7 @@ function rfBlock(D, n) {
   return (D.rfHot.length ? D.rfHot.slice(0, n).map(rfRow).join('') : `<p class="empty">${te(D.rf.n ? 'home.rfNone' : 'home.rfEmpty')}${nx ? ' ' + te('home.rfNext', { s: nx.town + ' · ' + nx.name, t: rfLeft(nx) }) : ''}</p>`)
     + (D.rf.never ? `<p class="hnote">${te(D.rf.never > 1 ? 'home.rfNeverN' : 'home.rfNever1', { n: D.rf.never })}</p>` : '');
 }
-const tdRow = x => `<a class="htd t-${x.type}" href="#/todo"><span class="htd-i">${x.icon}</span><span class="htd-n"><b>${esc(x.title)}</b><small>${x.hot.length ? `<em>${te('home.tdHot', { s: x.hot.slice(0, 3).join(', ') + (x.hot.length > 3 ? '…' : '') })}</em>` : te('td.type.' + x.type)}</small></span><span class="htd-p"><i><b style="width:${(x.pct * 100).toFixed(1)}%"></b></i>${Math.round(x.pct * 100)} %</span></a>`;
+const tdRow = x => `<a class="htd t-${x.type}" href="#/todo?l=${encodeURIComponent(x.id)}"><span class="htd-i">${x.icon}</span><span class="htd-n"><b>${esc(x.title)}</b><small>${x.hot.length ? `<em>${te('home.tdHot', { s: x.hot.slice(0, 3).join(', ') + (x.hot.length > 3 ? '…' : '') })}</em>` : te('td.type.' + x.type)}</small></span><span class="htd-p"><i><b style="width:${(x.pct * 100).toFixed(1)}%"></b></i>${Math.round(x.pct * 100)} %</span></a>`;
 function tdBlock(D, n) {
   if (!D.td) return `<p class="empty">…</p>`;
   return D.td.length ? D.td.slice(0, n).map(tdRow).join('') : `<p class="empty">${te('home.tdNone')}</p>`;
