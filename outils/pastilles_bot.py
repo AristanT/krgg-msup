@@ -17,15 +17,15 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'img', 'bot
 def rgb(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
 def mix(c, w, k): return tuple(a + (b - a) * k for a, b in zip(c, w))
 
-def frame(col, t):
+def frame(col, t, core=24.5, start=24, reach=36, breath=1.8):
     s = cairo.ImageSurface(cairo.FORMAT_ARGB32, S, S)
     g = cairo.Context(s)
     c = S / 2
     e = 1 - (1 - t) ** 2                       # onde : part du rond et s'efface en grandissant
-    g.arc(c, c, 24 + 36 * e, 0, 2 * math.pi)
+    g.arc(c, c, start + reach * e, 0, 2 * math.pi)
     g.set_source_rgba(*col, 0.6 * (1 - t) ** 1.6)
     g.fill()
-    r = 24.5 + 1.8 * math.cos(2 * math.pi * t)  # rond qui respire
+    r = core + breath * math.cos(2 * math.pi * t)  # rond qui respire
     p = cairo.RadialGradient(c - 7, c - 8, 2, c, c, r)
     p.add_color_stop_rgb(0, *mix(col, (1, 1, 1), 0.45))
     p.add_color_stop_rgb(1, *col)
@@ -38,9 +38,9 @@ def frame(col, t):
     mask = Image.frombytes('L', (S, S), bytes(255 if v > th else 0 for v, th in zip(a.tobytes(), TH.tobytes())))
     return im.convert('RGB'), mask
 
-def gif(name, hexcol):
+def gif(name, hexcol, out=None, prefix='pulse-', **size):
     col = rgb(hexcol)
-    fr = [frame(col, k / N) for k in range(N)]
+    fr = [frame(col, k / N, **size) for k in range(N)]
     sheet = Image.new('RGB', (S * N, S))
     for k, (im, _) in enumerate(fr): sheet.paste(im, (k * S, 0))
     pal = sheet.quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
@@ -49,7 +49,7 @@ def gif(name, hexcol):
         q = im.quantize(palette=pal, dither=Image.Dither.NONE)
         q.paste(255, (0, 0, S, S), Image.eval(mask, lambda a: 255 - a))   # index 255 = transparent
         frames.append(q)
-    path = os.path.join(OUT, f'pulse-{name}.gif')
+    path = os.path.join(out or OUT, f'{prefix}{name}.gif')
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=MS, loop=0, disposal=2, transparency=255, optimize=False)
     return path
 

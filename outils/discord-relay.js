@@ -1,7 +1,7 @@
 // KRGG HOME - relais Discord et commandes /stock et /tech (Cloudflare Worker « krgg-relais », offre gratuite).
 //
 // 1. Relais du script Google (adresse du Worker + ?p=…) : Discord refuse parfois le bot appelé depuis Apps Script (403, code 40333).
-//    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles), clé X-KRGG-Key obligatoire.
+//    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles, emojis), clé X-KRGG-Key obligatoire.
 // 2. Commandes Discord /stock et /tech (adresse /interactions) : Discord envoie chaque commande ici. Le Worker vérifie la signature
 //    de Discord, le salon et le rang, répond tout de suite (« KRGG HOME réfléchit… »), demande les données au script Google,
 //    fait photographier l'image du stock (bot.html du site, WebP sans fond) par Cloudflare Browser Run, puis remplace la réponse par le message.
@@ -36,7 +36,10 @@ const FRESH_H = [12, 24];                                   // pastille de mise 
 const RF_H = [24, 6];                                       // minuteur de refresh d'un stockpile réservé : orange sous 24 h, rouge sous 6 h ou expiré (page Liste)
 const TEXT_MAX = 3900;                                      // Discord : 4 000 caractères de texte par message ; la liste des stockpiles est coupée avant
 const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=0&guild_id=${GUILD}&disable_guild_select=true`;
-const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles)$');
+const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles|emojis)$');
+// emojis du serveur pour le message MSUP (webhook du salon : il ne peut pas utiliser ceux du bot), créés par /setup depuis img/discord/msup
+const MSUP_EMO = [['red', 'gif'], ['orange', 'gif'], ['green', 'gif'], ['dark', 'png'], ['gold', 'png'], ['empty', 'png'],
+  ['tunnel', 'png'], ['bunker', 'png'], ['relic', 'png'], ['townhall', 'png'], ['encampment', 'png'], ['safehouse', 'png']];
 
 /* ---------- textes (langue du salon ; ailleurs, langue de l'application Discord de chacun) ---------- */
 const T = {
@@ -466,6 +469,24 @@ function treeText(x, FULL, L, dot = DOT0) {
 }
 
 /* ---------- 3. réglage : botSetup() dans Apps Script ---------- */
+// emojis msup_* du serveur (message MSUP) : ceux qui manquent sont créés ; permission « Créer des expressions » du rôle KRGG HOME
+async function msupEmojis(env) {
+  const r = await dc(env, 'GET', `/guilds/${GUILD}/emojis`);
+  if (!r.ok) return { ok: 0, err: 'liste ' + r.status };
+  const have = new Set((await r.json()).map(e => e.name));
+  let ok = 0, err = '';
+  for (const [k, ext] of MSUP_EMO) {
+    if (have.has('msup_' + k)) { ok++; continue; }
+    const im = await fetch(SITE + `img/discord/msup/msup_${k}.${ext}`, { headers: { 'User-Agent': UA } });
+    if (!im.ok) { err = `img/discord/msup/msup_${k}.${ext} : ${im.status}`; continue; }
+    const c = await dc(env, 'POST', `/guilds/${GUILD}/emojis`, { name: 'msup_' + k, image: `data:image/${ext};base64,` + b64(new Uint8Array(await im.arrayBuffer())) });
+    if (c.ok) { ok++; continue; }
+    const t = (await c.text()).slice(0, 200);
+    err = c.status === 403 ? 'permission' : /30008/.test(t) ? 'plein' : c.status + ' ' + t;
+    if (c.status === 403 || err === 'plein') break;
+  }
+  return { ok, err };
+}
 async function setup(req, env) {
   if (req.method !== 'POST' || !env.RELAY_KEY || req.headers.get('X-KRGG-Key') !== env.RELAY_KEY) return json('{"message":"relay_key"}', 401);
   const lines = [], say = (ok, s) => lines.push((ok ? 'OK - ' : 'PROBLEME - ') + s);
@@ -484,6 +505,12 @@ async function setup(req, env) {
       const k = Object.keys(e.role).length;
       say(k === 5, 'icones des types d hexagone : ' + k + '/5');
     } catch (e) { say(false, 'emojis du bot : ' + e.message); }
+  }
+  if (env.DISCORD_BOT_TOKEN) {
+    const me = await msupEmojis(env).catch(e => ({ ok: 0, err: e.message }));
+    say(me.ok === MSUP_EMO.length, `emojis du serveur pour le message MSUP : ${me.ok}/${MSUP_EMO.length}` + (me.err === 'permission'
+      ? '\n   -> Discord : Parametres du serveur > Roles > KRGG HOME > Permissions : activer « Creer des expressions », puis relancer botSetup'
+      : me.err === 'plein' ? '\n   -> plus de place pour les emojis du serveur : en liberer, puis relancer botSetup' : me.err ? ' (' + me.err + ')' : ''));
   }
   const t0 = Date.now(), s = await shot(env, SITE + 'bot.html?demo', 700);
   const type = s.headers.get('Content-Type') || '';

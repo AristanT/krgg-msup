@@ -2208,8 +2208,12 @@ function evErr_(k) {
    1. Apps Script > Services (+) > Google Slides API > Ajouter : dessine les cartes. Sans ce service, les messages partent sans carte.
    2. Parametres du projet > Proprietes du script :
       DISCORD_WEBHOOK = adresse du webhook du salon (secrete : jamais sur GitHub)
-      DISCORD_EMOJIS  = codes des emojis du serveur, <:krgg_tunnel:123...> etc. (facultatif)
+      DISCORD_EMOJIS  = codes d'anciens emojis du serveur, <:krgg_tunnel:123...> etc. (facultatif)
    3. Lancer discordSetup() depuis l'editeur. discordStop() arrete les mises a jour.
+   Emojis : le webhook ne peut pas utiliser ceux du bot. botSetup() fait creer par le relais les emojis du serveur msup_*
+   (pastilles, dont 3 animees, et icones pixel art des structures : img/discord/msup, outils/emojis_msup.py) ; ce script les lit par le relais.
+   Message (variante B choisie par Ari le 15/12/2026) : en-tete avec banniere, compteurs et « Les plus urgentes » ;
+   puis par hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Ca tient » en petit par sous-region.
    Cartes : dessinees dans la presentation Google Slides DISCORD_SLIDES (creee automatiquement en 16:9 si elle manque),
    sur les fonds img/discord/hex (outils/images_hex_discord.py). Sous-regions : lieu « Major » le plus proche (API Foxhole). */
 const DISCORD_EVERY_MIN = 5; // 1, 5, 10, 15 ou 30
@@ -2217,9 +2221,14 @@ const DISCORD_SITE = 'https://aristant.github.io/krgg-msup/';
 const DISCORD_WAR_API = 'https://war-service-live.foxholeservices.com/api';
 const DISCORD_SLIDES = '1M-hrxARlM4N8aiByBsZzs7O1F5QokemsXfVVn666Y3w'; // « KRGG HOME - cartes Discord », au format des hexagones (Drive d'Ari)
 const DISCORD_V = 2; // format des messages : changer ce nombre fait tout reposter
-const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite', noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte' };
-const DISCORD_DOT = { red: '🔴', orange: '🟡', green: '🟣', dark: '🟣', empty: '⚫' }; // remplaces par les emojis krgg_red, krgg_orange... s'ils existent
-const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0xa879ff, dark: 0x5b37b0, empty: 0x6b6560 };
+const DISCORD_BANNER = 'img/bannieres/plan-de-travail-01.jpg'; // banniere du message d'en-tete (illustration d'Ari)
+const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite',
+  noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte', every: 'mis à jour toutes les {n} min', top: 'Les plus urgentes', todo: 'À ravitailler', calm: 'Ça tient', see: 'Voir {hex} sur la carte' };
+// etats : moins de 15 h, de 24 h, de 48 h, ca tient (2 a 10 jours), plus de 10 jours (or, comme sur la carte du site), vide, sans saisie
+const DISCORD_ST = ['red', 'orange', 'green', 'dark', 'gold', 'empty', 'never'];
+const DISCORD_LBL = { red: ['moins de 15 h'], orange: ['moins de 24 h'], green: ['moins de 48 h'], dark: ['ça tient'], gold: ['plus de 10 jours'], empty: ['vide', 'vides'], never: ['sans saisie'] };
+const DISCORD_DOT = { red: '🔴', orange: '🟠', green: '🟣', dark: '🟣', gold: '🟡', empty: '⚫', never: '⚫' }; // sans les emojis msup_* du serveur
+const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0xa879ff, dark: 0x5b37b0, gold: 0xe3ae35, empty: 0x6b6560 }; // points de la carte
 
 function discordSetup() {
   discordHook_();
@@ -2274,12 +2283,25 @@ function discordHook_() {
 }
 
 // codes colles depuis Discord : <:krgg_tunnel:123> -> { tunnel: '<:krgg_tunnel:123>' }
+// emojis : codes notes a la main (DISCORD_EMOJIS, anciens krgg_*), puis emojis du serveur msup_* lus par le relais (gardes 6 h ; 15 min s'il en manque)
 function discordEmojis_() {
   const out = {};
   const raw = String(PropertiesService.getScriptProperties().getProperty('DISCORD_EMOJIS') || '');
   const re = /<a?:(\w+):(\d+)>/g;
   let m;
   while ((m = re.exec(raw))) out[m[1].toLowerCase().replace(/^krgg_/, '')] = m[0];
+  let list = null;
+  try { list = JSON.parse(cacheGet1_('dc_msup_emo') || 'null'); } catch (e) { list = null; }
+  if (!Array.isArray(list)) {
+    list = [];
+    try {
+      const r = dcBotGet_('/guilds/' + DC_GUILD + '/emojis');
+      if (r.code === 200 && Array.isArray(r.json)) r.json.forEach(function (e) { if (/^msup_\w+$/i.test(e.name || '')) list.push([String(e.name), String(e.id), e.animated ? 1 : 0]); });
+      else console.warn('emojis du serveur : HTTP ' + r.code);
+    } catch (err) { console.warn('emojis du serveur : ' + err); }
+    try { cache_().put('dc_msup_emo', JSON.stringify(list), list.length >= 12 ? 21600 : 900); } catch (e) { /* relu au prochain passage */ }
+  }
+  list.forEach(function (e) { out[e[0].toLowerCase().replace(/^msup_/, '')] = '<' + (e[2] ? 'a' : '') + ':' + e[0] + ':' + e[1] + '>'; });
   return out;
 }
 
@@ -2291,7 +2313,8 @@ function discordHours_(s, now) {
 }
 
 /* Messages voulus, dans l'ordre : un en-tete, puis un par hexagone (ordre alphabetique, « Hors hexagone » a la fin).
-   Dans un hexagone : sous-regions par ordre alphabetique, puis de la structure la plus urgente a la moins urgente.
+   En-tete : banniere, compteurs par etat, les 5 plus urgentes du regiment, bouton vers la carte.
+   Hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Ca tient » (le reste, en petit, par sous-region), bouton.
    Limite Discord : 4000 caracteres de texte par message, au-dela l'hexagone continue dans un message « suite ». */
 function discordBuild_(now) {
   const em = discordEmojis_();
@@ -2300,92 +2323,144 @@ function discordBuild_(now) {
   const slides = typeof Slides !== 'undefined';
   const items = structures_().map(function (s) {
     const h = discordHours_(s, now);
-    return { s: s, h: h, st: h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : 'dark' };
+    const st = h <= 0 ? 'empty' : h < 15 ? 'red' : h < 24 ? 'orange' : h < 48 ? 'green' : h > 240 && h !== Infinity ? 'gold' : 'dark';
+    return { s: s, h: h, st: st, k: s.updatedAt ? st : 'never' }; // st : point de la carte ; k : pastille et compteurs
   });
   let last = 0;
   items.forEach(function (x) { if (x.s.updatedAt > last) last = x.s.updatedAt; });
-  const out = [{
-    key: 'head', color: items.length ? discordColor_(items) : 0xfd8c26, map: null,
-    text: '## ' + DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '') + '\n' +
-      (items.length ? discordCount_(items, em) : DISCORD_TXT.none) + '\n-# [' + DISCORD_TXT.map + '](' + DISCORD_SITE + '#/carte)' +
-      (last ? ' · ' + DISCORD_TXT.last + ' <t:' + Math.round(last / 1000) + ':R>' : '')
-  }];
-
   const groups = {};
   items.forEach(function (x) { const r = x.s.region || DISCORD_TXT.noHex; (groups[r] = groups[r] || []).push(x); });
-  const rank = function (x) { return !x.s.updatedAt ? 3 : x.h === Infinity ? 2 : x.h <= 0 ? 0 : 1; };
-  Object.keys(groups).sort(function (a, b) {
+  const names = Object.keys(groups).sort(function (a, b) {
     return (a === DISCORD_TXT.noHex) - (b === DISCORD_TXT.noHex) || a.localeCompare(b, 'fr');
-  }).forEach(function (name) {
+  });
+  const majorsOf = {};
+  names.forEach(function (name) {
+    const reg = meta && meta.byName[name];
+    majorsOf[name] = reg ? discordMajors_(reg, meta) : [];
+    groups[name].forEach(function (x) { x.hex = name; x.sub = discordSub_(x.s, majorsOf[name]); });
+  });
+
+  const n = discordTally_(items);
+  const head = [{ type: 12, items: [{ media: { url: DISCORD_SITE + DISCORD_BANNER }, description: DISCORD_TXT.title }] }, { type: 10, content:
+    '## ' + DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '') + '\n' +
+    (items.length ? [discordCounts_(n, em, ['red', 'orange', 'green'], true), discordCounts_(n, em, ['dark', 'gold', 'empty', 'never'], true)].filter(String).join('\n') : DISCORD_TXT.none) +
+    '\n-# ' + [last ? DISCORD_TXT.last + ' <t:' + Math.round(last / 1000) + ':R>' : '', DISCORD_TXT.every.replace('{n}', DISCORD_EVERY_MIN)].filter(String).join(' · ') }];
+  const top = discordUrgent_(items, true).slice(0, 5);
+  if (top.length) head.push(discordSep_(true), { type: 10, content: '**' + DISCORD_TXT.top + '**\n' + top.map(function (x) {
+    return discordDot_(x.k, em) + ' ' + discordIcon_(x, em) + '**' + discordEsc_(x.s.name) + '** · ' + discordEsc_(x.hex) + ' · ' + discordWhen_(x, false);
+  }).join('\n') });
+  head.push(discordButton_(DISCORD_TXT.map, top[0] ? top[0].s.id : ''));
+  const out = [{ key: 'head', parts: head, map: null }];
+
+  names.forEach(function (name) {
     const list = groups[name];
     const reg = meta && meta.byName[name];
-    const majors = reg ? discordMajors_(reg, meta) : [];
-    list.forEach(function (x) { x.sub = discordSub_(x.s, majors); });
-    list.sort(function (a, b) {
-      return (a.sub === '') - (b.sub === '') || a.sub.localeCompare(b.sub, 'fr') || rank(a) - rank(b) ||
-        (rank(a) <= 1 ? a.h - b.h : 0) || a.s.name.localeCompare(b.s.name, 'fr');
-    });
-    const lines = [];
-    let sub = null;
-    list.forEach(function (x) {
-      if (majors.length && x.sub !== sub) { sub = x.sub; lines.push('### ' + (sub ? discordEsc_(sub) : DISCORD_TXT.noSub)); }
-      lines.push(discordLine_(x, em));
-    });
+    const majors = majorsOf[name];
+    const urgent = discordUrgent_(list, false);
+    const calm = list.filter(function (x) { return urgent.indexOf(x) < 0; });
+    const blocks = [];
+    if (urgent.length) blocks.push({ head: '**' + DISCORD_TXT.todo + '**', lines: urgent.map(function (x) {
+      return discordDot_(x.k, em) + ' ' + discordIcon_(x, em) + '**' + discordEsc_(x.s.name) + '** · ' +
+        (majors.length && x.sub ? '*' + discordEsc_(x.sub) + '* · ' : '') + discordWhen_(x, true);
+    }) });
+    if (calm.length) {
+      const subs = {};
+      calm.forEach(function (x) { (subs[x.sub] = subs[x.sub] || []).push(x); });
+      blocks.push({ head: '**' + DISCORD_TXT.calm + '**', lines: Object.keys(subs).sort(function (a, b) {
+        return (a === '') - (b === '') || a.localeCompare(b, 'fr');
+      }).map(function (sub) {
+        const xs = subs[sub].sort(function (a, b) { return a.h - b.h || a.s.name.localeCompare(b.s.name, 'fr'); });
+        return '-# ' + (majors.length ? '**' + discordEsc_(sub || DISCORD_TXT.noSub) + '** · ' : '') +
+          xs.map(function (x) { return discordDot_(x.k, em) + ' ' + discordEsc_(x.s.name) + ' ' + discordWhen_(x, false); }).join(' · ');
+      }) });
+    }
     const map = reg && slides ? {
       id: reg.id, cx: reg.cx, cy: reg.cy, hexW: meta.hexW, hexH: meta.hexH, majors: majors,
       pins: list.map(function (x) { return { t: x.s.type, n: x.s.name, c: x.st, x: Math.round(x.s.x), y: Math.round(x.s.y) }; })
     } : null;
-    const color = discordColor_(list);
-    const title = '## ' + discordEsc_(name);
-    let text = title, part = 0;
-    const push = function () { out.push({ key: name + ':' + part, color: color, text: text, map: part ? null : map, alt: name }); part++; };
-    lines.forEach(function (l) {
-      if (text.length + 1 + l.length > 3900) { push(); text = title + ' (' + DISCORD_TXT.more + ')'; }
-      text += '\n' + l;
+    const counts = discordCounts_(discordTally_(list), em, DISCORD_ST, false);
+    const focus = (urgent[0] || list[0]).s.id;
+    const title = function (part) { return '## ' + discordEsc_(name) + (part ? ' (' + DISCORD_TXT.more + ')' : '') + '\n-# ' + counts; };
+    discordPack_(title(1).length, blocks).forEach(function (texts, part) {
+      const parts = [{ type: 10, content: title(part) }, discordSep_(true)];
+      texts.forEach(function (t, i) { if (i) parts.push(discordSep_(false)); parts.push({ type: 10, content: t }); });
+      parts.push(discordSep_(true), discordButton_(name === DISCORD_TXT.noHex ? DISCORD_TXT.map : DISCORD_TXT.see.replace('{hex}', name), focus));
+      out.push({ key: name + ':' + part, parts: parts, map: part ? null : map, alt: name });
     });
-    push();
   });
   out.forEach(function (m) {
     m.sig = m.map ? discordHash_(JSON.stringify([m.map.id, m.map.majors, m.map.pins])) : '';
     if (m.map) m.map.sig = m.sig;
-    m.h = discordHash_(JSON.stringify([m.key, m.color, m.text, m.sig]));
+    m.h = discordHash_(JSON.stringify([m.key, m.parts, m.sig]));
   });
   return out;
 }
 
-// couleur de la barre : pire etat (une structure vide compte comme rouge)
-function discordColor_(list) {
-  const has = {};
-  list.forEach(function (x) { has[x.st === 'empty' && x.s.updatedAt ? 'red' : x.st] = true; });
-  return DISCORD_COLOR[['red', 'orange', 'green', 'dark'].filter(function (k) { return has[k]; })[0] || 'empty'];
+// a ravitailler : rouges et oranges (la plus proche de la fin d'abord), vides (la derniere videe d'abord), puis sans saisie ;
+// en-tete (top) : rouges, oranges, vides, puis moins de 48 h, sans les structures jamais saisies
+function discordUrgent_(list, top) {
+  const by = function (k) { return list.filter(function (x) { return x.k === k; }); };
+  const soon = by('red').concat(by('orange')).sort(function (a, b) { return a.h - b.h; });
+  const empty = by('empty').sort(function (a, b) { return discordEnd_(b.s) - discordEnd_(a.s); });
+  const tail = top ? by('green').sort(function (a, b) { return a.h - b.h; }) : by('never').sort(function (a, b) { return a.s.name.localeCompare(b.s.name, 'fr'); });
+  return soon.concat(empty, tail);
 }
 
-// « 🔴 2   🟡 1   🟢 5 » : pastilles identiques fusionnees
-function discordCount_(items, em) {
-  const n = { red: 0, orange: 0, green: 0, dark: 0, empty: 0 };
-  items.forEach(function (x) { n[x.st]++; });
-  const parts = [];
-  ['red', 'orange', 'green', 'dark', 'empty'].forEach(function (k) {
-    if (!n[k]) return;
-    const d = em[k] || DISCORD_DOT[k], prev = parts[parts.length - 1];
-    if (prev && prev.d === d) prev.c += n[k]; else parts.push({ d: d, c: n[k] });
-  });
-  return parts.map(function (o) { return o.d + ' ' + o.c; }).join('   ');
+function discordTally_(list) {
+  const n = {};
+  list.forEach(function (x) { n[x.k] = (n[x.k] || 0) + 1; });
+  return n;
 }
 
-// pastille, icone, nom, puis le compte a rebours Discord <t:...:R> (heure locale et langue de chaque joueur)
-function discordLine_(x, em) {
+// « 🔴 2 moins de 15 h · 🟠 1 moins de 24 h » (en-tete, avec libelles) ou « 🔴 1 · 🟠 1 » (hexagone)
+function discordCounts_(n, em, keys, labels) {
+  return keys.filter(function (k) { return n[k]; }).map(function (k) {
+    const L = DISCORD_LBL[k];
+    return discordDot_(k, em) + ' ' + (labels ? '**' + n[k] + '** ' + (n[k] > 1 && L[1] ? L[1] : L[0]) : n[k]);
+  }).join(' · ');
+}
+
+function discordDot_(k, em) { return em[k] || (k === 'never' ? em.empty : '') || DISCORD_DOT[k]; }
+function discordIcon_(x, em) { return em[x.s.type] ? em[x.s.type] + ' ' : ''; }
+function discordEnd_(s) { return s.updatedAt + (s.conso ? s.msup / s.conso * 36e5 : 0); }
+
+// fin des MSUP : compte a rebours Discord <t:...:R> (heure locale et langue de chaque joueur) ; full : avec l'heure exacte
+function discordWhen_(x, full) {
   const s = x.s;
-  const ic = em[s.type] ? em[s.type] + ' ' : '';
-  let t;
-  if (!s.updatedAt) t = DISCORD_TXT.never;
-  else if (x.h === Infinity) t = DISCORD_TXT.inf;
-  else if (!s.conso) t = DISCORD_TXT.empty;
-  else {
-    const end = Math.round((s.updatedAt + s.msup / s.conso * 36e5) / 1000);
-    t = x.h <= 0 ? DISCORD_TXT.empty + ' <t:' + end + ':R>' : '<t:' + end + ':R> · <t:' + end + (x.h < 24 ? ':t>' : ':f>');
-  }
-  return (em[x.st] || DISCORD_DOT[x.st]) + ' ' + ic + '**' + discordEsc_(s.name) + '** · ' + t;
+  if (!s.updatedAt) return DISCORD_TXT.never;
+  if (x.h === Infinity) return DISCORD_TXT.inf;
+  if (!s.conso) return DISCORD_TXT.empty;
+  const end = Math.round(discordEnd_(s) / 1000);
+  if (x.h <= 0 || !full) return DISCORD_TXT.empty + ' <t:' + end + ':R>';
+  return DISCORD_TXT.empty + ' <t:' + end + ':R> · <t:' + end + (x.h < 24 ? ':t>' : ':f>');
+}
+
+function discordSep_(line) { return { type: 14, divider: !!line, spacing: 1 }; }
+function discordButton_(label, focus) {
+  return { type: 1, components: [{ type: 2, style: 5, label: String(label).slice(0, 80), url: DISCORD_SITE + '#/carte' + (focus ? '?focus=' + encodeURIComponent(focus) : '') }] };
+}
+
+// blocs de lignes rangés en messages de 3800 caracteres au plus ; un bloc coupe reprend son titre avec « (suite) »
+function discordPack_(titleLen, blocks) {
+  const LIM = 3800, msgs = [[]];
+  let used = titleLen;
+  blocks.forEach(function (b) {
+    let text = null, cont = false;
+    b.lines.forEach(function (l) {
+      const need = (text === null ? b.head.length + 12 : 0) + l.length + 2;
+      if (used + need > LIM && (text !== null || msgs[msgs.length - 1].length)) {
+        if (text !== null) { msgs[msgs.length - 1].push(text); cont = true; }
+        msgs.push([]);
+        used = titleLen;
+        text = null;
+      }
+      if (text === null) { text = b.head + (cont ? ' (' + DISCORD_TXT.more + ')' : ''); used += text.length + 1; }
+      text += '\n' + l;
+      used += l.length + 1;
+    });
+    if (text !== null) msgs[msgs.length - 1].push(text);
+  });
+  return msgs;
 }
 
 function discordEsc_(v) {
@@ -2496,8 +2571,7 @@ function discordPut_(hook, m, st, id) {
     try { img = discordImage_(m.map, st); } catch (err) { console.error('Carte ' + m.map.id + ' : ' + err); }
   }
   const kids = img ? [{ type: 12, items: [{ media: { url: 'attachment://' + img.getName() }, description: m.alt }] }] : [];
-  kids.push({ type: 10, content: m.text });
-  const body = { components: [{ type: 17, accent_color: m.color, components: kids }], allowed_mentions: { parse: [] } };
+  const body = { components: [{ type: 17, components: kids.concat(m.parts) }], allowed_mentions: { parse: [] } }; // sans barre de couleur
   if (img) body.attachments = [{ id: 0, filename: img.getName() }];
   else if (id) body.attachments = [];
   if (!id) { body.flags = 32768; body.username = 'KRGG HOME'; body.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
@@ -2632,6 +2706,11 @@ function botSetup() {
   if (!url || !key) { Logger.log('PROBLEME - proprietes DISCORD_RELAY et DISCORD_RELAY_KEY a remplir (voir la page Bot Discord)'); return; }
   const r = UrlFetchApp.fetch(url + '/setup', { method: 'post', headers: { 'X-KRGG-Key': key }, muteHttpExceptions: true });
   Logger.log('Relais : HTTP ' + r.getResponseCode() + '\n' + r.getContentText().slice(0, 3000));
+  // message MSUP : relire tout de suite les emojis msup_* du serveur et mettre les messages a jour
+  try { cache_().remove('dc_msup_emo'); } catch (e) { /* relus dans 15 min au plus */ }
+  if (PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK')) {
+    try { discordSync(); Logger.log('OK - message MSUP mis a jour'); } catch (e) { Logger.log('PROBLEME - message MSUP : ' + e); }
+  }
 }
 
 /* ---- objets mis en avant (page Admin du site) ---- */
