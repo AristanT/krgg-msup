@@ -756,6 +756,25 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .ledger select{width:auto;padding:6px 10px;font-size:14px}
 .ledger small{color:var(--text3)}
 .admin .ledger{margin-top:12px}
+/* admin : objets mis en avant par le bot Discord (/stock) */
+.tag.tag-mute{background:var(--panel3);color:var(--text2)}
+.bf{display:grid;grid-template-columns:repeat(auto-fill,minmax(256px,1fr));gap:8px;margin:0 0 14px}
+.bf>.empty{grid-column:1/-1;margin:0}
+.bf-i{display:flex;align-items:center;gap:10px;min-width:0;padding:6px;border-radius:14px;background:var(--panel2)}
+.bf-i .sk-i{--s:38px;margin:4px;border-radius:10px;background-color:#2f2a26;box-shadow:0 0 0 4px #2f2a26}
+.bf-n{flex:1;min-width:0}
+.bf-n b{display:block;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bf-n small{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden}
+.bf-n small .sk-ci{width:14px;height:14px}
+.bf-a{display:flex;flex:none}
+.bf-a .icon-btn{width:30px;height:30px}
+.bf-a .icon-btn svg{width:16px;height:16px}
+.bf-a .icon-btn:hover:not(:disabled){color:var(--accent-hi)}
+.bf-a .icon-btn:disabled{opacity:.28;cursor:default}
+.bf-l svg{transform:rotate(90deg)}.bf-r svg{transform:rotate(-90deg)}
+.bf-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bf-find{max-width:380px}
+.bf-err{margin:10px 0 0;color:#ff8e84;font-size:14px}
 
 /* ---------- portes d'entrée ---------- */
 .gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:40px 20px;background:radial-gradient(ellipse at 50% 30%,rgba(253,140,38,.12),transparent 60%),var(--bg)}

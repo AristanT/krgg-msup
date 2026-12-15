@@ -2707,6 +2707,7 @@ async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
   renderAdmin();
   if (!S.war.active) W.warNumber().then(n => { S.apiWar = n; const i = $('#warform input[name=n]'); if (i && !i.dataset.touched) i.value = n; }).catch(() => {});
+  bfLoad();
   try { S.users = await call('users'); if (S.page === 'admin') renderAdmin(); }
   catch (x) { toast(errText(x), 'err'); }
 }
@@ -2746,11 +2747,13 @@ function renderAdmin() {
       </tbody></table>` : `<p class="empty">${te('home.none')}</p>`}</div></section>
     <section class="plate wide"><div class="in"><h3>${te('exp.title')}</h3><p>${te('exp.text')}</p>
       <div class="inline"><label class="field"><span>${te('exp.size')}</span><select id="expz"><option value="6"${S.expZ === 5 ? '' : ' selected'}>${te('exp.xl')}</option><option value="5"${S.expZ === 5 ? ' selected' : ''}>${te('exp.l')}</option></select></label>
-      <button class="btn brass" id="expgo"${S.exporting ? ' disabled' : ''}>${te('exp.go')}</button><span class="mute" id="expmsg" role="status">${esc(S.expMsg || '')}</span></div></div></section>`;
+      <button class="btn brass" id="expgo"${S.exporting ? ' disabled' : ''}>${te('exp.go')}</button><span class="mute" id="expmsg" role="status">${esc(S.expMsg || '')}</span></div></div></section>
+    <section class="plate wide" id="bfbox">${bfHTML()}</section>`;
   bindAdmin();
 }
 function bindAdmin() {
   const box = $('#adm');
+  bfBind();
   $('#expgo', box).addEventListener('click', exportMap);
   $('#expz', box).addEventListener('change', e => { S.expZ = +e.target.value; });
   const wf = $('#warform', box);
@@ -2799,6 +2802,96 @@ async function exportMap() {
   S.exporting = false;
   if ($('#expgo')) $('#expgo').disabled = false;
 }
+/* ---------- admin : objets mis en avant par le bot Discord (commande /stock) ----------
+   Liste gardée par le script (Config, clé bot_focus) : [{ c: code du jeu, n: [nom EN, FR, 中文], big: véhicule ou structure }].
+   Montrés sous la bannière du message /stock avec leur nombre dans le lieu demandé ; jamais choisie : liste par défaut du script. */
+const BF_MAX = 10;
+const BF_LI = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
+function bfLoad() {
+  const F = S.botF = S.botF || { list: null, def: true, max: BF_MAX, err: '', dirty: false, busy: false, q: '', sug: [], act: -1 };
+  Promise.all([SK.catalog().then(C => { S.cat = C; }), call('botFocus').then(d => {
+    if (!F.dirty) { F.list = Array.isArray(d.list) ? d.list : []; F.def = !!d.def; }
+    F.max = Number(d.max) || BF_MAX; F.err = '';
+  })]).catch(x => { F.err = errText(x); }).finally(() => bfDraw());
+}
+// objet du catalogue pour un code : la variante en caisse s'il y en a une (icône et catégorie)
+const bfItem = c => S.cat ? S.cat.list.find(o => o.code === c && o.crate) || S.cat.list.find(o => o.code === c) || null : null;
+function bfHTML() {
+  const F = S.botF, li = BF_LI();
+  const head = `<div class="in"><h3>${te('bf.title')}<span class="tag">/stock</span>${F && F.list && F.def && !F.dirty ? `<span class="tag tag-mute">${te('bf.default')}</span>` : ''}</h3>
+    <p>${te('bf.note', { n: (F && F.max) || BF_MAX })}</p>`;
+  if (!F || !F.list) return head + `<p class="empty">${F && F.err ? esc(F.err) : '…'}</p></div>`;
+  const full = F.list.length >= F.max;
+  return head + `<div class="bf" role="list" aria-label="${te('bf.title')}">${F.list.length ? F.list.map((x, i) => {
+      const o = bfItem(x.c), name = x.n[li] || x.n[0] || x.c;
+      return `<div class="bf-i" role="listitem">${o ? SK.itemIcon(o) : '<span class="sk-i none"></span>'}<span class="bf-n"><b>${esc(name)}</b><small>${o ? SK.catIcon(o.cat) + esc(SK.catLabel(o.cat)) : esc(x.c)}${x.big ? ' · ' + te('bf.big') : ''}</small></span>
+        <span class="bf-a"><button type="button" class="icon-btn bf-l" data-bfm="${i}" data-d="-1"${i ? '' : ' disabled'} title="${te('bf.left')}" aria-label="${te('bf.left')} : ${esc(name)}">${I.chev}</button><button type="button" class="icon-btn bf-r" data-bfm="${i}" data-d="1"${i < F.list.length - 1 ? '' : ' disabled'} title="${te('bf.right')}" aria-label="${te('bf.right')} : ${esc(name)}">${I.chev}</button><button type="button" class="icon-btn" data-bfx="${i}" title="${te('bf.del')}" aria-label="${te('bf.del')} : ${esc(name)}">${I.close}</button></span></div>`;
+    }).join('') : `<p class="empty">${te('bf.none')}</p>`}</div>
+    <div class="bf-bar"><div class="sk-find bf-find">${I.search}<input type="search" id="bfq" value="${esc(F.q)}" placeholder="${te(full ? 'bf.full' : 'bf.add', { n: F.max })}" aria-label="${te('bf.add', { n: F.max })}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="bfsug" autocomplete="off" spellcheck="false"${full || !S.cat ? ' disabled' : ''}>
+        <div class="sk-sug" id="bfsug" role="listbox" aria-label="${te('bf.add', { n: F.max })}" hidden></div></div>
+      <div class="acts"><button type="button" class="btn brass" id="bfsave"${F.dirty && !F.busy ? '' : ' disabled'}>${te('bf.save')}</button><button type="button" class="btn ghost" id="bfreset"${(F.def && !F.dirty) || F.busy ? ' disabled' : ''}>${te('bf.reset')}</button></div></div>
+    ${F.err ? `<p class="bf-err" role="status">${esc(F.err)}</p>` : ''}</div>`;
+}
+function bfDraw(focus) {
+  const box = $('#bfbox'); if (!box) return;
+  box.innerHTML = bfHTML(); bfBind();
+  if (focus) { const el = $(focus, box); if (el && !el.disabled) el.focus(); }
+}
+function bfSet(list) { const F = S.botF; F.list = list; F.dirty = true; F.err = ''; }
+function bfSug() {
+  const F = S.botF, f = fold(F.q).trim(), fac = S.war.faction || 'W';
+  if (!f || !S.cat) { F.sug = []; F.act = -1; return; }
+  const have = new Set(F.list.map(x => x.c)), seen = new Set();
+  F.sug = S.cat.list.filter(o => !have.has(o.code) && (!o.fac || o.fac === fac) && !seen.has(o.code) && seen.add(o.code))
+    .map(o => ({ o: bfItem(o.code) || o, s: SK.itemRank(o, f) })).filter(x => x.s >= 0)
+    .sort((a, b) => a.s - b.s || SK.itemName(a.o).length - SK.itemName(b.o).length || a.o.ord - b.o.ord).slice(0, 8);
+  F.act = -1;
+}
+function bfSugDraw() {
+  const F = S.botF, box = $('#bfsug'), inp = $('#bfq'); if (!box || !inp) return;
+  box.hidden = !F.sug.length; inp.setAttribute('aria-expanded', String(!!F.sug.length));
+  box.innerHTML = F.sug.map((x, i) => `<div class="sk-so${i === F.act ? ' on' : ''}" role="option" id="bfso-${i}" aria-selected="${i === F.act}" data-bfo="${i}">${SK.itemIcon(x.o)}
+    <span><b>${SK.itemMark(SK.itemName(x.o), F.q)}</b><small>${SK.catIcon(x.o.cat)}${esc(SK.catLabel(x.o.cat))}</small></span><em></em></div>`).join('');
+  if (F.act >= 0) inp.setAttribute('aria-activedescendant', 'bfso-' + F.act); else inp.removeAttribute('aria-activedescendant');
+}
+function bfPick(i) {
+  const F = S.botF, x = F.sug[i]; if (!x || F.list.length >= F.max) return;
+  const o = x.o;
+  bfSet([...F.list, { c: o.code, n: [...o.n], big: o.cat === 'Vehicles' || o.cat === 'Structures' }]);
+  F.q = ''; F.sug = []; F.act = -1;
+  bfDraw('#bfq');
+}
+async function bfSave(reset) {
+  const F = S.botF; if (F.busy) return;
+  F.busy = true; bfDraw();
+  try {
+    const d = await call('botFocusSave', reset ? { reset: true } : { list: F.list.map(x => ({ c: x.c, n: x.n, big: !!x.big })) });
+    F.list = d.list; F.def = !!d.def; F.max = Number(d.max) || BF_MAX; F.dirty = false; F.err = '';
+    toast(t(reset ? 'bf.resetDone' : 'bf.saved'));
+  } catch (x) { F.err = errText(x); toast(F.err, 'err'); }
+  F.busy = false; bfDraw();
+}
+function bfBind() {
+  const box = $('#bfbox'), F = S.botF; if (!box || !F || !F.list) return;
+  box.onclick = e => {
+    const m = e.target.closest('[data-bfm]'), x = e.target.closest('[data-bfx]'), o = e.target.closest('[data-bfo]');
+    if (m) { const i = +m.dataset.bfm, j = i + +m.dataset.d, l = [...F.list]; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; bfSet(l); bfDraw(`[data-bfm="${j}"][data-d="${m.dataset.d}"]`); }
+    else if (x) { bfSet(F.list.filter((_, k) => k !== +x.dataset.bfx)); bfDraw('#bfq'); }
+    else if (o) bfPick(+o.dataset.bfo);
+    else if (e.target.closest('#bfsave')) bfSave(false);
+    else if (e.target.closest('#bfreset')) bfSave(true);
+  };
+  const inp = $('#bfq', box); if (!inp) return;
+  inp.addEventListener('input', () => { F.q = inp.value; bfSug(); bfSugDraw(); });
+  inp.addEventListener('keydown', e => {
+    const n = F.sug.length;
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) { e.preventDefault(); F.act = e.key === 'ArrowDown' ? (F.act + 1) % n : (F.act <= 0 ? n - 1 : F.act - 1); bfSugDraw(); }
+    else if (e.key === 'Enter' && n) { e.preventDefault(); bfPick(F.act >= 0 ? F.act : 0); }
+    else if (e.key === 'Escape' && n) { e.preventDefault(); F.sug = []; F.act = -1; bfSugDraw(); }
+  });
+  inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp && F.sug.length) { F.sug = []; bfSugDraw(); } }, 150));
+}
+
 // l'API ne donne plus les adresses e-mail : chaque utilisateur est désigné par un identifiant opaque
 const ukey = u => u.id || u.email;
 const uref = u => (u.id ? { id: u.id } : { email: u.email });

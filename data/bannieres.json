@@ -1,0 +1,8 @@
+{
+  "aide": "Bannieres du bot Discord (haut du message /stock), une au hasard a chaque commande. Fichiers dans img/bannieres/ (bande de 1200 x 300 px, JPG, moins de 500 Ko). Une adresse https complete marche aussi.",
+  "bannieres": [
+    "krgg-deadlands.jpg",
+    "krgg-callahanspassage.jpg",
+    "krgg-marbanhollow.jpg"
+  ]
+}

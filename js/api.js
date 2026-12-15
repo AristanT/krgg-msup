@@ -138,7 +138,7 @@ const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
 const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new ApiError('forbidden'); return s; };
-const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction'];
+const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction', 'botFocus', 'botFocusSave'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 // admin : donné par les rôles Discord dans la démo comme dans le script
@@ -587,6 +587,14 @@ function eventMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+const botFocusOut = () => ({ list: M.botFocus || [
+  { c: 'Cloth', n: ['Bmat', 'Bmat', '基础材料'], big: false },
+  { c: 'LightArtilleryAmmo', n: ['120mm shells', 'Obus 120 mm', '120mm 炮弹'], big: false },
+  { c: 'HeavyArtilleryAmmo', n: ['150mm shells', 'Obus 150 mm', '150mm 炮弹'], big: false },
+  { c: 'SoldierSupplies', n: ['Soldier Supplies', 'Fournitures de Soldat', '士兵补给'], big: false },
+  { c: M.war.faction === 'C' ? 'TruckC' : 'TruckW', n: ['Trucks', 'Camions', '卡车'], big: true },
+  { c: 'FlatbedTruck', n: ['Flatbeds', 'Flatbeds', '平板卡车'], big: true }], def: !M.botFocus, max: 10 });
+
 async function mock(a, p) {
   const now = Date.now();
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
@@ -663,6 +671,22 @@ async function mock(a, p) {
       M.war = { n: Math.round(num(p.n, 1, 1e6)), active: true, start: now, faction: p.faction || M.war.faction || 'W' }; out = M.war; break;
     }
     case 'setFaction': { if (!['W', 'C'].includes(p.faction)) throw new ApiError('invalid_text'); M.war.faction = p.faction; out = M.war; break; }
+    // objets mis en avant par le bot Discord (/stock) : même liste par défaut que le script
+    case 'botFocus': out = botFocusOut(); break;
+    case 'botFocusSave': {
+      if (p.reset) M.botFocus = null;
+      else {
+        if (!Array.isArray(p.list) || p.list.length > 10) throw new ApiError('invalid_text');
+        const seen = new Set();
+        M.botFocus = p.list.map(x => {
+          const c = String((x && x.c) || '');
+          if (!/^[A-Za-z0-9_]{1,60}$/.test(c) || seen.has(c)) throw new ApiError('invalid_text');
+          seen.add(c);
+          return { c, n: [0, 1, 2].map(i => String((x.n && x.n[i]) || c).slice(0, 80)), big: !!x.big };
+        });
+      }
+      out = botFocusOut(); break;
+    }
     case 'warEnd': {
       if (!M.war.active) throw new ApiError('war_inactive');
       M.structures = []; M.hist = []; M.points = []; M.war.active = false; out = M.war;

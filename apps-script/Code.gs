@@ -1,7 +1,8 @@
 /* KRGG HOME - API (Google Apps Script)
    A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu).
    Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles,
-   evenements du serveur), jamais dans le repo. */
+   evenements du serveur), jamais dans le repo.
+   Commandes Discord /stock et /tech : partie « Bot Discord » plus bas (relais Cloudflare outils/discord-relay.js, cle DISCORD_RELAY_KEY). */
 
 /* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
    (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
@@ -110,6 +111,7 @@ function json_(o) {
 function route_(req) {
   const a = req.action;
   if (a === 'login') return login_(req);
+  if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
   prefetch_(req.session, a);
   // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour
   const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
@@ -142,6 +144,8 @@ function route_(req) {
     case 'warStart': return warStart_(req);
     case 'warEnd': return warEnd_();
     case 'setFaction': return setFaction_(req);
+    case 'botFocus': return botFocusGet_();
+    case 'botFocusSave': return botFocusSave_(req);
   }
   throw new Error('unknown_action');
 }
@@ -1178,12 +1182,15 @@ function stockGoals_() {
 }
 
 // stockpiles, objectifs et types d'hexagone en cache (cle SK) ; noms et membres relus a chaque appel
-function stockList_(u) {
-  const d = cached_('SK', function () {
+function stockData_() {
+  return cached_('SK', function () {
     let piles = stockPiles_();
     if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
     return { piles: piles, goals: stockGoals_(), hexes: stockHexes_() };
   });
+}
+function stockList_(u) {
+  const d = stockData_();
   return { now: Date.now(), war: war_(), piles: d.piles.map(stockPub_), goals: d.goals, hexes: d.hexes, members: stockMembers_(),
     expire: STOCK_EXPIRE_H, admin: u.role === 'admin' };
 }
@@ -2596,6 +2603,248 @@ function discordSlide_(sid, map, P) {
     label(p.n.length > 26 ? p.n.slice(0, 25) + '…' : p.n, x, y + r + 10 * k, 9 * k, 0xffffff, 0x1c1512, 0.9);
   });
   return R;
+}
+
+/* ---------- Bot Discord : commandes /stock et /tech (officiers, 2 salons du serveur KRGG) ----------
+   Discord envoie les commandes au relais Cloudflare (outils/discord-relay.js) : il verifie la signature de Discord, le salon et le rang,
+   puis demande ici les donnees (action bot, cle DISCORD_RELAY_KEY, sans session, lecture seule).
+   Objets mis en avant sous /stock : choisis par les admins sur le site (page Admin), gardes dans Config (cle bot_focus ; vide = liste par defaut).
+   Installation : coller le nouveau relais dans le Worker, puis lancer botSetup() depuis l'editeur (enregistre les commandes sur le serveur). */
+const BOT_FOCUS_MAX = 10;
+const BOT_ROLES = ['front', 'mid', 'back', 'farm'];
+const BOT_TECH_FULL = 99; // carre de tech plein = 99 % (js/tech.js)
+
+function bot_(req) {
+  const key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  if (!key || String(req.key || '').trim() !== key) throw new Error('forbidden');
+  const q = String(req.q || '');
+  prefetch_(null, q === 'tech' ? 'techList' : 'stockList');
+  if (q === 'places') return botPlaces_();
+  if (q === 'stock') return botStock_(String(req.place || 'G'));
+  if (q === 'tech') return botTech_();
+  if (q === 'ping') return { war: war_().n };
+  throw new Error('unknown_action');
+}
+
+// relance a la main depuis l'editeur, apres avoir colle le nouveau relais : enregistre /stock et /tech sur le serveur et verifie les reglages du Worker
+function botSetup() {
+  const url = dcRelayUrl_(), key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  if (!url || !key) { Logger.log('PROBLEME - proprietes DISCORD_RELAY et DISCORD_RELAY_KEY a remplir (voir la page Bot Discord)'); return; }
+  const r = UrlFetchApp.fetch(url + '/setup', { method: 'post', headers: { 'X-KRGG-Key': key }, muteHttpExceptions: true });
+  Logger.log('Relais : HTTP ' + r.getResponseCode() + '\n' + r.getContentText().slice(0, 3000));
+}
+
+/* ---- objets mis en avant (page Admin du site) ---- */
+// liste par defaut : bmat, obus de 120 et 150 mm, fournitures de soldat, camions de la faction du regiment, flatbeds
+function botFocusDef_() {
+  return [
+    { c: 'Cloth', n: ['Bmat', 'Bmat', '基础材料'], big: false },
+    { c: 'LightArtilleryAmmo', n: ['120mm shells', 'Obus 120 mm', '120mm 炮弹'], big: false },
+    { c: 'HeavyArtilleryAmmo', n: ['150mm shells', 'Obus 150 mm', '150mm 炮弹'], big: false },
+    { c: 'SoldierSupplies', n: ['Soldier Supplies', 'Fournitures de Soldat', '士兵补给'], big: false },
+    { c: war_().faction === 'C' ? 'TruckC' : 'TruckW', n: ['Trucks', 'Camions', '卡车'], big: true },
+    { c: 'FlatbedTruck', n: ['Flatbeds', 'Flatbeds', '平板卡车'], big: true }
+  ];
+}
+// liste choisie par les admins, ou null (jamais choisie ou remise par defaut)
+function botFocusRaw_() {
+  const v = getConfig_('bot_focus');
+  if (v === null || v === '') return null;
+  try { const l = JSON.parse(String(v)); return Array.isArray(l) ? l : null; } catch (e) { return null; }
+}
+function botFocusList_() { const l = botFocusRaw_(); return l === null ? botFocusDef_() : l; }
+function botFocusGet_() { const l = botFocusRaw_(); return { list: l === null ? botFocusDef_() : l, def: l === null, max: BOT_FOCUS_MAX }; }
+// list : [{ c: code du jeu, n: [nom EN, FR, 中文], big: vehicule ou structure }] ; reset : revenir a la liste par defaut
+function botFocusSave_(req) {
+  let list = null;
+  if (!req.reset) {
+    if (!Array.isArray(req.list) || req.list.length > BOT_FOCUS_MAX) throw new Error('invalid_text');
+    const seen = {};
+    list = req.list.map(function (x) {
+      const c = String((x && x.c) || '');
+      if (!/^[A-Za-z0-9_]{1,60}$/.test(c) || seen[c]) throw new Error('invalid_text');
+      seen[c] = true;
+      const n = Array.isArray(x.n) ? x.n : [];
+      return { c: c, n: [0, 1, 2].map(function (i) { return str_(n[i] === undefined || n[i] === null || String(n[i]).trim() === '' ? c : n[i], 1, 80); }), big: !!x.big };
+    });
+  }
+  return locked_(function () {
+    setConfig_('bot_focus', list === null ? '' : JSON.stringify(list));
+    return botFocusGet_();
+  });
+}
+
+/* ---- donnees des commandes ---- */
+function botMeta_() { try { return discordMeta_(); } catch (e) { return null; } }
+// hexagone des stockpiles : nom de la carte et identifiant de la page du site (#/stock/<hexagone>)
+function botHex_(meta, hex) {
+  const r = meta ? stockRegion_(meta, hex) : null;
+  return r ? { name: r.name, slug: String(r.id).replace(/Hex$/, '').toLowerCase() } : { name: hex, slug: stockNorm_(hex) || 'x' };
+}
+// type de chaque hexagone, comme le site : choisi sur la page Liste, sinon ancien type de ses stockpiles le plus frequent
+function botRoleOf_(d) {
+  const set = {}, old = {};
+  d.hexes.forEach(function (x) { set[stockNorm_(x.hex)] = BOT_ROLES.indexOf(x.role) >= 0 ? x.role : ''; });
+  d.piles.forEach(function (p) {
+    if (BOT_ROLES.indexOf(p.role) < 0) return;
+    const k = stockNorm_(p.hex);
+    old[k] = old[k] || {};
+    old[k][p.role] = (old[k][p.role] || 0) + 1;
+  });
+  return function (hex) {
+    const k = stockNorm_(hex);
+    if (Object.prototype.hasOwnProperty.call(set, k)) return set[k];
+    const m = old[k];
+    return m ? BOT_ROLES.filter(function (r) { return m[r]; }).sort(function (a, b) { return m[b] - m[a]; })[0] : '';
+  };
+}
+// portee d'un objectif : { t: 'G' | 'H' | 'V', h: hexagone, v: ville } (noms normalises)
+function botScope_(s) {
+  s = String(s || '');
+  if (!s) return { t: 'G' };
+  const x = s.slice(2), i = x.indexOf('|');
+  return s.charAt(0) === 'H' ? { t: 'H', h: stockNorm_(x) } : { t: 'V', h: stockNorm_(x.slice(0, i)), v: stockNorm_(x.slice(i + 1)) };
+}
+
+// lieux proposes par l'autocompletion de /stock : hexagones (avec leur type) et leurs villes
+function botPlaces_() {
+  const d = stockData_(), roleOf = botRoleOf_(d), meta = botMeta_(), hx = {};
+  d.piles.forEach(function (p) {
+    const hk = stockNorm_(p.hex) || 'x';
+    if (!hx[hk]) hx[hk] = { v: 'H:' + p.hex, n: botHex_(meta, p.hex).name, r: roleOf(p.hex) || '', c: 0, t: {} };
+    const H = hx[hk], tk = stockNorm_(p.town) || hk;
+    if (!H.t[tk]) H.t[tk] = { v: 'V:' + p.hex + '|' + p.town, n: p.town || p.hex, c: 0 };
+    H.c++;
+    H.t[tk].c++;
+  });
+  const by = function (a, b) { return a.n.localeCompare(b.n, 'fr', { numeric: true, sensitivity: 'base' }); };
+  return { war: war_().n, piles: d.piles.length, hexes: Object.keys(hx).map(function (k) {
+    const H = hx[k];
+    return { v: H.v, n: H.n, r: H.r, c: H.c, t: Object.keys(H.t).map(function (j) { return H.t[j]; }).sort(by) };
+  }).sort(by) };
+}
+
+/* Stock d'un lieu : place = G (tout), T:<type d'hexagone>, H:<hexagone> ou V:<hexagone>|<ville> (portees des objectifs).
+   Objectifs comptes dans le % (comme les chiffres cles du site) : tous (G), ceux des hexagones du type et de leurs villes (T),
+   de l'hexagone et de ses villes (H), de la ville (V) ; chacun mesure sur sa propre portee. % = caisses presentes (au plus l'objectif) / caisses voulues.
+   Ligne d'objectif sur les cases de l'image : objectifs partout (G), des hexagones (T, additionnes ; H), de la ville (V). */
+function botStock_(place) {
+  const d = stockData_(), roleOf = botRoleOf_(d), meta = botMeta_();
+  const k = place.slice(0, 2), arg = place.slice(2);
+  const out = { war: war_().n, place: place, kind: '', name: '', hex: '', role: '', link: '#/stock', hexes: 0 };
+  const P = d.piles.map(function (p) { return { p: p, h: stockNorm_(p.hex), v: stockNorm_(p.town) }; });
+  let piles, counted;
+  if (place === 'G') {
+    out.kind = 'G';
+    piles = P;
+    counted = d.goals;
+  } else if (k === 'T:' && BOT_ROLES.indexOf(arg) >= 0) {
+    out.kind = 'T';
+    out.role = arg;
+    piles = P.filter(function (x) { return roleOf(x.p.hex) === arg; });
+    const hexes = {};
+    piles.forEach(function (x) { hexes[x.h] = true; });
+    counted = d.goals.filter(function (g) { const s = botScope_(g.scope); return s.t !== 'G' && hexes[s.h]; });
+  } else if (k === 'H:' && arg) {
+    const h = stockNorm_(arg);
+    piles = P.filter(function (x) { return x.h === h; });
+    if (!piles.length) throw new Error('not_found');
+    const r = botHex_(meta, piles[0].p.hex);
+    out.kind = 'H';
+    out.name = r.name;
+    out.role = roleOf(arg) || '';
+    out.link = '#/stock/' + r.slug;
+    counted = d.goals.filter(function (g) { const s = botScope_(g.scope); return s.t !== 'G' && s.h === h; });
+  } else if (k === 'V:' && arg.indexOf('|') > 0) {
+    const s0 = botScope_(place);
+    piles = P.filter(function (x) { return x.h === s0.h && x.v === s0.v; });
+    if (!piles.length) throw new Error('not_found');
+    const p0 = piles[0].p, r = botHex_(meta, p0.hex);
+    out.kind = 'V';
+    out.name = p0.town || p0.hex;
+    out.hex = r.name;
+    out.role = roleOf(p0.hex) || '';
+    out.link = '#/stock/' + r.slug + '/' + (stockNorm_(p0.town) || stockNorm_(p0.hex) || 'x');
+    counted = d.goals.filter(function (g) { const s = botScope_(g.scope); return s.t === 'V' && s.h === s0.h && s.v === s0.v; });
+  } else {
+    throw new Error('invalid_text');
+  }
+  // stock d'une portee (tous les stockpiles du regiment), pour mesurer chaque objectif
+  const have = function (scope, key) {
+    const s = botScope_(scope);
+    let n = 0;
+    P.forEach(function (x) {
+      if (s.t !== 'G' && (x.h !== s.h || (s.t === 'V' && x.v !== s.v))) return;
+      n += Number(x.p.items[key]) || 0;
+    });
+    return n;
+  };
+  let want = 0, got = 0, ok = 0;
+  counted.forEach(function (g) {
+    const v = have(g.scope, g.key);
+    want += g.n;
+    got += Math.min(v, g.n);
+    if (v >= g.n) ok++;
+  });
+  out.goals = { n: counted.length, ok: ok, pct: want ? got / want : null };
+  // objectif affiche sur chaque case de l'image
+  const lines = {};
+  counted.forEach(function (g) {
+    const t = String(g.scope || '').charAt(0) || 'G';
+    if ((out.kind === 'G' && t === 'G') || ((out.kind === 'T' || out.kind === 'H') && t === 'H') || (out.kind === 'V' && t === 'V')) lines[g.key] = (lines[g.key] || 0) + g.n;
+  });
+  const items = {};
+  let oldest = 0, newest = 0;
+  const hexes = {};
+  piles.forEach(function (x) {
+    hexes[x.h] = true;
+    Object.keys(x.p.items).forEach(function (key) { items[key] = (items[key] || 0) + (Number(x.p.items[key]) || 0); });
+    const t = x.p.at || x.p.savedAt;
+    if (t && (!oldest || t < oldest)) oldest = t;
+    if (t > newest) newest = t;
+  });
+  out.hexes = Object.keys(hexes).length;
+  out.piles = piles.length;
+  out.oldest = oldest;
+  out.newest = newest;
+  const keys = {};
+  Object.keys(items).forEach(function (key) { if (items[key] > 0) keys[key] = true; });
+  Object.keys(lines).forEach(function (key) { keys[key] = true; });
+  out.grid = Object.keys(keys).map(function (key) { return lines[key] ? [key, items[key] || 0, lines[key]] : [key, items[key] || 0]; });
+  out.focus = botFocusList_().map(function (f) {
+    return { c: f.c, n: f.n, big: !!f.big, crates: items[f.c + ':c'] || 0, loose: items[f.c] || 0, goal: (lines[f.c + ':c'] || 0) + (lines[f.c] || 0) };
+  });
+  return out;
+}
+
+// avancement de la tech, comme le Scanner tech : tier en cours (le plus haut releve), dernier releve, vitesse et fin estimee, tiers
+function botTech_() {
+  const w = war_(), nm = names_();
+  const rows = cached_('TK', techRows_).filter(function (x) { return x.war === w.n; });
+  return { war: w.n, full: BOT_TECH_FULL, trees: TECH_TREES.map(function (tree) {
+    const R = rows.filter(function (x) { return x.tree === tree; }).sort(function (a, b) { return a.at - b.at; });
+    if (!R.length) return { tree: tree, cur: 0 };
+    const cur = Math.max.apply(null, R.map(function (x) { return x.tier; }));
+    const C = R.filter(function (x) { return x.tier === cur; }), last = C[C.length - 1];
+    // vitesse : pente (moindres carres) des releves du tier en cours sur ses 48 dernieres heures, s'ils couvrent au moins 30 min
+    const S = C.filter(function (x) { return x.at >= last.at - 48 * 36e5; });
+    let rate = null;
+    if (S.length >= 2 && last.at - S[0].at >= 30 * 6e4) {
+      const xs = S.map(function (x) { return (x.at - S[0].at) / 36e5; });
+      const mx = xs.reduce(function (s, v) { return s + v; }, 0) / xs.length;
+      const my = S.reduce(function (s, x) { return s + x.pct; }, 0) / S.length;
+      let nu = 0, de = 0;
+      S.forEach(function (x, i) { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) * (xs[i] - mx); });
+      rate = de ? Math.max(0, nu / de) : 0;
+    }
+    const eta = rate > 0.01 && last.pct < BOT_TECH_FULL ? last.at + (BOT_TECH_FULL - last.pct) / rate * 36e5 : 0;
+    const tiers = [];
+    for (let t = 1; t <= cur; t++) {
+      const L = R.filter(function (x) { return x.tier === t; });
+      tiers.push({ k: t, pct: L.length ? L[L.length - 1].pct : null, done: t < cur });
+    }
+    return { tree: tree, cur: cur, pct: last.pct, at: last.at, who: nm[last.email] || last.pseudo || '?', n: R.length, rate: rate, eta: eta, tiers: tiers };
+  }) };
 }
 
 /* ---------- Outils ---------- */
