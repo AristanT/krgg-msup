@@ -1076,7 +1076,7 @@ const STOCK_HEAD = {
     'acceptee_le', 'acceptee_par', 'production_le', 'production_par', 'livree_le', 'livree_par', 'annulee_le', 'annulee_par', 'motif', 'guerre']
 };
 const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type d'hexagone (avant le 12/12/2026 : de stockpile) : Front, Midline, Backline, zone de farm
-const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole) ; pour un futur bot Discord
+const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole) ; site et bot Discord
 const STOCK_FIXED = 4; // colonnes fixes d'un onglet de stockpile : ordre, cle, objet, categorie
 const STOCK_KEEP = 200; // saisies gardees en colonnes dans l'onglet d'un stockpile (le journal garde tout)
 const STOCK_BAT = { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à Avions' };
@@ -2814,7 +2814,23 @@ function botStock_(place) {
   out.focus = botFocusList_().map(function (f) {
     return { c: f.c, n: f.n, big: !!f.big, crates: items[f.c + ':c'] || 0, loose: items[f.c] || 0, goal: (lines[f.c + ':c'] || 0) + (lines[f.c] || 0) };
   });
+  // detail des stockpiles du lieu, comme la page Liste du site : hexagone > ville > stockpile, dernier refresh (minuteur avant expiration)
+  out.expire = STOCK_EXPIRE_H;
+  out.list = piles.map(function (x) {
+    const p = x.p;
+    return { h: botHex_(meta, p.hex).name, r: roleOf(p.hex) || '', t: p.town || p.place || '', n: p.name || '', k: p.type || '', rf: p.refreshAt || 0 };
+  }).sort(function (a, b) {
+    return botCmp_(a.h, b.h) || botCmp_(a.t, b.t) || botCmp_(a.n, b.n);
+  });
   return out;
+}
+// ordre des noms : nombres dans l'ordre (01, 02, 10), Public apres les stockpiles reserves, sans tenir compte des accents ni des majuscules
+function botCmp_(a, b) {
+  const x = stockNorm_(a), y = stockNorm_(b), px = x === 'public', py = y === 'public';
+  if (px !== py) return px ? 1 : -1;
+  const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+  if (nx && ny) return Number(x) - Number(y);
+  return x < y ? -1 : x > y ? 1 : 0;
 }
 
 // avancement de la tech, comme le Scanner tech : tier en cours (le plus haut releve), dernier releve, vitesse et fin estimee, tiers

@@ -33,6 +33,8 @@ const V2 = 1 << 15;                                         // message en compos
 const IMG_WAIT = 2500;                                      // image pas prête après ce délai : texte d'abord, image ensuite
 const IMG_MAX = 20000;                                      // au-delà, message envoyé sans image (Discord coupe à 30 s)
 const FRESH_H = [12, 24];                                   // pastille de mise à jour : violet, orange après 12 h, rouge après 24 h (comme le site)
+const RF_H = [24, 6];                                       // minuteur de refresh d'un stockpile réservé : orange sous 24 h, rouge sous 6 h ou expiré (page Liste)
+const TEXT_MAX = 3900;                                      // Discord : 4 000 caractères de texte par message ; la liste des stockpiles est coupée avant
 const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=0&guild_id=${GUILD}&disable_guild_select=true`;
 const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles)$');
 
@@ -42,6 +44,8 @@ const T = {
     guild: 'Commande réservée au serveur KRGG.', channel: `Commande réservée aux salons <#${CH[0]}> et <#${CH[1]}>.`, rank: 'Commande réservée aux officiers.',
     all: 'Tout le régiment', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Zone de farm' },
     hexN: n => n > 1 ? `${n} hexagones` : `${n} hexagone`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'export le plus ancien',
+    bat: { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à avions' }, rfLeft: w => `expire ${w}`, rfOver: w => `expiré ${w}`, rfNever: 'jamais rafraîchi',
+    more: n => `… et ${n} autre${n > 1 ? 's' : ''} : voir la Liste sur le site`,
     noPiles: 'Aucun stockpile enregistré ici.', goals: (p, ok, n) => `Objectifs : **${p} %** · **${ok}/${n}** atteints`, noGoals: 'Aucun objectif fixé ici.',
     crates: n => n > 1 ? 'caisses' : 'caisse', inCrate: n => `dont ${n} en caisse`, goalOf: n => `objectif ${n}`,
     imgWait: 'Image du stock en cours…', noImg: { limit: 'Image indisponible : limite de Cloudflare atteinte, réessaie dans un moment.', empty: 'Rien en stock ici.', shot: 'Image indisponible pour le moment.', no_browser: 'Image indisponible : capture pas encore réglée dans le Worker.' },
@@ -56,6 +60,8 @@ const T = {
     guild: 'This command only works on the KRGG server.', channel: `This command only works in <#${CH[0]}> and <#${CH[1]}>.`, rank: 'This command is for officers only.',
     all: 'All stockpiles', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Farm zone' },
     hexN: n => n > 1 ? `${n} regions` : `${n} region`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'oldest export',
+    bat: { StorageFacility: 'Storage Depot', Seaport: 'Seaport', AircraftDepot: 'Aircraft Depot' }, rfLeft: w => `expires ${w}`, rfOver: w => `expired ${w}`, rfNever: 'never refreshed',
+    more: n => `… and ${n} more: see the List on the site`,
     noPiles: 'No stockpile saved here.', goals: (p, ok, n) => `Goals: **${p} %** · **${ok}/${n}** reached`, noGoals: 'No goal set here.',
     crates: n => n > 1 ? 'crates' : 'crate', inCrate: n => `${n} crated`, goalOf: n => `goal ${n}`,
     imgWait: 'Stock image on its way…', noImg: { limit: 'Image unavailable: Cloudflare limit reached, try again in a moment.', empty: 'Nothing in stock here.', shot: 'Image unavailable for now.', no_browser: 'Image unavailable: capture not set up in the Worker yet.' },
@@ -70,6 +76,8 @@ const T = {
     guild: '此命令仅限 KRGG 服务器使用。', channel: `此命令仅限在 <#${CH[0]}> 和 <#${CH[1]}> 中使用。`, rank: '此命令仅限军官使用。',
     all: '全部仓库', roles: { front: '前线', mid: '中线', back: '后方', farm: '采集区' },
     hexN: n => `${n} 个区域`, pilesN: n => `${n} 个仓库`, oldest: '最早的导出',
+    bat: { StorageFacility: '仓库', Seaport: '港口', AircraftDepot: '飞机仓库' }, rfLeft: w => `${w}过期`, rfOver: w => `已于${w}过期`, rfNever: '从未刷新',
+    more: n => `…… 还有 ${n} 个：请在网站的列表中查看`,
     noPiles: '这里没有已保存的仓库。', goals: (p, ok, n) => `目标：**${p} %** · 已达成 **${ok}/${n}**`, noGoals: '这里没有设定目标。',
     crates: () => '箱', inCrate: n => `其中 ${n} 箱装`, goalOf: n => `目标 ${n}`,
     imgWait: '库存图片生成中…', noImg: { limit: '图片暂不可用：已达到 Cloudflare 限额，请稍后再试。', empty: '这里没有库存。', shot: '图片暂不可用。', no_browser: '图片暂不可用：Worker 尚未设置截图。' },
@@ -278,10 +286,11 @@ async function stock(env, L, out, place) {
   const d = await gas(env, 'stock', { place });
   const title = d.kind === 'G' ? t.all : d.kind === 'T' ? `${t.roles[d.role] || d.role} · ${t.hexN(d.hexes)}` : d.kind === 'H' ? d.name + (d.role ? ' · ' + t.roles[d.role] : '') : `${d.name} · ${d.hex}`;
   const img = capture(env, d, L, title).catch(e => { console.error('capture', e && e.stack || e); return { err: 'shot' }; });
-  const [ban, emo] = await Promise.all([banner(), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return { items: {}, dot: DOT0 }; })]);
-  // en-tête (sous la bannière) : titre et icône du type, stockpiles, pastille et âge du plus vieil export
+  const [ban, emo] = await Promise.all([banner(), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return { items: {}, dot: DOT0, role: {} }; })]);
+  // en-tête (sous la bannière) : petite icône du type devant le titre, stockpiles, pastille et âge du plus vieil export
   const sub = d.piles ? [d.kind === 'V' && d.role ? t.roles[d.role] : '', t.pilesN(d.piles), d.oldest ? `${emo.dot[fresh(d.oldest)]} ${t.oldest} ${ts(d.oldest, 'R')}` : ''].filter(Boolean).join(' · ') : t.noPiles;
-  const head = { type: 9, components: [{ type: 10, content: `## ${md(title)}\n-# ${sub}` }], accessory: { type: 11, media: { url: SITE + 'img/bot/role-' + (ROLES.includes(d.role) ? d.role : 'all') + '.png' } } };
+  const ri = emo.role[ROLES.includes(d.role) ? d.role : 'all'];
+  const head = { type: 10, content: `## ${ri ? ri + ' ' : ''}${md(title)}\n-# ${sub}` };
   const g = d.goals || {};
   const goals = { type: 10, content: g.n ? t.goals(nf((g.pct || 0) * 100), nf(g.ok), nf(g.n)) : t.noGoals };
   const focus = d.focus.map(f => {
@@ -290,12 +299,16 @@ async function stock(env, L, out, place) {
     return `${e} ${name} · ${v}${f.goal ? ` · ${t.goalOf(nf(f.goal))}` : ''}`;
   }).join('\n');
   const sep = { type: 14, divider: true, spacing: 1 };
+  const room = TEXT_MAX - head.content.length - goals.content.length - focus.length - 160;   // 160 : texte de l'image (en cours, indisponible)
+  const piles = d.list && d.list.length ? { type: 10, content: pileText(d, L, emo, room) } : null;
   const btns = [{ type: 2, style: 5, label: t.open, url: encodeURI(SITE + (d.link || '#/stock')) }];
   if (('stock:' + place).length <= 100) btns.push({ type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'stock:' + place });
   const build = cap => {
     const kids = [];
     if (ban) kids.push({ type: 12, items: [{ media: { url: ban } }] });
-    kids.push(head, goals);
+    kids.push(head);
+    if (piles) kids.push(piles, sep);
+    kids.push(goals);
     if (focus) kids.push(sep, { type: 10, content: focus });
     kids.push(sep);
     if (cap && cap.buf) kids.push({ type: 12, items: [{ media: { url: 'attachment://stock.webp' }, description: t.alt }] });
@@ -310,6 +323,32 @@ async function stock(env, L, out, place) {
   if (first) return out.send(build(first));
   await out.send(build(null));
   return out.send(build(await Promise.race([img, sleep(IMG_MAX).then(() => ({ err: 'shot' }))])));
+}
+
+// détail des stockpiles, comme la page Liste du site : hexagone > ville > stockpile, minuteur avant expiration (refresh en jeu)
+function pileText(d, L, emo, room) {
+  const t = T[L], exp = (d.expire || 50) * 36e5, now = Date.now(), out = [];
+  const multi = d.kind === 'G' || d.kind === 'T', towns = d.kind !== 'V';
+  let hx, tw, left = d.list.length;
+  room -= 80;   // place gardée pour « … et N autres »
+  for (const p of d.list) {
+    const add = [];
+    if (multi && p.h !== hx) { add.push(`${d.kind === 'G' && emo.role[p.r] ? emo.role[p.r] + ' ' : ''}**${md(p.h)}**`); hx = p.h; tw = undefined; }
+    if (towns && p.t !== tw) { add.push(`- ${md(p.t || '—')}`); tw = p.t; }
+    add.push((towns ? '  - ' : '- ') + pileLine(p, t, emo, exp, now));
+    const len = add.join('\n').length + 1;
+    if (len > room) break;
+    room -= len; out.push(...add); left--;
+  }
+  if (left > 0) out.push('-# ' + t.more(left));
+  return out.join('\n');
+}
+function pileLine(p, t, emo, exp, now) {
+  const name = `**${md(p.n || '?')}** · ${t.bat[p.k] || md(p.k || '?')}`;
+  if (fold(p.n) === 'public') return '▫️ ' + name;                       // public : n'expire pas
+  if (!p.rf) return `▫️ ${name} · ${t.rfNever}`;
+  const until = p.rf + exp, h = (until - now) / 36e5;
+  return `${emo.dot[h < RF_H[1] ? 'old' : h < RF_H[0] ? 'stale' : 'ok']} ${name} · ${(h <= 0 ? t.rfOver : t.rfLeft)(ts(until, 'R'))}`;
 }
 
 // bannière au hasard parmi data/bannieres.json (liste relue toutes les heures)
@@ -327,7 +366,7 @@ async function banner() {
 }
 
 // emojis du bot (propres à l'application KRGG HOME, rien à ajouter sur le serveur) : icône du jeu de chaque objet mis en avant,
-// pastilles animées de fraîcheur (img/bot/pulse-*.gif) ; sans elles, ronds de couleur ordinaires
+// pastilles animées de fraîcheur (img/bot/pulse-*.gif) ; sans elles, ronds de couleur ordinaires ; icônes des types d'hexagone (img/bot/role-*.png)
 let EMO = null;   // { at, map: nom -> <:nom:id> ou <a:nom:id> (animé) }
 const NOICON = new Set();
 const emoName = c => ('k_' + String(c).replace(/[^A-Za-z0-9_]/g, '')).slice(0, 32);
@@ -344,8 +383,8 @@ async function emoMake(env, name, path, mime) {
   return true;
 }
 async function emojis(env, codes) {
-  const dot = { ...DOT0 };
-  if (!env.DISCORD_BOT_TOKEN) return { items: {}, dot };
+  const dot = { ...DOT0 }, role = {};
+  if (!env.DISCORD_BOT_TOKEN) return { items: {}, dot, role };
   if (!EMO || Date.now() - EMO.at > 6 * 36e5) {
     const r = await dc(env, 'GET', `/applications/${APP}/emojis`);
     if (!r.ok) throw new Error('liste ' + r.status);
@@ -354,10 +393,13 @@ async function emojis(env, codes) {
   }
   for (const c of Object.values(DOTS))
     if (!EMO.map['k_pulse_' + c] && !NOICON.has('pulse_' + c) && !await emoMake(env, 'k_pulse_' + c, `img/bot/pulse-${c}.gif`, 'image/gif')) NOICON.add('pulse_' + c);
+  for (const r of [...ROLES, 'all'])
+    if (!EMO.map['k_role_' + r] && !NOICON.has('role_' + r) && !await emoMake(env, 'k_role_' + r, `img/bot/role-${r}.png`, 'image/png')) NOICON.add('role_' + r);
   for (const c of codes.filter(x => !EMO.map[emoName(x)] && !NOICON.has(x)).slice(0, 10))
     if (!await emoMake(env, emoName(c), 'img/items/' + encodeURIComponent(c) + '.png', 'image/png')) NOICON.add(c);
   Object.entries(DOTS).forEach(([k, c]) => { if (EMO.map['k_pulse_' + c]) dot[k] = EMO.map['k_pulse_' + c]; });
-  return { items: Object.fromEntries(codes.map(c => [c, EMO.map[emoName(c)] || ''])), dot };
+  [...ROLES, 'all'].forEach(r => { if (EMO.map['k_role_' + r]) role[r] = EMO.map['k_role_' + r]; });
+  return { items: Object.fromEntries(codes.map(c => [c, EMO.map[emoName(c)] || ''])), dot, role };
 }
 function dc(env, method, path, body) {
   return fetch(DAPI + path, { method, headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'User-Agent': UA, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -403,7 +445,7 @@ function techMsg(d, L, tree, dot = DOT0) {
   const t = T[L], trees = ['armes', 'vehicules'].includes(tree) ? d.trees.filter(x => x.tree === tree) : d.trees;
   const kids = [{ type: 10, content: `## ${t.techT}\n-# ${t.war(d.war)}` }];
   trees.forEach(x => kids.push({ type: 14, divider: true, spacing: 1 },
-    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png' } } }));
+    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png?v=2' } } }));
   kids.push({ type: 14, divider: true, spacing: 1 }, { type: 1, components: [
     { type: 2, style: 5, label: t.openTech, url: SITE + '#/tech' },
     { type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'tech:' + (['armes', 'vehicules'].includes(tree) ? tree : 'all') }] });
@@ -437,6 +479,8 @@ async function setup(req, env) {
       const e = await emojis(env, []), n = Object.values(e.dot).filter(x => x.startsWith('<a:')).length;
       say(true, 'emojis du bot lisibles (' + Object.keys(EMO.map).length + ')');
       say(n === 3, 'pastilles animees de fraicheur : ' + n + '/3');
+      const k = Object.keys(e.role).length;
+      say(k === 5, 'icones des types d hexagone : ' + k + '/5');
     } catch (e) { say(false, 'emojis du bot : ' + e.message); }
   }
   const t0 = Date.now(), s = await shot(env, SITE + 'bot.html?demo', 700);

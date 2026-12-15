@@ -2008,7 +2008,7 @@ function drawTech() {
    puis l'avancement par arbre (tier en cours, vitesse, fin estimée, barres par tier) et la courbe de tous les relevés. */
 const TREES = ['armes', 'vehicules'];
 const TIERS = 15;    // tiers proposés à l'enregistrement : T1 à T15 (le script en accepte jusqu'à 30)
-const TREE_IMG = { armes: 'img/stock-cat/SmallArms.png', vehicules: 'img/stock-cat/Vehicles.png' };
+const TREE_IMG = { armes: 'img/tech-armes.png', vehicules: 'img/stock-cat/Vehicles.png' };   // icônes des onglets de l'arbre tech du jeu
 const TL_SHOW = 8;   // relevés affichés avant « Voir les N relevés »
 const tierName = (tree, k) => `T${k} · ${t('tech.tr.' + tree)}`;
 function techLogEmpty() { return { rows: null, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }

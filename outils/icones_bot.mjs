@@ -1,6 +1,6 @@
 // Vignettes des messages du bot Discord (img/bot/*.png, 160 px) : type d'hexagone (role-*.png), tout le régiment (role-all.png),
 // arbres de tech (tree-*.png). Dessinées avec Chrome (Playwright), à relancer seulement si les icônes du site changent :
-//   node outils/icones_bot.mjs   (depuis la racine du repo, avec Playwright installé)
+//   node outils/icones_bot.mjs [nom…]   (depuis la racine du repo, avec Playwright installé ; sans nom : toutes)
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -17,12 +17,13 @@ const tile = (rgb, inner) => `<div style="width:160px;height:160px;border-radius
 const items = {
   ...Object.fromEntries(Object.keys(RI).map(r => ['role-' + r, tile(COL[r], `<svg viewBox="0 0 24 24" width="100" height="100" fill="none" stroke="rgb(${COL[r]})" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${RI[r]}</svg>`)])),
   'role-all': tile('253,140,38', `<img src="${data('img/krgg-logo-256.webp')}" width="124" height="124">`),
-  'tree-armes': tile('253,140,38', `<img src="${data('img/stock-cat/SmallArms.png')}" width="96" height="96">`),
+  'tree-armes': tile('253,140,38', `<img src="${data('img/tech-armes.png')}" width="104" height="104">`),   // icône du jeu (IconFilterWeaponsStructures)
   'tree-vehicules': tile('63,167,255', `<img src="${data('img/stock-cat/Vehicles.png')}" width="96" height="96">`)
 };
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 200, height: 200 } });
-for (const [name, html] of Object.entries(items)) {
+const only = process.argv.slice(2);
+for (const [name, html] of Object.entries(items).filter(([n]) => !only.length || only.includes(n))) {
   await p.setContent(`<body style="margin:0;background:transparent">${html}</body>`);
   await p.waitForTimeout(50);
   writeFileSync(`img/bot/${name}.png`, await p.locator('body > div').screenshot({ omitBackground: true }));
