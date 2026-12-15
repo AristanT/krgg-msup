@@ -2,6 +2,8 @@
 // Manque = objectifs de l'hexagone front et de la ville d'arrivée moins leur stock ; les objectifs « partout » ne comptent pas (déplacer ne change pas le total).
 // « Niveler en % » : caisse après caisse, l'objet le plus bas en % de son objectif passe en premier, dans la limite de tout le stock du départ.
 // Un conteneur (Shipping Container) = 60 caisses ; véhicules et structures n'y vont pas. Rien n'est enregistré : « Copier la liste » pour Discord.
+// « i » à côté de la croix : explication du calcul. « Mettre à jour les stockpiles » : fenêtre de collage des exports du départ et de l'arrivée,
+// puis remise à zéro du compteur de decay de leurs stockpiles réservés (js/stock.js : openAdd, refreshAsk).
 import { t, locale } from './i18n.js';
 import * as SK from './stock.js';
 
@@ -16,6 +18,9 @@ const SV = {
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/></svg>',
+  // presse-papiers : coller les exports du jeu (Mettre à jour les stockpiles)
+  paste: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v.5M9 11h6M9 15h4"/></svg>',
   all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
 };
 
@@ -199,7 +204,12 @@ export async function open(kind, route) {
   const st = { kind, to: fr.town ? front.find(x => norm(x.town) === norm(fr.town)) || front[0] : front[0], from: '', cat: '', n: TRAIN_DEF, list: [], last: null };
   if (!st.to) return;
   const fixed = !!fr.town || front.length < 2;
-  const m = SK.modal(`${SK.mhead(`<span class="cv-t">${icon(flat ? 0 : 1, 'big')}<span>${te(flat ? 'cv.flat' : 'cv.train')}</span></span>`)}
+  // « i » à côté de la croix : comment le calcul choisit quoi charger (objectifs du front), replié par défaut
+  const ib = `<button type="button" class="icon-btn cv-ib" id="cvib" aria-expanded="false" aria-controls="cvhow" title="${te('cv.howT')}" aria-label="${te('cv.howT')}">${SV.info}</button>`;
+  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how4', 'cv.how5', 'cv.how6'];
+  const m = SK.modal(`${SK.mhead(`<span class="cv-t">${icon(flat ? 0 : 1, 'big')}<span>${te(flat ? 'cv.flat' : 'cv.train')}</span></span>`, ib)}
+    <section class="td-rule cv-how" id="cvhow" hidden><span class="td-rule-tag">${SV.info}${te('cv.howT')}</span><p>${te('cv.howWhy')}</p>
+      <ul>${how.map(k => `<li>${te(k, { h: fr.hexName })}</li>`).join('')}</ul></section>
     <p class="note">${te(flat ? 'cv.leadFlat' : 'cv.leadTrain', { h: fr.hexName })}</p>
     <div class="cv-route">
       <label class="field"><span>${te('td.from')}</span><select id="cvfrom"></select></label>
@@ -214,7 +224,7 @@ export async function open(kind, route) {
         <label class="cv-num">${icon(2)}<input id="cvn" type="number" inputmode="numeric" min="1" max="${TRAIN_MAX}" step="1" value="${st.n}" aria-labelledby="cvnl"></label>
         <button type="button" class="icon-btn" data-d="1" aria-label="${te('cv.nMore')}" title="${te('cv.nMore')}">${SV.plus}</button></div></div>`}
     <div class="cv-out" id="cvout" aria-live="polite"></div>
-    <div class="macts"><button type="button" class="btn ghost" data-close>${te('sk.close')}</button><button type="button" class="btn brass" id="cvcopy" disabled>${SV.copy}<span>${te('cv.copy')}</span></button></div>`, 'wide cv');
+    <div class="macts cv-acts"><button type="button" class="btn ghost" data-close>${te('sk.close')}</button><button type="button" class="btn ghost" id="cvupd">${SV.paste}<span>${te('cv.upd')}</span></button><button type="button" class="btn brass" id="cvcopy" disabled>${SV.copy}<span>${te('cv.copy')}</span></button></div>`, 'wide cv');
   const w = m.w;
   if (ctx.bindTips) ctx.bindTips(w);
 
@@ -309,6 +319,18 @@ export async function open(kind, route) {
     else ctx.toast(v);
   };
   const setN = v => { st.n = Math.max(1, Math.min(TRAIN_MAX, Math.round(Number(v)) || 1)); const inp = $('#cvn', w); if (inp && Number(inp.value) !== st.n) inp.value = st.n; draw(); };
+  // « i » : déplie ou replie l'explication
+  const toggleHow = () => {
+    const box = $('#cvhow', w), b = $('#cvib', w), on = box.hidden;
+    box.hidden = !on; b.setAttribute('aria-expanded', String(on)); b.classList.toggle('on', on);
+    if (on) box.scrollIntoView({ block: 'nearest' });
+  };
+  // « Mettre à jour les stockpiles » : fenêtre de collage (départ puis arrivée), puis compteur de decay (js/stock.js, refreshAsk)
+  const update = () => {
+    const pk = st.last ? st.last.pk.map(([p]) => p.id) : [];
+    m.close();
+    SK.openAdd({ from: st.from, to: 'V:' + st.to.hex + '|' + st.to.town, picks: pk, fromName: st.from ? scopeLabel(st.from) : '', toName: `${st.to.townName} (${st.to.hexName})` });
+  };
 
   w.addEventListener('change', e => {
     if (e.target.id === 'cvfrom') { st.from = e.target.value; draw(); }
@@ -318,7 +340,9 @@ export async function open(kind, route) {
   w.addEventListener('input', e => { if (e.target.id === 'cvn' && e.target.value !== '') { const v = Math.round(Number(e.target.value)); if (v >= 1 && v <= TRAIN_MAX) { st.n = v; draw(); } } });
   w.addEventListener('click', e => {
     const c = e.target.closest('[data-cat]'), d = e.target.closest('[data-d]'), f = e.target.closest('[data-from]'), code = e.target.closest('[data-code]');
-    if (c) { st.cat = c.dataset.cat; draw(); const on = $(`[data-cat="${CSS.escape(st.cat)}"]`, w); if (on) on.focus(); }
+    if (e.target.closest('#cvib')) toggleHow();
+    else if (e.target.closest('#cvupd')) update();
+    else if (c) { st.cat = c.dataset.cat; draw(); const on = $(`[data-cat="${CSS.escape(st.cat)}"]`, w); if (on) on.focus(); }
     else if (d) setN(st.n + Number(d.dataset.d));
     else if (f) { st.from = f.dataset.from; drawFrom(); draw(); }
     else if (code) copyText(code.dataset.code, t('sk.copied', { v: code.dataset.code }));

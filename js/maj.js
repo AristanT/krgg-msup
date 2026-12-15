@@ -2,6 +2,33 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-15',
+    fr: {
+      t: 'Flatbed et train : explications et mise à jour des stockpiles',
+      p: [
+        'Dans la fenêtre du flatbed ou du train, le petit « i » à côté de la croix explique comment l’outil choisit quoi charger, à partir des objectifs du front.',
+        'Nouveau bouton « Mettre à jour les stockpiles » entre Fermer et Copier la liste : colle l’export du départ et celui de l’arrivée.',
+        'Ensuite, l’outil propose de remettre à zéro le compteur de decay du départ et de l’arrivée dans la Liste des stockpiles. Change de stockpile si besoin, ou réponds Non.'
+      ]
+    },
+    en: {
+      t: 'Flatbed and train: explanations and stockpile update',
+      p: [
+        'In the flatbed or train window, the small “i” next to the cross explains how the tool picks what to load, from the front goals.',
+        'New “Update the stockpiles” button between Close and Copy the list: paste the departure export and the arrival one.',
+        'Then the tool offers to reset the decay timer of the departure and the arrival in the stockpile list. Change the stockpile if needed, or answer No.'
+      ]
+    },
+    zh: {
+      t: '平板车和火车：说明与仓库更新',
+      p: [
+        '在平板车或火车窗口中，关闭按钮旁的小“i”会说明工具如何根据前线目标决定装什么。',
+        '“关闭”和“复制清单”之间新增“更新仓库”按钮：粘贴出发地和目的地的导出。',
+        '之后，工具会提议在仓库列表中把出发地和目的地的衰减倒计时归零。如有需要可更换仓库，或选择“否”。'
+      ]
+    }
+  },
+  {
     d: '2026-12-14',
     fr: {
       t: 'Flatbed et train vers le front',
@@ -28,39 +55,6 @@ export const MAJ = [
         '选择出发地：工具会告诉你集装箱里装什么，优先装前线相对目标最缺的物资。',
         '平板车：选择物资类型，或直接装最紧急的。火车：设置集装箱数量，每个集装箱都有自己的清单。',
         '每种物品都会标明从哪个仓库取，还有“复制清单”按钮，方便发到 Discord。'
-      ]
-    }
-  },
-  {
-    d: '2026-12-14',
-    fr: {
-      t: 'Todolist : plus lisible, même avec de très grandes listes',
-      p: [
-        'En haut de la page, filtre les todolists par type (Craft, Farm, Déplacer) ou affiche seulement les urgentes.',
-        'Chaque todolist est résumée : avancement, nombre d’objets à faire, urgents et terminés, et les prochains objets en cases.',
-        'Ouvrir la todolist l’affiche en grand, en 3 colonnes : À faire, Commencé, Terminé. Cherche un objet par son nom.',
-        'Valide une commande d’un clic sur le bouton +, ou clique sur l’objet pour voir tout son détail.',
-        'Nouveau aussi aujourd’hui : la page Évènements, sous Accueil.'
-      ]
-    },
-    en: {
-      t: 'To-do lists: easier to read, even very long ones',
-      p: [
-        'At the top of the page, filter the lists by type (Craft, Farm, Move) or show only the urgent ones.',
-        'Each list is summed up: progress, how many items are to do, urgent and done, and the next items as slots.',
-        'Open the list to see it full size, in 3 columns: To do, Started, Done. Find an item by its name.',
-        'Validate an order in one click with the + button, or click the item to see all its details.',
-        'Also new today: the Events page, under Home.'
-      ]
-    },
-    zh: {
-      t: '待办清单：更清晰，再长的清单也一目了然',
-      p: [
-        '页面顶部可按类型（生产、采集、调运）筛选清单，或只显示紧急的清单。',
-        '每个清单都有摘要：进度、待办、紧急和已完成的物品数量，以及接下来的物品格子。',
-        '打开清单即可放大查看，分为 3 栏：待办、进行中、已完成。可按名称搜索物品。',
-        '点击 + 按钮一键确认一个订单，或点击物品查看全部详情。',
-        '今天还新增了“活动”页面，位于首页下方。'
       ]
     }
   }

@@ -2378,5 +2378,21 @@ small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2
 .cv-empty p{margin:0}
 .cv-empty p+p{margin-top:6px}
 .cv-empty .btn{margin-top:10px}
+/* en-tête de fenêtre : bouton en plus juste avant la croix (« i » du flatbed et du train) */
+.sk-mhb{display:flex;align-items:center;gap:2px;flex:none}
+.cv-ib.on{background:var(--panel2);color:var(--accent-hi)}
+/* « Comment ça marche » (bouton i) : même boîte que la règle des todolists et des commandes */
+.cv-how{margin:4px 0 14px}
+.cv-how ul{margin:8px 0 0;padding-left:18px;color:#f3e3d6;font-size:14px;line-height:1.5}
+.cv-how li+li{margin-top:5px}
+.cv-how li::marker{color:var(--accent-hi)}
+/* boutons du bas : Fermer, Mettre à jour les stockpiles, Copier la liste */
+.cv-acts{flex-wrap:wrap}
+/* après « Mettre à jour les stockpiles » : compteur de decay du départ et de l'arrivée */
+.cv-rf{display:grid;gap:6px;margin-top:14px}
+.cv-rfs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:26px;margin-bottom:8px;font-size:12px;color:var(--text3)}
+.cv-rfs:empty{min-height:0;margin-bottom:2px}
+.cv-rfm .btn:disabled{cursor:default}
 @media (max-width:900px){.tbacts .tbpill .btn.ic{min-width:0;width:40px;padding:0}}
-@media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}}
+@media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}
+  .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}}

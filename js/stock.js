@@ -560,7 +560,8 @@ function pageRefresh() {
     ${hexes || `<section class="box">${empty()}</section>`}`;
 }
 // refresh (ou Annuler) affiché tout de suite, envoyé ensuite ; remis comme avant si le script refuse
-async function doRefresh(id, undo, btn) {
+// quiet : pas de message (plusieurs refresh d'un coup, un seul message affiché par l'appelant)
+async function doRefresh(id, undo, btn, quiet = false) {
   const p = DATA.piles.find(x => x.id === id); if (!p) return;
   if (DATA.noHex) { ctx.toast(t('err.unknown_action'), 'err'); return; }
   const was = [p.refreshAt, p.refreshBy], focus = btn && btn === document.activeElement;
@@ -568,7 +569,7 @@ async function doRefresh(id, undo, btn) {
   else { RPREV.set(id, was); PEND.set(id, { refreshAt: now(), refreshBy: (ctx.me && ctx.me()) || '?' }); UNDO.set(id, Date.now() + UNDO_MS); }
   const mine = PEND.get(id);
   Object.assign(p, mine); begin();
-  ctx.toast(t(undo ? 'sk.rf.undone' : 'sk.rf.done', { s: p.townName + ' · ' + p.name }));
+  if (!quiet) ctx.toast(t(undo ? 'sk.rf.undone' : 'sk.rf.done', { s: p.townName + ' · ' + p.name }));
   render(); if (ctx.onData) ctx.onData();
   const b = ui && $(`#rf-${CSS.escape(id)} [data-act="refresh"]`, ui.el); if (b && focus) b.focus();
   try {
@@ -1069,7 +1070,11 @@ function modal(html, cls = '') {
   w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) close(); });
   return { w, close };
 }
-const mhead = title => `<div class="sk-mh"><h3>${title}</h3><button class="icon-btn" data-close aria-label="${te('sk.close')}">${SV.close}</button></div>`;
+// extra : boutons placés juste avant la croix (ex. « i » du flatbed et du train)
+const mhead = (title, extra = '') => {
+  const x = `<button class="icon-btn" data-close aria-label="${te('sk.close')}">${SV.close}</button>`;
+  return `<div class="sk-mh"><h3>${title}</h3>${extra ? `<div class="sk-mhb">${extra}${x}</div>` : x}</div>`;
+};
 
 // où se trouve un objet, et ses objectifs
 function itemDialog(key) {
@@ -1230,18 +1235,27 @@ async function removePile(id) {
 }
 
 /* ---------- ajouter au stock : coller un ou plusieurs exports ---------- */
-export async function openAdd() {
+// cv : « Mettre à jour les stockpiles » de la fenêtre flatbed / train (js/convoi.js) : { from, to (portées du départ et de l'arrivée),
+// picks (ids de « Prendre dans »), fromName, toName }. Une zone pour le départ, une pour l'arrivée ; après l'enregistrement on reste
+// sur la page affichée et on propose de remettre à zéro le compteur de decay du départ et de l'arrivée (refreshAsk).
+export async function openAdd(cv = null) {
   try { await load(); } catch (x) { ctx.toast(errText(x), 'err'); return; }
-  const m = modal(`${mhead(te('sk.add'))}
-    <p class="note">${te('sk.addT')}</p>
-    <div id="skts" class="sk-tas"><div class="sk-tax"><textarea class="sk-ta" rows="7" spellcheck="false" placeholder="${te('sk.addPh')}" aria-label="${te('sk.add')}"></textarea></div></div>
+  const rm = `<button type="button" class="icon-btn" data-rm title="${te('sk.addDel')}" aria-label="${te('sk.addDel')}">${SV.close}</button>`;
+  const ph = (k, s) => esc(t('cv.ph', { s: t(k) + (s ? ' · ' + s : '') }));
+  const zones = cv
+    ? `<div class="sk-tax" data-fixed><textarea class="sk-ta" rows="7" spellcheck="false" placeholder="${ph('td.from', cv.fromName)}" aria-label="${ph('td.from', cv.fromName)}"></textarea></div>
+      <div class="sk-tax x" data-fixed><textarea class="sk-ta" rows="5" spellcheck="false" placeholder="${ph('td.to', cv.toName)}" aria-label="${ph('td.to', cv.toName)}"></textarea>${rm}</div>`
+    : `<div class="sk-tax"><textarea class="sk-ta" rows="7" spellcheck="false" placeholder="${te('sk.addPh')}" aria-label="${te('sk.add')}"></textarea></div>`;
+  const m = modal(`${mhead(te(cv ? 'cv.upd' : 'sk.add'))}
+    <p class="note">${te(cv ? 'cv.updT' : 'sk.addT')}</p>
+    <div id="skts" class="sk-tas">${zones}</div>
     <button type="button" class="btn ghost sm sk-more" id="skm">${SV.plus}<span>${te('sk.addMore')}</span></button>
     <div id="skp" class="sk-prev" aria-live="polite"></div>
     <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button class="btn brass" id="sks" disabled>${te('sk.save')}</button></div>`, 'wide sk-add');
   const tas = $('#skts', m.w);
   let blocks = [], timer = 0;
-  // zones en plus (« + Autre stockpile ») : numérotées à partir de 2, chacune lue à part
-  const renum = () => $$('.sk-tax', tas).forEach((w, i) => { if (!i) return; const x = $('textarea', w); x.placeholder = t('sk.addPh2', { n: i + 1 }); x.setAttribute('aria-label', t('sk.addN', { n: i + 1 })); });
+  // zones en plus (« + Autre stockpile ») : numérotées à partir de 2, chacune lue à part ; celles du départ et de l'arrivée gardent leur texte
+  const renum = () => $$('.sk-tax', tas).forEach((w, i) => { if (!i || w.hasAttribute('data-fixed')) return; const x = $('textarea', w); x.placeholder = t('sk.addPh2', { n: i + 1 }); x.setAttribute('aria-label', t('sk.addN', { n: i + 1 })); });
   const show = () => {
     blocks = $$('.sk-ta', tas).flatMap(x => parse(x.value));
     const good = blocks.filter(okBlock);
@@ -1267,9 +1281,9 @@ export async function openAdd() {
   });
   $('.sk-ta', tas).focus();
   $('#sks', m.w).addEventListener('click', async e => {
-    const good = blocks.filter(okBlock);
+    const good = blocks.filter(okBlock), btn = e.currentTarget;   // currentTarget est vide après l'attente de la réponse
     if (!good.length) return;
-    e.currentTarget.disabled = true;
+    btn.disabled = true;
     try {
       const res = await call('stockSave', { piles: good.map(payload) });
       const ok = res.filter(r => r.ok), bad = res.filter(r => !r.ok);
@@ -1279,10 +1293,60 @@ export async function openAdd() {
       if (ctx.onData) ctx.onData();
       if (ok.length) {
         m.close();
+        if (cv) { render(); refreshAsk(cv, ok.map(r => r.pile.id)); return; }
         const p = DATA.piles.find(x => x.id === ok[0].pile.id), target = `#/stock/${p.hs}/${p.ts}`;
         if (location.hash === target) render(); else location.hash = target;
-      } else e.currentTarget.disabled = false;
-    } catch (x) { ctx.toast(errText(x), 'err'); e.currentTarget.disabled = false; }
+      } else btn.disabled = false;
+    } catch (x) { ctx.toast(errText(x), 'err'); btn.disabled = false; }
+  });
+}
+
+/* ---------- après un flatbed ou un train : compteur de decay du départ et de l'arrivée ---------- */
+// Proposés : le stockpile réservé collé au départ (sinon un autre collé hors de l'arrivée, sinon le 1er de « Prendre dans », sinon le 1er du départ)
+// et celui collé à l'arrivée (sinon le 1er de la ville d'arrivée) ; chacun peut être changé pour n'importe quel réservé, ou « Aucun ».
+// Pas de question sans réservé au trajet.
+// Oui : refresh noté comme sur la page Liste (minuteur reparti de zéro, « Annuler » 1 min sur la Liste).
+function refreshAsk(cv, saved) {
+  if (!DATA || DATA.noHex) return;
+  const res = sortPiles(DATA.piles.filter(reserved)), byId = new Map(res.map(p => [p.id, p]));
+  const isTo = p => inScope(p, cv.to), isFrom = p => !!cv.from && inScope(p, cv.from) && !isTo(p);
+  const got = saved.map(id => byId.get(id)).filter(Boolean);
+  const dep = (got.find(isFrom) || got.find(p => !isTo(p)) || cv.picks.map(id => byId.get(id)).find(Boolean) || res.find(isFrom) || {}).id || '';
+  const arr = (got.find(isTo) || res.find(isTo) || {}).id || '';
+  if (!dep && !arr) return;
+  // même ville et même nom (ex. 01 au dépôt et 01 au port) : bâtiment ajouté au nom
+  const twin = p => res.some(q => q !== p && q.ts === p.ts && q.hs === p.hs && norm(q.name) === norm(p.name));
+  const label = p => p.townName + ' · ' + p.name + (twin(p) ? ' · ' + batName(p.type) : '');
+  // villes du trajet d'abord (départ ou arrivée), puis les autres, rangées hexagone > ville
+  const opts = (sel, top) => {
+    const g = new Map();
+    for (const p of res) { const k = p.hs + '/' + p.ts, x = g.get(k) || { name: p.hexName + ' › ' + p.townName, piles: [], top: false }; x.piles.push(p); x.top = x.top || top(p) || p.id === sel; g.set(k, x); }
+    const all = [...g.values()];
+    return `<option value="">${te('cv.rfNone')}</option>` + [...all.filter(x => x.top), ...all.filter(x => !x.top)].map(x => `<optgroup label="${esc(x.name)}">${x.piles.map(p =>
+      `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(label(p))}</option>`).join('')}</optgroup>`).join('');
+  };
+  // minuteur actuel du stockpile choisi
+  const state = id => {
+    const p = byId.get(id); if (!p) return '';
+    return `<span class="sk-exc ${rfState(p).k}">${expShort(p)}</span>${p.refreshAt ? `<small>${te('sk.rf.by', { who: p.refreshBy || '?', ago: ago(p.refreshAt) })}</small>` : ''}`;
+  };
+  const m = modal(`${mhead(te('cv.rfQ'))}
+    <p class="note">${te('cv.rfT')}</p>
+    <div class="cv-rf">
+      <label class="field"><span>${te('td.from')}</span><select id="rfa">${opts(dep, isFrom)}</select></label><div class="cv-rfs" id="rfas" aria-live="polite">${state(dep)}</div>
+      <label class="field"><span>${te('td.to')}</span><select id="rfb">${opts(arr, isTo)}</select></label><div class="cv-rfs" id="rfbs" aria-live="polite">${state(arr)}</div>
+    </div>
+    <div class="macts"><button type="button" class="btn ghost" data-close>${te('cv.rfNo')}</button><button type="button" class="btn brass" id="rfok">${SV.refresh}<span>${te('cv.rfYes')}</span></button></div>`, 'cv-rfm');
+  const a = $('#rfa', m.w), b = $('#rfb', m.w), ok = $('#rfok', m.w);
+  const upd = () => { $('#rfas', m.w).innerHTML = state(a.value); $('#rfbs', m.w).innerHTML = state(b.value); ok.disabled = !a.value && !b.value; };
+  a.addEventListener('change', upd); b.addEventListener('change', upd);
+  ok.focus();
+  ok.addEventListener('click', () => {
+    const ps = [...new Set([a.value, b.value].filter(Boolean))].map(id => DATA.piles.find(p => p.id === id)).filter(Boolean);
+    m.close();
+    if (!ps.length) return;
+    ctx.toast(t('cv.rfDone', { s: ps.map(p => p.townName + ' · ' + p.name).join(', ') }));
+    ps.forEach(p => doRefresh(p.id, false, null, true));
   });
 }
 const keyOf = h => `${norm(h.hex)}|${h.x.toFixed(4)}|${h.y.toFixed(4)}|${norm(h.name)}`;
