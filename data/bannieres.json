@@ -1,8 +1,23 @@
 {
-  "aide": "Bannieres du bot Discord (haut du message /stock), une au hasard a chaque commande. Fichiers dans img/bannieres/ (bande de 1200 x 300 px, JPG, moins de 500 Ko). Une adresse https complete marche aussi.",
+  "aide": "Bannieres du bot Discord (haut du message /stock), une au hasard a chaque commande. Fichiers dans img/bannieres/ (JPG, 1600 px de large, moins de 500 Ko). Une adresse https complete marche aussi.",
   "bannieres": [
-    "krgg-deadlands.jpg",
-    "krgg-callahanspassage.jpg",
-    "krgg-marbanhollow.jpg"
+    "plan-de-travail-01.jpg",
+    "plan-de-travail-02.jpg",
+    "plan-de-travail-03.jpg",
+    "plan-de-travail-04.jpg",
+    "plan-de-travail-05.jpg",
+    "plan-de-travail-06.jpg",
+    "plan-de-travail-07.jpg",
+    "plan-de-travail-08.jpg",
+    "plan-de-travail-09.jpg",
+    "plan-de-travail-10.jpg",
+    "plan-de-travail-11.jpg",
+    "plan-de-travail-12.jpg",
+    "plan-de-travail-13.jpg",
+    "plan-de-travail-14.jpg",
+    "plan-de-travail-15.jpg",
+    "plan-de-travail-18.jpg",
+    "plan-de-travail-19.jpg",
+    "plan-de-travail-20.jpg"
   ]
 }
