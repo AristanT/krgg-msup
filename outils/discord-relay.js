@@ -4,7 +4,8 @@
 //    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles), clé X-KRGG-Key obligatoire.
 // 2. Commandes Discord /stock et /tech (adresse /interactions) : Discord envoie chaque commande ici. Le Worker vérifie la signature
 //    de Discord, le salon et le rang, répond tout de suite (« KRGG HOME réfléchit… »), demande les données au script Google,
-//    fait photographier l'image du stock (bot.html du site) par Cloudflare Browser Run, puis remplace la réponse par le message.
+//    fait photographier l'image du stock (bot.html du site, WebP sans fond) par Cloudflare Browser Run, puis remplace la réponse par le message.
+//    Langue des réponses : celle du salon (CHANNELS) ; pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif).
 // 3. Réglage (adresse /setup, appelée par botSetup() dans Apps Script) : enregistre les commandes sur le serveur et vérifie les réglages.
 //
 // Installation du relais (déjà faite le 14/12/2026) : Workers & Pages > krgg-relais > Modifier le code > tout remplacer par ce fichier > Déployer.
@@ -24,19 +25,21 @@ const SITE = 'https://aristant.github.io/krgg-msup/';
 const SCRIPT = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // js/config.js
 const DAPI = 'https://discord.com/api/v10';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
-const CHANNELS = ['1261954853014601730', '1261954878620696626']; // salons où les commandes marchent (et leurs fils)
+const CHANNELS = { '1261954853014601730': 'en', '1261954878620696626': 'fr' }; // salons où les commandes marchent (et leurs fils) : langue des réponses
+const CH = Object.keys(CHANNELS);
 const RANKS = ['1447590671874658365', '816614320217260072', '1063679626884436050', '1447590668083003493']; // Foxhole GM, Officer FOX, admin, modo
 const ROLES = ['front', 'mid', 'back', 'farm'];
 const V2 = 1 << 15;                                         // message en composants (Components V2)
 const IMG_WAIT = 2500;                                      // image pas prête après ce délai : texte d'abord, image ensuite
 const IMG_MAX = 20000;                                      // au-delà, message envoyé sans image (Discord coupe à 30 s)
+const FRESH_H = [12, 24];                                   // pastille de mise à jour : violet, orange après 12 h, rouge après 24 h (comme le site)
 const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=0&guild_id=${GUILD}&disable_guild_select=true`;
 const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles)$');
 
-/* ---------- textes (langue de l'application Discord de chacun) ---------- */
+/* ---------- textes (langue du salon ; ailleurs, langue de l'application Discord de chacun) ---------- */
 const T = {
   fr: {
-    guild: 'Commande réservée au serveur KRGG.', channel: `Commande réservée aux salons <#${CHANNELS[0]}> et <#${CHANNELS[1]}>.`, rank: 'Commande réservée aux officiers.',
+    guild: 'Commande réservée au serveur KRGG.', channel: `Commande réservée aux salons <#${CH[0]}> et <#${CH[1]}>.`, rank: 'Commande réservée aux officiers.',
     all: 'Tout le régiment', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Zone de farm' },
     hexN: n => n > 1 ? `${n} hexagones` : `${n} hexagone`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'export le plus ancien',
     noPiles: 'Aucun stockpile enregistré ici.', goals: (p, ok, n) => `Objectifs : **${p} %** · **${ok}/${n}** atteints`, noGoals: 'Aucun objectif fixé ici.',
@@ -50,7 +53,7 @@ const T = {
     err: { script: 'Le script Google ne répond pas, réessaie dans un moment.', forbidden: 'Le script Google refuse la clé du relais (RELAY_KEY ≠ DISCORD_RELAY_KEY).', unknown_action: 'Le script Google n’est pas à jour : colle le nouveau Code.gs et publie une nouvelle version.', not_found: 'Lieu introuvable (stockpiles changés ?) : relance la commande.', stock_setup: 'Stockpile all n’est pas installé dans le script Google.', other: 'Erreur inattendue, réessaie dans un moment.' }
   },
   en: {
-    guild: 'This command only works on the KRGG server.', channel: `This command only works in <#${CHANNELS[0]}> and <#${CHANNELS[1]}>.`, rank: 'This command is for officers only.',
+    guild: 'This command only works on the KRGG server.', channel: `This command only works in <#${CH[0]}> and <#${CH[1]}>.`, rank: 'This command is for officers only.',
     all: 'All stockpiles', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Farm zone' },
     hexN: n => n > 1 ? `${n} regions` : `${n} region`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'oldest export',
     noPiles: 'No stockpile saved here.', goals: (p, ok, n) => `Goals: **${p} %** · **${ok}/${n}** reached`, noGoals: 'No goal set here.',
@@ -64,7 +67,7 @@ const T = {
     err: { script: 'The Google script is not answering, try again in a moment.', forbidden: 'The Google script refuses the relay key (RELAY_KEY ≠ DISCORD_RELAY_KEY).', unknown_action: 'The Google script is out of date: paste the new Code.gs and publish a new version.', not_found: 'Place not found (stockpiles changed?): run the command again.', stock_setup: 'Stockpile all is not set up in the Google script.', other: 'Unexpected error, try again in a moment.' }
   },
   zh: {
-    guild: '此命令仅限 KRGG 服务器使用。', channel: `此命令仅限在 <#${CHANNELS[0]}> 和 <#${CHANNELS[1]}> 中使用。`, rank: '此命令仅限军官使用。',
+    guild: '此命令仅限 KRGG 服务器使用。', channel: `此命令仅限在 <#${CH[0]}> 和 <#${CH[1]}> 中使用。`, rank: '此命令仅限军官使用。',
     all: '全部仓库', roles: { front: '前线', mid: '中线', back: '后方', farm: '采集区' },
     hexN: n => `${n} 个区域`, pilesN: n => `${n} 个仓库`, oldest: '最早的导出',
     noPiles: '这里没有已保存的仓库。', goals: (p, ok, n) => `目标：**${p} %** · 已达成 **${ok}/${n}**`, noGoals: '这里没有设定目标。',
@@ -152,7 +155,7 @@ async function verify(env, sig, stamp, body) {
 function denied(i) {
   if (i.guild_id !== GUILD || !i.member) return 'guild';
   const ch = i.channel || {};
-  if (!CHANNELS.includes(i.channel_id) && !CHANNELS.includes(ch.parent_id)) return 'channel';
+  if (!CHANNELS[i.channel_id] && !CHANNELS[ch.parent_id]) return 'channel';
   if (!(i.member.roles || []).some(r => RANKS.includes(r))) return 'rank';
   return '';
 }
@@ -164,7 +167,7 @@ async function interactions(req, env, ctx) {
   let i;
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
-  const L = langOf(i.locale), t = T[L], why = denied(i);
+  const L = CHANNELS[i.channel_id] || CHANNELS[(i.channel || {}).parent_id] || langOf(i.locale), t = T[L], why = denied(i);
   if (i.type === 4) return json({ type: 8, data: { choices: why ? [] : await suggest(i, env, ctx, L) } }); // autocomplétion
   if (why) return json({ type: 4, data: { flags: 64, content: t[why], allowed_mentions: { parse: [] } } });
   if (i.type !== 2 && i.type !== 3) return json({ type: 4, data: { flags: 64, content: t.err.other } });
@@ -179,7 +182,10 @@ async function answer(i, env, L) {
   const cmd = i.type === 2 ? i.data.name : parts[0];
   const out = new Reply(i);
   try {
-    if (cmd === 'tech') await out.send(techMsg(await gas(env, 'tech'), L, i.type === 2 ? opt(i, 'arbre') : parts[1]));
+    if (cmd === 'tech') {
+      const [d, emo] = await Promise.all([gas(env, 'tech'), emojis(env, []).catch(e => { console.warn('emojis', e.message); return { dot: DOT0 }; })]);
+      await out.send(techMsg(d, L, i.type === 2 ? opt(i, 'arbre') : parts[1], emo.dot));
+    }
     else if (cmd === 'stock') await stock(env, L, out, i.type === 2 ? opt(i, 'lieu') : parts.slice(1).join(':'));
     else await out.send(errMsg(L, 'other'));
   } catch (e) {
@@ -258,7 +264,8 @@ async function suggest(i, env, ctx, L) {
 async function resolve(env, place, L) {
   if (!place) return 'G';
   if (place === 'G' || /^(T|H|V):/.test(place)) return place;
-  const q = fold(place).trim(), all = placeList(PLACES ? PLACES.d : await gas(env, 'places').catch(() => null), L);
+  const q = fold(place).trim(), P = PLACES ? PLACES.d : await gas(env, 'places').catch(() => null);
+  const all = [L, ...Object.keys(T).filter(l => l !== L)].flatMap(l => placeList(P, l));   // nom tapé aussi dans une autre langue
   const hit = all.find(c => fold(c.name).startsWith(q)) || all.find(c => fold(c.name).includes(q));
   if (!hit) throw new Error('place');
   return hit.value;
@@ -271,14 +278,14 @@ async function stock(env, L, out, place) {
   const d = await gas(env, 'stock', { place });
   const title = d.kind === 'G' ? t.all : d.kind === 'T' ? `${t.roles[d.role] || d.role} · ${t.hexN(d.hexes)}` : d.kind === 'H' ? d.name + (d.role ? ' · ' + t.roles[d.role] : '') : `${d.name} · ${d.hex}`;
   const img = capture(env, d, L, title).catch(e => { console.error('capture', e && e.stack || e); return { err: 'shot' }; });
-  const [ban, emo] = await Promise.all([banner(), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return {}; })]);
-  // en-tête : titre et icône du type, stockpiles et âge du plus vieil export
-  const sub = d.piles ? [d.kind === 'V' && d.role ? t.roles[d.role] : '', t.pilesN(d.piles), d.oldest ? `${t.oldest} ${ts(d.oldest, 'R')}` : ''].filter(Boolean).join(' · ') : t.noPiles;
+  const [ban, emo] = await Promise.all([banner(), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return { items: {}, dot: DOT0 }; })]);
+  // en-tête (sous la bannière) : titre et icône du type, stockpiles, pastille et âge du plus vieil export
+  const sub = d.piles ? [d.kind === 'V' && d.role ? t.roles[d.role] : '', t.pilesN(d.piles), d.oldest ? `${emo.dot[fresh(d.oldest)]} ${t.oldest} ${ts(d.oldest, 'R')}` : ''].filter(Boolean).join(' · ') : t.noPiles;
   const head = { type: 9, components: [{ type: 10, content: `## ${md(title)}\n-# ${sub}` }], accessory: { type: 11, media: { url: SITE + 'img/bot/role-' + (ROLES.includes(d.role) ? d.role : 'all') + '.png' } } };
   const g = d.goals || {};
   const goals = { type: 10, content: g.n ? t.goals(nf((g.pct || 0) * 100), nf(g.ok), nf(g.n)) : t.noGoals };
   const focus = d.focus.map(f => {
-    const name = md(f.n[LI[L]] || f.n[0] || f.c), e = emo[f.c] || '▫️', all = f.crates + f.loose;
+    const name = md(f.n[LI[L]] || f.n[0] || f.c), e = emo.items[f.c] || '▫️', all = f.crates + f.loose;
     const v = f.big ? `**${nf(all)}**${f.crates ? ` (${t.inCrate(nf(f.crates))})` : ''}` : `**${nf(all)}** ${t.crates(all)}`;
     return `${e} ${name} · ${v}${f.goal ? ` · ${t.goalOf(nf(f.goal))}` : ''}`;
   }).join('\n');
@@ -286,16 +293,16 @@ async function stock(env, L, out, place) {
   const btns = [{ type: 2, style: 5, label: t.open, url: encodeURI(SITE + (d.link || '#/stock')) }];
   if (('stock:' + place).length <= 100) btns.push({ type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'stock:' + place });
   const build = cap => {
-    const kids = [head];
+    const kids = [];
     if (ban) kids.push({ type: 12, items: [{ media: { url: ban } }] });
-    kids.push(goals);
+    kids.push(head, goals);
     if (focus) kids.push(sep, { type: 10, content: focus });
     kids.push(sep);
-    if (cap && cap.buf) kids.push({ type: 12, items: [{ media: { url: 'attachment://stock.jpg' }, description: t.alt }] });
+    if (cap && cap.buf) kids.push({ type: 12, items: [{ media: { url: 'attachment://stock.webp' }, description: t.alt }] });
     else kids.push({ type: 10, content: '-# ' + (cap ? (t.noImg[cap.err] || t.noImg.shot) : t.imgWait) });
     kids.push(sep, { type: 1, components: btns });
-    const m = box(kids, { attachments: cap && cap.buf ? [{ id: 0, filename: 'stock.jpg', description: t.alt }] : [] });
-    if (cap && cap.buf) m.files = [{ name: 'stock.jpg', type: 'image/jpeg', buf: cap.buf }];
+    const m = box(kids, { attachments: cap && cap.buf ? [{ id: 0, filename: 'stock.webp', description: t.alt }] : [] });
+    if (cap && cap.buf) m.files = [{ name: 'stock.webp', type: 'image/webp', buf: cap.buf }];
     return m;
   };
   // image prête vite (déjà faite) : un seul message ; sinon le texte d'abord, l'image ensuite
@@ -319,25 +326,38 @@ async function banner() {
   return /^https:\/\//.test(f) ? f : encodeURI(SITE + 'img/bannieres/' + f.replace(/^\/+/, ''));
 }
 
-// emojis du bot (propres à l'application KRGG HOME, rien à ajouter sur le serveur) : icône du jeu de chaque objet mis en avant
-let EMO = null;   // { at, map: nom -> id }
+// emojis du bot (propres à l'application KRGG HOME, rien à ajouter sur le serveur) : icône du jeu de chaque objet mis en avant,
+// pastilles animées de fraîcheur (img/bot/pulse-*.gif) ; sans elles, ronds de couleur ordinaires
+let EMO = null;   // { at, map: nom -> <:nom:id> ou <a:nom:id> (animé) }
 const NOICON = new Set();
 const emoName = c => ('k_' + String(c).replace(/[^A-Za-z0-9_]/g, '')).slice(0, 32);
+const emoTag = e => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`;
+const DOTS = { ok: 'violet', stale: 'orange', old: 'rouge' }, DOT0 = { ok: '🟣', stale: '🟠', old: '🔴' };
+const fresh = at => { const h = (Date.now() - at) / 36e5; return h >= FRESH_H[1] ? 'old' : h >= FRESH_H[0] ? 'stale' : 'ok'; };
+async function emoMake(env, name, path, mime) {
+  const im = await fetch(SITE + path, { headers: { 'User-Agent': UA } });
+  if (!im.ok) return false;
+  const r = await dc(env, 'POST', `/applications/${APP}/emojis`, { name, image: `data:${mime};base64,` + b64(new Uint8Array(await im.arrayBuffer())) });
+  if (!r.ok) { console.warn('emoji ' + name + ' : ' + r.status); return false; }
+  const e = await r.json();
+  EMO.map[e.name] = emoTag(e);
+  return true;
+}
 async function emojis(env, codes) {
-  if (!env.DISCORD_BOT_TOKEN) return {};
+  const dot = { ...DOT0 };
+  if (!env.DISCORD_BOT_TOKEN) return { items: {}, dot };
   if (!EMO || Date.now() - EMO.at > 6 * 36e5) {
     const r = await dc(env, 'GET', `/applications/${APP}/emojis`);
     if (!r.ok) throw new Error('liste ' + r.status);
     const j = await r.json();
-    EMO = { at: Date.now(), map: Object.fromEntries((j.items || []).map(e => [e.name, e.id])) };
+    EMO = { at: Date.now(), map: Object.fromEntries((j.items || []).map(e => [e.name, emoTag(e)])) };
   }
-  for (const c of codes.filter(x => !EMO.map[emoName(x)] && !NOICON.has(x)).slice(0, 10)) {
-    const im = await fetch(SITE + 'img/items/' + encodeURIComponent(c) + '.png', { headers: { 'User-Agent': UA } });
-    if (!im.ok) { NOICON.add(c); continue; }
-    const r = await dc(env, 'POST', `/applications/${APP}/emojis`, { name: emoName(c), image: 'data:image/png;base64,' + b64(new Uint8Array(await im.arrayBuffer())) });
-    if (r.ok) { const e = await r.json(); EMO.map[e.name] = e.id; } else { NOICON.add(c); console.warn('emoji ' + c + ' : ' + r.status); }
-  }
-  return Object.fromEntries(codes.map(c => [c, EMO.map[emoName(c)] ? `<:${emoName(c)}:${EMO.map[emoName(c)]}>` : '']));
+  for (const c of Object.values(DOTS))
+    if (!EMO.map['k_pulse_' + c] && !NOICON.has('pulse_' + c) && !await emoMake(env, 'k_pulse_' + c, `img/bot/pulse-${c}.gif`, 'image/gif')) NOICON.add('pulse_' + c);
+  for (const c of codes.filter(x => !EMO.map[emoName(x)] && !NOICON.has(x)).slice(0, 10))
+    if (!await emoMake(env, emoName(c), 'img/items/' + encodeURIComponent(c) + '.png', 'image/png')) NOICON.add(c);
+  Object.entries(DOTS).forEach(([k, c]) => { if (EMO.map['k_pulse_' + c]) dot[k] = EMO.map['k_pulse_' + c]; });
+  return { items: Object.fromEntries(codes.map(c => [c, EMO.map[emoName(c)] || ''])), dot };
 }
 function dc(env, method, path, body) {
   return fetch(DAPI + path, { method, headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'User-Agent': UA, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -365,10 +385,10 @@ async function capture(env, d, L, title) {
   return out;
 }
 async function shot(env, url, height = 800) {
-  const body = { url, selector: '#cap', viewport: { width: 1400, height, deviceScaleFactor: 2 }, screenshotOptions: { type: 'jpeg', quality: 88 },
+  const body = { url, selector: '#cap', viewport: { width: 1400, height, deviceScaleFactor: 2 }, screenshotOptions: { type: 'webp', quality: 90, omitBackground: true },   // sans fond (transparent)
     gotoOptions: { waitUntil: 'networkidle0', timeout: 20000 }, waitForSelector: { selector: 'body[data-ready]', timeout: 15000 } };
   if (env.BROWSER && typeof env.BROWSER.quickAction === 'function' && !(env.CF_ACCOUNT_ID && env.CF_API_TOKEN)) {
-    try { const r = await env.BROWSER.quickAction('screenshot', body); return r instanceof Response ? r : new Response(r, { headers: { 'Content-Type': 'image/jpeg' } }); }
+    try { const r = await env.BROWSER.quickAction('screenshot', body); return r instanceof Response ? r : new Response(r, { headers: { 'Content-Type': 'image/webp' } }); }
     catch (e) { return text(String(e), 500); }
   }
   if (!env.CF_ACCOUNT_ID || !env.CF_API_TOKEN) return text('no_browser', 501);
@@ -379,17 +399,17 @@ async function shot(env, url, height = 800) {
 }
 
 /* ---------- /tech ---------- */
-function techMsg(d, L, tree) {
+function techMsg(d, L, tree, dot = DOT0) {
   const t = T[L], trees = ['armes', 'vehicules'].includes(tree) ? d.trees.filter(x => x.tree === tree) : d.trees;
   const kids = [{ type: 10, content: `## ${t.techT}\n-# ${t.war(d.war)}` }];
   trees.forEach(x => kids.push({ type: 14, divider: true, spacing: 1 },
-    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png' } } }));
+    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png' } } }));
   kids.push({ type: 14, divider: true, spacing: 1 }, { type: 1, components: [
     { type: 2, style: 5, label: t.openTech, url: SITE + '#/tech' },
     { type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'tech:' + (['armes', 'vehicules'].includes(tree) ? tree : 'all') }] });
   return box(kids);
 }
-function treeText(x, FULL, L) {
+function treeText(x, FULL, L, dot = DOT0) {
   const t = T[L], f1 = v => new Intl.NumberFormat(LOC[L], { maximumFractionDigits: 1 }).format(v), now = Date.now();
   const name = `### ${t.trees[x.tree] || x.tree}${x.cur ? ' · T' + x.cur : ''}`;
   if (!x.cur) return `${name}\n${t.noTech}`;
@@ -397,7 +417,7 @@ function treeText(x, FULL, L) {
   const est = x.rate > 0.01 && x.pct < FULL - 0.01 && now - x.at > 30 * 6e4 ? ` · ${t.nowEst(f1(Math.min(FULL, x.pct + x.rate * (now - x.at) / 36e5)))}` : '';
   const eta = x.pct >= FULL - 0.01 ? t.full : !x.eta ? '—' : x.eta < now ? t.etaPast : `${ts(x.eta, 'R')} (${ts(x.eta, 'f')})`;
   const done = x.cur > 1 ? `T1${x.cur > 2 ? '–T' + (x.cur - 1) : ''} ✅ · ` : '';
-  return [name, `\`${'▰'.repeat(fill)}${'▱'.repeat(10 - fill)}\` **${f1(x.pct)} %**${est}`, `-# ${t.by(md(x.who))} ${ts(x.at, 'R')}`,
+  return [name, `\`${'▰'.repeat(fill)}${'▱'.repeat(10 - fill)}\` **${f1(x.pct)} %**${est}`, `-# ${dot[fresh(x.at)]} ${t.by(md(x.who))} ${ts(x.at, 'R')}`,
     `${x.rate === null ? t.rateNone : t.rate(f1(x.rate))} · ${t.eta} ${eta}`, `${done}T${x.cur} ${f1(x.pct)} % · ${t.next(x.cur + 1)}`].join('\n');
 }
 
@@ -412,7 +432,13 @@ async function setup(req, env) {
   try { const d = await gas(env, 'ping'); say(true, 'script Google joint par le relais (guerre ' + d.war + ')'); }
   catch (e) { say(false, 'script Google : ' + (T.fr.err[e.message] || e.message)); }
   if (!env.DISCORD_BOT_TOKEN) say(false, 'secret DISCORD_BOT_TOKEN absent du Worker');
-  else { try { await emojis(env, []); say(true, 'emojis du bot lisibles (' + Object.keys(EMO.map).length + ')'); } catch (e) { say(false, 'emojis du bot : ' + e.message); } }
+  else {
+    try {
+      const e = await emojis(env, []), n = Object.values(e.dot).filter(x => x.startsWith('<a:')).length;
+      say(true, 'emojis du bot lisibles (' + Object.keys(EMO.map).length + ')');
+      say(n === 3, 'pastilles animees de fraicheur : ' + n + '/3');
+    } catch (e) { say(false, 'emojis du bot : ' + e.message); }
+  }
   const t0 = Date.now(), s = await shot(env, SITE + 'bot.html?demo', 700);
   const type = s.headers.get('Content-Type') || '';
   if (s.ok && !type.includes('json') && !type.includes('text')) say(true, `image de test faite par Browser Run (${Math.round((await s.arrayBuffer()).byteLength / 1024)} Ko, ${((Date.now() - t0) / 1000).toFixed(1)} s)`);

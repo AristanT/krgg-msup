@@ -12,9 +12,11 @@
 <link rel="preload" href="fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <style>
-  html,body{height:auto;background:#121110}
+  html,body{height:auto;background:transparent}
   body{padding:0;margin:0}
-  #cap{display:inline-block;background:#1d1a18;padding:18px 20px 16px;min-width:420px}
+  #cap{display:inline-block;background:transparent;padding:6px 6px 4px;min-width:420px}
+  /* image sans fond (fond transparent) : halo sombre pour lire le texte sur le thème clair de Discord */
+  .bh h1,.bh p,.bl{text-shadow:0 0 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.7)}
   .bh{display:flex;align-items:center;gap:12px;margin:0 0 14px}
   .bh .sk-rl{width:30px;height:30px;border-radius:9px}
   .bh .sk-rl svg{width:19px;height:19px}
