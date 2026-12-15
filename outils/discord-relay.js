@@ -301,7 +301,8 @@ async function stock(env, L, out, place) {
   const sep = { type: 14, divider: true, spacing: 1 };
   const room = TEXT_MAX - head.content.length - goals.content.length - focus.length - 160;   // 160 : texte de l'image (en cours, indisponible)
   const piles = d.list && d.list.length ? { type: 10, content: pileText(d, L, emo, room) } : null;
-  const btns = [{ type: 2, style: 5, label: t.open, url: encodeURI(SITE + (d.link || '#/stock')) }];
+  const btns = [];   // tableau vide au départ : boutons de formes différentes (lien, Actualiser) sans alerte de l'éditeur Cloudflare
+  btns.push({ type: 2, style: 5, label: t.open, url: encodeURI(SITE + (d.link || '#/stock')) });
   if (('stock:' + place).length <= 100) btns.push({ type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'stock:' + place });
   const build = cap => {
     const kids = [];
@@ -443,7 +444,8 @@ async function shot(env, url, height = 800) {
 /* ---------- /tech ---------- */
 function techMsg(d, L, tree, dot = DOT0) {
   const t = T[L], trees = ['armes', 'vehicules'].includes(tree) ? d.trees.filter(x => x.tree === tree) : d.trees;
-  const kids = [{ type: 10, content: `## ${t.techT}\n-# ${t.war(d.war)}` }];
+  const kids = [];   // composants de formes différentes (texte, trait, section) : tableau vide au départ
+  kids.push({ type: 10, content: `## ${t.techT}\n-# ${t.war(d.war)}` });
   trees.forEach(x => kids.push({ type: 14, divider: true, spacing: 1 },
     { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png?v=2' } } }));
   kids.push({ type: 14, divider: true, spacing: 1 }, { type: 1, components: [
