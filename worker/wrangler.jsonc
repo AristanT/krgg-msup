@@ -1,0 +1,12 @@
+// KRGG HOME - API de la logistique (Stockpile all, Todolist, Commande Facilities) : Cloudflare Worker « krgg-api ».
+// Publié tout seul par Cloudflare (Workers Builds, dossier worker de la branche gh-pages) à chaque push : rien à recoller.
+// Dossier public comme tout le site : aucun secret ici. Secret LOGI_KEY réglé dans Cloudflare (Paramètres > Variables et secrets).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "krgg-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
