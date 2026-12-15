@@ -120,6 +120,18 @@ export function prime() {
   }).catch(() => false);
 }
 export const age = () => DATA ? Date.now() - DATA.t : Infinity;
+// statistiques des stockpiles : validations des todolists envoyées (terminées comprises), guerre en cours
+// [date, pseudo, type, objet, caisses] ; farm : caisses de la ressource obtenue (bmat, emat, hemat, rmat) ; véhicules hors caisse : 0
+export async function statRows() {
+  const [cat, mk, d] = await Promise.all([SK.catalog(), makers(), call('todoStats')]);
+  if (!MK) MK = mk;
+  if (!CL) CL = cat.list;
+  return (d.rows || []).map(([at, who, type, key, q]) => {
+    const o = SK.item(String(key)), n = Number(q) || 0;
+    const c = type === 'farm' ? n / ((o.q || 1) * refOf(o)[1]) : o.crate ? n : 0;
+    return [Number(at) || 0, String(who || '?'), String(type), String(key), c];
+  });
+}
 export function reset() { DATA = null; DP = null; OPEN.clear(); }
 const target = (x, l) => x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0;
 const done = (x, l) => (x.done && x.done[l.key]) || 0;
@@ -519,6 +531,7 @@ function builder(st) {
     </form>
     <section class="td-sel"><h4>${te('td.lines')} <small id="tdn"></small></h4><div id="tdl"></div></section>
     <section class="td-pick"><p class="note">${te(st.type === 'farm' ? 'td.pickFarm' : 'td.pickT')}</p>
+      <p class="note td-shh">${te(st.type === 'move' ? 'td.shiftMove' : 'td.shift100').replace('{k}', '<kbd>Shift</kbd>')}</p>
       ${st.type === 'farm' ? '' : `<div class="td-pt"><div class="sk-cats" id="tdc" role="group" aria-label="${te('sk.cats')}"></div><div class="sk-find">${SV.search}<input type="search" id="tdq" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" autocomplete="off" spellcheck="false"></div>${st.type === 'move' ? `<label class="td-sw td-zsw" title="${te('td.zeroT')}"><span><b>${te('td.zero')}</b><small id="tdz"></small></span><input type="checkbox" role="switch" id="tdzero"${B.zero ? ' checked' : ''}></label>` : ''}</div>`}
       <div class="sk-grid td-g2" id="tdg"></div></section>
     <div class="macts td-bx"><button type="button" class="btn ghost" data-bx>${te('confirm.cancel')}</button>
@@ -551,14 +564,17 @@ function builder(st) {
   lines(); draw();
   m.w.addEventListener('click', async e => {
     const c = e.target.closest('[data-cat]'); if (c) { B.cat = c.dataset.cat; draw(); return; }
-    const p = e.target.closest('[data-pk]'); if (p) { itemWindow(st, p.dataset.pk, after); return; }
-    const ek = e.target.closest('[data-ek]'); if (ek) { itemWindow(st, ek.dataset.ek, after); return; }
+    // Shift + clic : le maximum d'un coup, sans la fenêtre de l'objet
+    const p = e.target.closest('[data-pk]'); if (p) { if (e.shiftKey) quickMax(st, p.dataset.pk, after); else itemWindow(st, p.dataset.pk, after); return; }
+    const ek = e.target.closest('[data-ek]'); if (ek) { if (e.shiftKey) quickMax(st, ek.dataset.ek, after); else itemWindow(st, ek.dataset.ek, after); return; }
     const rk = e.target.closest('[data-rk]'); if (rk) { st.lines = st.lines.filter(l => l.key !== rk.dataset.rk); after(); return; }
     if (e.target.closest('[data-bx]')) {
       if (B.dirty && st.lines.length && !await ctx.ask({ title: t('td.discardQ'), text: t('td.discardT'), ok: t('td.discard'), danger: true })) return;
       m.close();
     }
   });
+  // Shift + clic : pas de texte sélectionné dans la grille
+  m.w.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest('[data-pk],[data-ek]')) e.preventDefault(); });
   const q = $('#tdq', m.w); if (q) q.addEventListener('input', () => { B.q = q.value; draw(); });
   const zs = $('#tdzero', m.w);
   if (zs) zs.addEventListener('change', () => { B.zero = zs.checked; try { localStorage.setItem('krgg.tdZero', B.zero ? '1' : '0'); } catch (e) { /* réglage non gardé */ } draw(); });
@@ -583,6 +599,30 @@ function builder(st) {
   };
   $('#tdsave', m.w).addEventListener('click', e => save(false, e.currentTarget));
   const s = $('#tdsend', m.w); if (s) s.addEventListener('click', e => save(true, e.currentTarget));
+}
+
+// Shift + clic sur un objet : le maximum d'un coup. Déplacer : tout le stock de la ville de départ ;
+// craft et farm : 100 caisses (craft : urgent, MPF et Factory gardés si l'objet est déjà dans la liste, compté en caisses)
+const MAXC = 100;
+function quickMax(st, key, after) {
+  const o = SK.item(key), old = st.lines.find(l => l.key === key);
+  let l;
+  if (st.type === 'move') {
+    const have = SK.stockAt(st.from, key);
+    if (!have) { ctx.toast(t('td.maxNone', { t: town(st.from) }), 'err'); return; }
+    l = { key, n: have };
+  } else if (st.type === 'craft') {
+    const cm = MK.mpf.has(o.code), cf = MK.fac.has(o.code);
+    l = { key, n: MAXC, urgent: !!(old && old.urgent), mpf: old ? !!old.mpf && cm : cm && !cf, fac: old ? !!old.fac && cf : cf };
+    if (!l.mpf && !l.fac) { l.mpf = cm && !cf; l.fac = cf; }
+  } else {
+    const n = MAXC * (o.q || 1);
+    l = { key, n, raw: farmRaw(o, n) };
+  }
+  const i = st.lines.findIndex(x => x.key === key);
+  if (i >= 0) st.lines[i] = l; else st.lines.push(l);
+  after();
+  ctx.toast(t('td.maxOk', { i: SK.itemName(o), q: summary(st, l) }));
 }
 
 // une ligne : quantité ; craft : urgent, MPF et/ou Factory ; les objectifs pas atteints sont rappelés

@@ -134,6 +134,7 @@ function route_(req) {
   if (String(a).indexOf('order') === 0) return order_(u, a, req); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
   if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
+  if (a === 'botFocus') return botFocusGet_();                     // objets mis en avant : lus par tout membre (statistiques des stockpiles), modifies par les admins
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
@@ -144,7 +145,6 @@ function route_(req) {
     case 'warStart': return warStart_(req);
     case 'warEnd': return warEnd_();
     case 'setFaction': return setFaction_(req);
-    case 'botFocus': return botFocusGet_();
     case 'botFocusSave': return botFocusSave_(req);
   }
   throw new Error('unknown_action');
@@ -1554,6 +1554,7 @@ const TODO_SHOW_DONE = 30 * 6e4;
 function todo_(u, a, req) {
   switch (a) {
     case 'todoList': return todoList_(u, req);
+    case 'todoStats': return todoStats_(u, req);
     case 'todoValidate': return todoValidate_(u, req);
     case 'todoUndo': return todoUndo_(u, req);
   }
@@ -1636,6 +1637,17 @@ function todoList_(u, req) {
     return true;
   });
   return { now: now, war: war_(), admin: admin, lists: lists.map(function (x) { return todoPub_(x, vals, u); }) };
+}
+
+// statistiques des stockpiles (tout membre) : validations des todolists envoyees, terminees comprises (todoList ne les montre que 30 min)
+// rows : [date, pseudo, type de la todolist, objet, quantite] ; from : seulement les validations depuis cette date (ms)
+function todoStats_(u, req) {
+  const d = cached_('TD', function () { return { lists: todoLists_(), vals: todoVals_() }; });
+  const from = Math.max(0, Number(req.from) || 0), type = {};
+  d.lists.forEach(function (x) { if (x.state !== 'draft') type[x.id] = x.type; });
+  return { now: Date.now(), rows: d.vals.filter(function (v) { return type[v.list] && v.at >= from; }).map(function (v) {
+    return [v.at, v.pseudo || who_(v.email), type[v.list], v.line, v.q];
+  }) };
 }
 
 // lieu d'une todolist : ville d'un stockpile, au format des objectifs (V:hexagone|ville)
@@ -3031,7 +3043,7 @@ function prefetch_(sid, a) {
   const fam = ['U', 'C'];
   if (a === 'list' || a === 'boot') fam.push('L');
   else if (a === 'stockList') fam.push('SK');
-  else if (a === 'todoList') fam.push('TD');
+  else if (a === 'todoList' || a === 'todoStats') fam.push('TD');
   else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK');
   else if (a === 'eventList') fam.push('EV');

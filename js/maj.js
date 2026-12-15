@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-15',
     fr: {
+      t: 'Statistiques des stockpiles et todolists plus rapides',
+      p: [
+        'Statistiques des stockpiles : les objets suivis en haut de la page sont ceux que les admins mettent en avant (les mêmes que sous /stock sur Discord).',
+        'Nouvelles boîtes : stock total et par type d’hexagone, avancement des objectifs, ce qui monte et ce qui descend, et qui contribue aux todolists.',
+        'Création d’une todolist : Shift + clic sur un objet ajoute tout le stock du départ (déplacer) ou 100 caisses (craft et farm), sans ouvrir sa fenêtre.',
+        'Corrigé : les noms avec une apostrophe (Callahan’s Passage) s’affichent bien.'
+      ]
+    },
+    en: {
+      t: 'Stockpile statistics and faster to-do lists',
+      p: [
+        'Stockpile statistics: the tracked items at the top of the page are the ones the admins highlight (the same as under /stock on Discord).',
+        'New boxes: total stock and stock by hex type, goal progress, what goes up and down, and who contributes to the to-do lists.',
+        'Creating a to-do list: Shift + click on an item adds all the stock at departure (move) or 100 crates (craft and farm), without opening its window.',
+        'Fixed: names with an apostrophe (Callahan’s Passage) now display correctly.'
+      ]
+    },
+    zh: {
+      t: '仓库统计与更快的待办清单',
+      p: [
+        '仓库统计：页面顶部的关注物品就是管理员设定的重点物品（与 Discord 上 /stock 相同）。',
+        '新增方块：总库存与按六边形类型的库存、目标进度、增减情况，以及谁在为待办清单出力。',
+        '创建待办清单时：Shift + 点击物品可直接加入出发地的全部库存（调运）或 100 箱（生产和采集），无需打开物品窗口。',
+        '已修复：带撇号的名称（Callahan’s Passage）现在显示正常。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-15',
+    fr: {
       t: 'Flatbed et train : explications et mise à jour des stockpiles',
       p: [
         'Dans la fenêtre du flatbed ou du train, le petit « i » à côté de la croix explique comment l’outil choisit quoi charger, à partir des objectifs du front.',

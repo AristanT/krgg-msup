@@ -234,7 +234,7 @@ async function boot() {
   try { [S.meta, S.tiles] = await Promise.all(['data/map.json', 'data/tiles.json'].map(u => fetch(u).then(r => r.json()))); }
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
-  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows });
+  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows, todoStats: TD.statRows });
   CV.init({ toast, bindTips });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
@@ -2707,8 +2707,11 @@ async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
   renderAdmin();
   if (!S.war.active) W.warNumber().then(n => { S.apiWar = n; const i = $('#warform input[name=n]'); if (i && !i.dataset.touched) i.value = n; }).catch(() => {});
+  // lien « Modifier la liste » des statistiques des stockpiles : #/admin?bf=1 descend jusqu'aux objets mis en avant (encore après la liste des membres)
+  const bfGo = () => { if (S.page !== 'admin' || !S.query.bf) return; const b = $('#bfbox'); if (b) b.scrollIntoView({ block: 'start' }); };
   bfLoad();
-  try { S.users = await call('users'); if (S.page === 'admin') renderAdmin(); }
+  requestAnimationFrame(bfGo);
+  try { S.users = await call('users'); if (S.page === 'admin') { renderAdmin(); requestAnimationFrame(bfGo); } }
   catch (x) { toast(errText(x), 'err'); }
 }
 // faction du régiment (Warden ou Colonial) : les todolists ne proposent que ses objets
@@ -2802,9 +2805,10 @@ async function exportMap() {
   S.exporting = false;
   if ($('#expgo')) $('#expgo').disabled = false;
 }
-/* ---------- admin : objets mis en avant par le bot Discord (commande /stock) ----------
+/* ---------- admin : objets mis en avant (commande /stock du bot Discord et objets suivis des statistiques des stockpiles) ----------
    Liste gardée par le script (Config, clé bot_focus) : [{ c: code du jeu, n: [nom EN, FR, 中文], big: véhicule ou structure }].
-   Montrés sous la bannière du message /stock avec leur nombre dans le lieu demandé ; jamais choisie : liste par défaut du script. */
+   Montrés sous la bannière du message /stock avec leur nombre dans le lieu demandé, et en tuiles en haut de Stockpile all > Statistiques ;
+   jamais choisie : liste par défaut du script. */
 const BF_MAX = 10;
 const BF_LI = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
 function bfLoad() {
@@ -2812,6 +2816,7 @@ function bfLoad() {
   Promise.all([SK.catalog().then(C => { S.cat = C; }), call('botFocus').then(d => {
     if (!F.dirty) { F.list = Array.isArray(d.list) ? d.list : []; F.def = !!d.def; }
     F.max = Number(d.max) || BF_MAX; F.err = '';
+    SK.setFocus(d);
   })]).catch(x => { F.err = errText(x); }).finally(() => bfDraw());
 }
 // objet du catalogue pour un code : la variante en caisse s'il y en a une (icône et catégorie)
@@ -2867,6 +2872,7 @@ async function bfSave(reset) {
   try {
     const d = await call('botFocusSave', reset ? { reset: true } : { list: F.list.map(x => ({ c: x.c, n: x.n, big: !!x.big })) });
     F.list = d.list; F.def = !!d.def; F.max = Number(d.max) || BF_MAX; F.dirty = false; F.err = '';
+    SK.setFocus(d);   // statistiques des stockpiles : même liste
     toast(t(reset ? 'bf.resetDone' : 'bf.saved'));
   } catch (x) { F.err = errText(x); toast(F.err, 'err'); }
   F.busy = false; bfDraw();

@@ -138,7 +138,8 @@ const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
 const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new ApiError('forbidden'); return s; };
-const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction', 'botFocus', 'botFocusSave'];
+// botFocus : lu par tout membre (statistiques des stockpiles), comme le script ; botFocusSave : admins
+const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction', 'botFocusSave'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 // admin : donné par les rôles Discord dans la démo comme dans le script
@@ -355,6 +356,12 @@ function todoMock(a, p, now) {
     case 'todoList': {
       const all = admin() && !!p.all;
       return { now, war: M.war, admin: admin(), lists: T.lists.filter(x => x.state === 'draft' ? admin() : x.state === 'done' ? all || now - x.doneAt < 30 * 6e4 : true).map(tdPub) };
+    }
+    case 'todoStats': {
+      // statistiques des stockpiles : validations des todolists envoyées, terminées comprises
+      const from = Math.max(0, Number(p.from) || 0), type = {};
+      T.lists.forEach(x => { if (x.state !== 'draft') type[x.id] = x.type; });
+      return { now, rows: T.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo, type[v.list], v.line, v.q]) };
     }
     case 'todoValidate': {
       const q = Math.round(num(p.q, 1, 1e9)), x = find(p.id);
