@@ -469,7 +469,7 @@ function treeText(x, FULL, L, dot = DOT0) {
 }
 
 /* ---------- 3. réglage : botSetup() dans Apps Script ---------- */
-// emojis msup_* du serveur (message MSUP) : ceux qui manquent sont créés ; permission « Créer des expressions » du rôle KRGG HOME
+// emojis msup_* du serveur (message MSUP) : ceux qui manquent sont créés ; il faut « Créer des expressions » sur un rôle du bot (invité sans permissions : pas de rôle KRGG HOME ; chez KRGG, rôle bot)
 async function msupEmojis(env) {
   const r = await dc(env, 'GET', `/guilds/${GUILD}/emojis`);
   if (!r.ok) return { ok: 0, err: 'liste ' + r.status };
@@ -509,7 +509,7 @@ async function setup(req, env) {
   if (env.DISCORD_BOT_TOKEN) {
     const me = await msupEmojis(env).catch(e => ({ ok: 0, err: e.message }));
     say(me.ok === MSUP_EMO.length, `emojis du serveur pour le message MSUP : ${me.ok}/${MSUP_EMO.length}` + (me.err === 'permission'
-      ? '\n   -> Discord : Parametres du serveur > Roles > KRGG HOME > Permissions : activer « Creer des expressions », puis relancer botSetup'
+      ? '\n   -> Discord : Parametres du serveur > Membres > KRGG HOME : lui ajouter un role qui a « Creer des expressions » (ex. le role bot), puis relancer botSetup'
       : me.err === 'plein' ? '\n   -> plus de place pour les emojis du serveur : en liberer, puis relancer botSetup' : me.err ? ' (' + me.err + ')' : ''));
   }
   const t0 = Date.now(), s = await shot(env, SITE + 'bot.html?demo', 700);
