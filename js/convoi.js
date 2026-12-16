@@ -1,8 +1,9 @@
 // Flatbed et train vers un hexagone Front (Stockpile all, tous les membres validés) : ce qu'il faut mettre dans les conteneurs au départ.
 // Manque = objectifs de l'hexagone front et de la ville d'arrivée moins leur stock ; les objectifs « partout » ne comptent pas (déplacer ne change pas le total).
 // « Niveler en % » : caisse après caisse, l'objet le plus bas en % de son objectif passe en premier, dans la limite de tout le stock du départ.
-// Place restante (extra) : chaque conteneur est rempli à 60 caisses, même objectifs atteints : poudre explosive lourde et poudre explosive,
+// Place restante (extra) : chaque conteneur est rempli à 60 caisses, même objectifs atteints : armes HE et explosives (ARMS),
 // puis objectifs au-delà de 100 %, puis le reste du départ. Jamais plus que la place des stockpiles de l'arrivée (limites du jeu : SK.pileMax).
+// Poudre explosive, poudre explosive lourde, rmat et MSUP ne sont jamais chargés (KEEP, demande d'Ari) : listés à part s'ils manquent.
 // Un conteneur (Shipping Container) = 60 caisses ; véhicules et structures n'y vont pas. Rien n'est enregistré : « Copier la liste » pour Discord.
 // « i » à côté de la croix : explication du calcul. « Mettre à jour les stockpiles » : fenêtre de collage des exports du départ et de l'arrivée,
 // puis remise à zéro du compteur de decay de leurs stockpiles réservés (js/stock.js : openAdd, refreshAsk).
@@ -11,8 +12,11 @@ import * as SK from './stock.js';
 
 const CONT = 60;                          // caisses par conteneur de transport
 const TRAIN_DEF = 11, TRAIN_MAX = 30;     // conteneurs du train : proposés à l'ouverture (11 flatcars, comme les trains du régiment), au plus
-const EXTRA = ['HeavyExplosive:c', 'Explosive:c'];   // place restante : poudre explosive lourde et poudre explosive d'abord
-const MATS = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c', 'MaintenanceSupplies:c'];   // exemples de matériaux (300 par réservé) pour le « i »
+// place restante, d'abord : armes à dégâts High Explosive ou Explosive dans le jeu (BPAmmoDynamicData), hors incendiaires, navales et aériennes
+const ARMS = ['HeavyArtilleryAmmo', 'LightArtilleryAmmo', 'LRArtilleryAmmo', 'MortarAmmo', 'HERocketAmmo', 'RpgAmmo', 'HEGrenade', 'HELaunchedGrenade', 'LightTankAmmo', 'MiniTankAmmo', 'BattleTankAmmo'];
+// jamais chargés, restent au départ (demande d'Ari) : poudre explosive, poudre explosive lourde, matériaux raffinés (rmat), fournitures de maintenance (MSUP)
+const KEEP = ['Explosive', 'HeavyExplosive', 'Wood', 'MaintenanceSupplies'];
+const MATS = ['Cloth:c', 'GroundMaterials:c', 'FacilityMaterials1:c'];   // exemples de matériaux (300 par réservé) pour le « i »
 const OUT = ['Vehicles', 'Structures'];   // pas dans un conteneur (un flatbed porte une caisse de véhicules à la place)
 const STALE_H = 12, OLD_H = 24;           // export périmé (orange) après 12 h, rouge après 24 h, comme les stockpiles
 const SV = {
@@ -95,13 +99,14 @@ function plan(to, from) {
   const avOf = memo(k => sumOf(fromPiles, k)), toOf = memo(k => sumOf(toPiles, k));
   const maxOf = memo(k => { const o = SK.item(k); return toPiles.reduce((a, p) => a + SK.pileMax(o, p), 0); });
   const roomOf = memo(k => { const o = SK.item(k); return toPiles.reduce((a, p) => a + Math.max(0, SK.pileMax(o, p) - (p.items.get(k) || 0)), 0); });
-  const items = [], out = [], full = [];
+  const items = [], out = [], full = [], keep = [];
   for (const n of need.values()) {
     n.hh = sumOf(hexPiles, n.key); n.hv = toOf(n.key); n.av = avOf(n.key);
     n.useH = n.gh > 0 && !sameHex;
     n.miss = Math.max(0, n.useH ? n.gh - n.hh : 0, n.gv ? n.gv - n.hv : 0);
     n.o = SK.item(n.key);
     if (!n.miss || n.o.unknown) continue;
+    if (KEEP.includes(n.o.code)) { keep.push(n); continue; }   // restent au départ
     if (!n.o.crate || OUT.includes(n.o.cat)) { out.push(n); continue; }
     n.room = roomOf(n.key);
     n.lim = Math.min(n.miss, n.av, n.room);
@@ -109,9 +114,9 @@ function plan(to, from) {
     items.push(n);
   }
   const hexLeft = sameHex ? goals.filter(g => g.scope[0] === 'H' && need.get(g.key).hh < g.n).length : 0;   // objectifs d'hexagone pas atteints, qu'un départ du même hexagone ne change pas
-  return { to, from, goals, need, items, out, full, fromPiles, toPiles, sameHex, hexLeft, avOf, toOf, maxOf, roomOf };
+  return { to, from, goals, need, items, out, keep, full, fromPiles, toPiles, sameHex, hexLeft, avOf, toOf, maxOf, roomOf };
 }
-// objet hors des objectifs de l'arrivée (poudre explosive, reste du départ) : même forme qu'un objet des objectifs, sans objectif
+// objet hors des objectifs de l'arrivée (arme, reste du départ) : même forme qu'un objet des objectifs, sans objectif
 const one = (P, key) => ({ key, o: SK.item(key), gh: 0, gv: 0, hh: 0, hv: P.toOf(key), useH: false, miss: 0, av: P.avOf(key) });
 // % de l'objectif le plus en retard après x caisses apportées
 const ratio = (n, x) => Math.min(n.useH ? (n.hh + x) / n.gh : Infinity, n.gv ? (n.hv + x) / n.gv : Infinity);
@@ -150,16 +155,19 @@ function level(keys, x, left, r, free) {
   return left;
 }
 // remplir les conteneurs à 60 (left : caisses encore libres), dans la limite du stock du départ et de la place de l'arrivée :
-// 1. poudre explosive lourde et poudre explosive, la moins stockée à l'arrivée (en % de sa place) d'abord ;
-// 2. objets des objectifs de l'arrivée au-delà de 100 %, nivelés en % ; 3. le reste du départ : ce qui a un objectif ailleurs (Partout, un autre lieu)
-// d'abord, les plus gros stocks en premier.
-// cat : type de stuff choisi pour le flatbed (rien d'un autre type). Renvoie les clés ajoutées, dans l'ordre.
+// 1. armes HE et explosives (ARMS) : celles des objectifs de l'arrivée au-delà de 100 %, nivelées en %, puis les autres, la moins stockée
+// à l'arrivée (en % de sa place) d'abord ; 2. autres objets des objectifs de l'arrivée au-delà de 100 %, nivelés en % ;
+// 3. le reste du départ : ce qui a un objectif ailleurs (Partout, un autre lieu) d'abord, les plus gros stocks en premier.
+// Jamais KEEP (poudres, rmat, MSUP). cat : type de stuff choisi pour le flatbed (rien d'un autre type). Renvoie les clés ajoutées, dans l'ordre.
 function extra(P, x, left, cat) {
-  const ok = k => { const o = SK.item(k); return !o.unknown && o.crate && !OUT.includes(o.cat) && (!cat || o.cat === cat); };
+  const ok = k => { const o = SK.item(k); return !o.unknown && o.crate && !OUT.includes(o.cat) && !KEEP.includes(o.code) && (!cat || o.cat === cat); };
   const free = k => Math.min(P.avOf(k), P.roomOf(k)) - (x.get(k) || 0);
+  const goalOf = k => { const n = P.need.get(k); return n && (n.useH || n.gv > 0) ? n : null; };
   const was = new Map(x), order = [];
   const seen = () => { for (const [k, q] of x) if (q > (was.get(k) || 0) && !order.includes(k)) order.push(k); };
-  if (left > 0) { left = level(EXTRA.filter(ok), x, left, (k, q) => (P.toOf(k) + q) / Math.max(1, P.maxOf(k)), free); seen(); }
+  const arms = ARMS.map(c => c + ':c').filter(ok);
+  if (left > 0) { left = level(arms.filter(goalOf), x, left, (k, q) => ratio(goalOf(k), q), free); seen(); }
+  if (left > 0) { left = level(arms.filter(k => !goalOf(k)), x, left, (k, q) => (P.toOf(k) + q) / Math.max(1, P.maxOf(k)), free); seen(); }
   if (left > 0) {
     const goal = [...P.need.values()].filter(n => (n.useH || n.gv > 0) && ok(n.key)).map(n => n.key);
     left = level(goal, x, left, (k, q) => ratio(P.need.get(k), q), free); seen();
@@ -260,9 +268,10 @@ export async function open(kind, route) {
   const fixed = !!fr.town || front.length < 2;
   // « i » à côté de la croix : comment le calcul choisit quoi charger (objectifs du front), replié par défaut
   const ib = `<button type="button" class="icon-btn cv-ib" id="cvib" aria-expanded="false" aria-controls="cvhow" title="${te('cv.howT')}" aria-label="${te('cv.howT')}">${SV.info}</button>`;
-  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how7', 'cv.how8', 'cv.how4', 'cv.how5', 'cv.how6'];
+  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how7', 'cv.how9', 'cv.how8', 'cv.how4', 'cv.how5', 'cv.how6'];
   const lim = SK.pileLimits(), nm = k => SK.itemName(SK.item(k));
-  const hv = { h: fr.hexName, a: nm(EXTRA[0]), b: nm(EXTRA[1]), p: nf(lim.pub), r: nf(lim.res), m: nf(lim.mat), l: MATS.map(nm).join(', ') };
+  const hv = { h: fr.hexName, w: ARMS.slice(0, 5).map(c => nm(c + ':c')).join(', '), k: KEEP.map(c => nm(c + ':c')).join(', '),
+    p: nf(lim.pub), r: nf(lim.res), m: nf(lim.mat), l: MATS.map(nm).join(', ') };
   const m = SK.modal(`${SK.mhead(`<span class="cv-t">${icon(flat ? 0 : 1, 'big')}<span>${te(flat ? 'cv.flat' : 'cv.train')}</span></span>`, ib)}
     <section class="td-rule cv-how" id="cvhow" hidden><span class="td-rule-tag">${SV.info}${te('cv.howT')}</span><p>${te('cv.howWhy')}</p>
       <ul>${how.map(k => `<li>${te(k, hv)}</li>`).join('')}</ul></section>
@@ -321,7 +330,8 @@ export async function open(kind, route) {
     st.last = null; copy.disabled = true;
     const v = st.to.townName, h = st.to.hexName;
     if (!P.goals.length) { out.innerHTML = `<p class="cv-empty">${te('cv.noGoal', { h, v })}</p>`; return; }
-    const outNote = P.out.length ? `<p class="cv-note">${te('cv.out', { l: P.out.map(n => `${SK.itemName(n.o)} ×${nf(n.miss)}`).join(', ') })}</p>` : '';
+    const outNote = (P.out.length ? `<p class="cv-note">${te('cv.out', { l: P.out.map(n => `${SK.itemName(n.o)} ×${nf(n.miss)}`).join(', ') })}</p>` : '')
+      + (P.keep.length ? `<p class="cv-note">${te('cv.keep', { l: P.keep.map(n => `${SK.itemName(n.o)} ×${nf(n.miss)}`).join(', ') })}</p>` : '');
     if (!st.from) { out.innerHTML = `<p class="cv-empty">${te('cv.noFrom')}</p>${outNote}`; return; }
     const cat = flat ? st.cat : '', pool = cat ? P.items.filter(n => n.o.cat === cat) : P.items;
     const count = flat ? 1 : st.n, x = fill(pool, CONT * count), goal = sumX(x);
@@ -329,7 +339,7 @@ export async function open(kind, route) {
     // rien ne manque, ou le départ n'a rien de ce qui manque : message en tête (avec le meilleur départ), puis les conteneurs remplis quand même
     const lacks = P.items.length && !goal && !pool.some(n => n.av > 0);   // sinon, rien des objectifs : plus de place à l'arrivée (note cv.full)
     const best = lacks ? st.list.flatMap(z => z.towns).filter(z => z.useful > 0 && z.scope !== st.from).sort((a, b) => b.useful - a.useful)[0] : null;
-    const why = !P.items.length ? te(P.hexLeft ? 'cv.sameHex' : P.out.length ? 'cv.onlyOut' : 'cv.allOk', { v, h }) : lacks ? te('cv.nothing', { d: scopeLabel(st.from), v }) : '';
+    const why = !P.items.length ? te(P.hexLeft ? 'cv.sameHex' : P.out.length || P.keep.length ? 'cv.onlyOut' : 'cv.allOk', { v, h }) : lacks ? te('cv.nothing', { d: scopeLabel(st.from), v }) : '';
     const fullTxt = P.full.length ? te('cv.full', { v, l: P.full.map(n => SK.itemName(n.o)).join(', ') }) : '';
     const bestHtml = best ? `<p>${te('cv.best', { d: scopeLabel(best.scope), u: usefulTxt(best.useful) })}</p>
         <button type="button" class="btn ghost sm" data-from="${esc(best.scope)}">${te('cv.useIt')}</button>` : '';
