@@ -12,6 +12,7 @@ const UNDO_MS = 6e4;               // « Annuler » visible 1 min après son pro
 const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, matériau et période des statistiques, gardés dans le navigateur
 const CATS = ['SmallArms', 'HeavyArms', 'HeavyAmmo', 'Utility', 'Medical', 'Supplies', 'Uniforms', 'Parts', 'Vehicles', 'Structures'];
 const BAT_IMG = { StorageFacility: 'StorageFacility', Seaport: 'Seaport', AircraftDepot: 'AircraftDepot' };
+const MAX_PUB = 1000, MAX_RES = 100;   // caisses d'un même objet dans un stockpile public / réservé, si data/stock.json n'a pas les limites du jeu (« max »)
 const ROLES = ['front', 'mid', 'back', 'farm'];   // type de stockpile ; couleurs dans app.css : rouge, orange, bleu, vert
 const PERIODS = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5, war: 0 };
 // en-tête de l'export : « Hexagone - Ville - Bâtiment - Nom - X: 0.47 Y: 0.34,AAAA.MM.JJ-HH.MM.SS » (heure UTC)
@@ -122,7 +123,9 @@ function build(d) {
   for (const [c, a] of Object.entries(d.alias || {})) a.forEach(v => add(v, c));
   const bats = new Map();
   for (const [c, n] of Object.entries(d.batiments || {})) n.forEach(v => bats.set(norm(v), c));
-  return { list, byKey, index, cols: d.colonnes || 16, words: (d.caisse || []).map(w => w.toLowerCase()), bats, batNames: d.batiments || {}, jeu: d.jeu };
+  // limites du jeu : public (BPStorageFacility) ; réservé : « * » par défaut, puis les objets à part (300 pour les matériaux raffinés)
+  const mx = d.max || {}, lim = { pub: Number(mx.public) > 0 ? Number(mx.public) : MAX_PUB, res: mx.reserve && typeof mx.reserve === 'object' ? mx.reserve : {} };
+  return { list, byKey, index, cols: d.colonnes || 16, words: (d.caisse || []).map(w => w.toLowerCase()), bats, batNames: d.batiments || {}, jeu: d.jeu, lim };
 }
 // objet du catalogue ; une variante absente (ex. véhicule hors caisse) est déduite de l'autre
 function entry(key) {
@@ -200,6 +203,18 @@ export function frontHere(r) {
 }
 // stockpiles et objectifs, en lecture seule ; fenêtre, en-tête de fenêtre et icône de bâtiment de cette page
 export const convoyData = () => DATA ? { piles: DATA.piles, goals: DATA.goals, off: DATA.off } : null;
+// place d'un objet (en caisses) dans un stockpile, valeurs du jeu : le public en prend 1 000 par objet, un réservé 100 (300 pour les matériaux raffinés)
+const resMax = () => Number(CAT.lim.res['*']) > 0 ? Number(CAT.lim.res['*']) : MAX_RES;
+export function pileMax(o, p) {
+  if (norm(p.name) === 'public') return CAT.lim.pub;
+  const v = Number(CAT.lim.res[o.code]);
+  return v > 0 ? v : resMax();
+}
+// limites pour l'explication du flatbed et du train : public, réservé, réservé des matériaux
+export function pileLimits() {
+  const d = resMax();
+  return { pub: CAT.lim.pub, res: d, mat: Math.max(d, ...Object.values(CAT.lim.res).map(Number).filter(v => v > 0)) };
+}
 export { modal, mhead, batImg };
 
 /* ---------- types de stockpile ---------- */

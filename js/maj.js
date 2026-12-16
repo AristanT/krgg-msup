@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-16',
     fr: {
+      t: 'Train et flatbed : conteneurs pleins',
+      p: [
+        'Le train propose 11 conteneurs au départ, comme nos trains.',
+        'Chaque conteneur est rempli à 60 caisses, même quand les objectifs sont atteints ou que le départ n’a pas ce qui manque.',
+        'Pour remplir : poudre explosive lourde et poudre explosive d’abord, puis le reste utile du départ (cases marquées +).',
+        'Jamais plus que ce que les stockpiles de l’arrivée peuvent ranger : 100 caisses par objet dans un réservé, 300 pour les matériaux, 1 000 en public.'
+      ]
+    },
+    en: {
+      t: 'Train and flatbed: full containers',
+      p: [
+        'The train now suggests 11 containers to start with, like our trains.',
+        'Every container is filled to 60 crates, even when the goals are met or the departure lacks what is missing.',
+        'To fill them: heavy explosive powder and explosive powder first, then the rest of the useful departure stock (cells marked +).',
+        'Never more than the arrival stockpiles can hold: 100 crates per item in a reserve stockpile, 300 for materials, 1,000 in public.'
+      ]
+    },
+    zh: {
+      t: '火车和平板车：集装箱装满',
+      p: [
+        '火车默认建议 11 个集装箱，和我们的火车一样。',
+        '每个集装箱都装满到 60 箱，即使目标已达成，或出发地没有缺少的物资。',
+        '补满时：先装重型爆炸火药和爆炸火药，再装出发地其他有用的库存（带 + 的格子）。',
+        '绝不超过目的地仓库能存放的数量：预留仓库每种物品 100 箱，材料 300 箱，公共仓库 1000 箱。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-16',
+    fr: {
       t: 'Stockpiles, todolists et commandes plus rapides',
       p: [
         'Stockpile all, Todolist et Commande Facilities passent sur un serveur plus rapide : enregistrer un stock, valider une todolist ou passer une commande prend maintenant moins d’une seconde.',

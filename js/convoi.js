@@ -1,6 +1,8 @@
 // Flatbed et train vers un hexagone Front (Stockpile all, tous les membres validés) : ce qu'il faut mettre dans les conteneurs au départ.
 // Manque = objectifs de l'hexagone front et de la ville d'arrivée moins leur stock ; les objectifs « partout » ne comptent pas (déplacer ne change pas le total).
 // « Niveler en % » : caisse après caisse, l'objet le plus bas en % de son objectif passe en premier, dans la limite de tout le stock du départ.
+// Place restante (extra) : chaque conteneur est rempli à 60 caisses, même objectifs atteints : poudre explosive lourde et poudre explosive,
+// puis objectifs au-delà de 100 %, puis le reste du départ. Jamais plus que la place des stockpiles de l'arrivée (limites du jeu : SK.pileMax).
 // Un conteneur (Shipping Container) = 60 caisses ; véhicules et structures n'y vont pas. Rien n'est enregistré : « Copier la liste » pour Discord.
 // « i » à côté de la croix : explication du calcul. « Mettre à jour les stockpiles » : fenêtre de collage des exports du départ et de l'arrivée,
 // puis remise à zéro du compteur de decay de leurs stockpiles réservés (js/stock.js : openAdd, refreshAsk).
@@ -8,7 +10,9 @@ import { t, locale } from './i18n.js';
 import * as SK from './stock.js';
 
 const CONT = 60;                          // caisses par conteneur de transport
-const TRAIN_DEF = 5, TRAIN_MAX = 30;      // conteneurs du train : proposés à l'ouverture, au plus
+const TRAIN_DEF = 11, TRAIN_MAX = 30;     // conteneurs du train : proposés à l'ouverture (11 flatcars, comme les trains du régiment), au plus
+const EXTRA = ['HeavyExplosive:c', 'Explosive:c'];   // place restante : poudre explosive lourde et poudre explosive d'abord
+const MATS = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c', 'MaintenanceSupplies:c'];   // exemples de matériaux (300 par réservé) pour le « i »
 const OUT = ['Vehicles', 'Structures'];   // pas dans un conteneur (un flatbed porte une caisse de véhicules à la place)
 const STALE_H = 12, OLD_H = 24;           // export périmé (orange) après 12 h, rouge après 24 h, comme les stockpiles
 const SV = {
@@ -31,6 +35,8 @@ const pc = r => new Intl.NumberFormat(locale(), { style: 'percent', maximumFract
 const norm = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const $ = (s, el = document) => el.querySelector(s);
 const sumOf = (piles, k) => piles.reduce((a, p) => a + (p.items.get(k) || 0), 0);
+const sumX = x => [...x.values()].reduce((a, q) => a + q, 0);
+const memo = fn => { const m = new Map(); return k => { if (!m.has(k)) m.set(k, fn(k)); return m.get(k); }; };
 const byName = (a, b) => a.localeCompare(b, locale(), { numeric: true, sensitivity: 'base' });
 
 let ctx = null;   // fonctions de l'app : toast, bindTips
@@ -85,20 +91,28 @@ function plan(to, from) {
     if (g.scope[0] === 'H') n.gh = g.n; else n.gv = g.n;
     need.set(g.key, n);
   }
-  const items = [], out = [];
+  // départ : stock par objet ; arrivée (stockpiles de la ville) : stock, place totale et place encore libre, limites du jeu (SK.pileMax)
+  const avOf = memo(k => sumOf(fromPiles, k)), toOf = memo(k => sumOf(toPiles, k));
+  const maxOf = memo(k => { const o = SK.item(k); return toPiles.reduce((a, p) => a + SK.pileMax(o, p), 0); });
+  const roomOf = memo(k => { const o = SK.item(k); return toPiles.reduce((a, p) => a + Math.max(0, SK.pileMax(o, p) - (p.items.get(k) || 0)), 0); });
+  const items = [], out = [], full = [];
   for (const n of need.values()) {
-    n.hh = sumOf(hexPiles, n.key); n.hv = sumOf(toPiles, n.key); n.av = sumOf(fromPiles, n.key);
+    n.hh = sumOf(hexPiles, n.key); n.hv = toOf(n.key); n.av = avOf(n.key);
     n.useH = n.gh > 0 && !sameHex;
     n.miss = Math.max(0, n.useH ? n.gh - n.hh : 0, n.gv ? n.gv - n.hv : 0);
     n.o = SK.item(n.key);
     if (!n.miss || n.o.unknown) continue;
     if (!n.o.crate || OUT.includes(n.o.cat)) { out.push(n); continue; }
-    n.lim = Math.min(n.miss, n.av);
+    n.room = roomOf(n.key);
+    n.lim = Math.min(n.miss, n.av, n.room);
+    if (n.room < Math.min(n.miss, n.av)) full.push(n);   // les stockpiles de l'arrivée ne peuvent pas tout ranger
     items.push(n);
   }
   const hexLeft = sameHex ? goals.filter(g => g.scope[0] === 'H' && need.get(g.key).hh < g.n).length : 0;   // objectifs d'hexagone pas atteints, qu'un départ du même hexagone ne change pas
-  return { to, from, goals, need, items, out, fromPiles, toPiles, sameHex, hexLeft };
+  return { to, from, goals, need, items, out, full, fromPiles, toPiles, sameHex, hexLeft, avOf, toOf, maxOf, roomOf };
 }
+// objet hors des objectifs de l'arrivée (poudre explosive, reste du départ) : même forme qu'un objet des objectifs, sans objectif
+const one = (P, key) => ({ key, o: SK.item(key), gh: 0, gv: 0, hh: 0, hv: P.toOf(key), useH: false, miss: 0, av: P.avOf(key) });
 // % de l'objectif le plus en retard après x caisses apportées
 const ratio = (n, x) => Math.min(n.useH ? (n.hh + x) / n.gh : Infinity, n.gv ? (n.hv + x) / n.gv : Infinity);
 // objectif qui compte pour l'affichage : celui de la ville ou celui de l'hexagone (le plus en retard)
@@ -123,13 +137,52 @@ function fill(items, cap) {
   }
   return x;
 }
-// conteneurs de 60 : les plus urgents (au départ) d'abord ; un objet n'est coupé entre deux conteneurs que s'il le faut
-function pack(items, x, count) {
-  const order = items.filter(n => x.get(n.key) > 0).sort((a, b) => ratio(a, 0) - ratio(b, 0) || a.o.ord - b.o.ord);
+// place restante : caisse après caisse, la clé la plus basse selon r(clé, caisses déjà prévues) ; free(clé) : caisses encore possibles ; à égalité, l'ordre de keys
+function level(keys, x, left, r, free) {
+  const open = keys.filter(k => free(k) > 0);
+  while (left > 0 && open.length) {
+    let bi = 0, br = Infinity;
+    for (let i = 0; i < open.length; i++) { const v = r(open[i], x.get(open[i]) || 0); if (v < br - 1e-9) { bi = i; br = v; } }
+    const k = open[bi];
+    x.set(k, (x.get(k) || 0) + 1); left--;
+    if (free(k) <= 0) open.splice(bi, 1);
+  }
+  return left;
+}
+// remplir les conteneurs à 60 (left : caisses encore libres), dans la limite du stock du départ et de la place de l'arrivée :
+// 1. poudre explosive lourde et poudre explosive, la moins stockée à l'arrivée (en % de sa place) d'abord ;
+// 2. objets des objectifs de l'arrivée au-delà de 100 %, nivelés en % ; 3. le reste du départ : ce qui a un objectif ailleurs (Partout, un autre lieu)
+// d'abord, les plus gros stocks en premier.
+// cat : type de stuff choisi pour le flatbed (rien d'un autre type). Renvoie les clés ajoutées, dans l'ordre.
+function extra(P, x, left, cat) {
+  const ok = k => { const o = SK.item(k); return !o.unknown && o.crate && !OUT.includes(o.cat) && (!cat || o.cat === cat); };
+  const free = k => Math.min(P.avOf(k), P.roomOf(k)) - (x.get(k) || 0);
+  const was = new Map(x), order = [];
+  const seen = () => { for (const [k, q] of x) if (q > (was.get(k) || 0) && !order.includes(k)) order.push(k); };
+  if (left > 0) { left = level(EXTRA.filter(ok), x, left, (k, q) => (P.toOf(k) + q) / Math.max(1, P.maxOf(k)), free); seen(); }
+  if (left > 0) {
+    const goal = [...P.need.values()].filter(n => (n.useH || n.gv > 0) && ok(n.key)).map(n => n.key);
+    left = level(goal, x, left, (k, q) => ratio(P.need.get(k), q), free); seen();
+  }
+  if (left > 0) {
+    const wanted = new Set(D.goals.map(g => g.key));
+    const rest = [...new Set(P.fromPiles.flatMap(p => [...p.items.keys()]))].filter(k => ok(k) && free(k) > 0)
+      .sort((a, b) => wanted.has(b) - wanted.has(a) || free(b) - free(a) || SK.item(a).ord - SK.item(b).ord);
+    for (const k of rest) {
+      if (left <= 0) break;
+      const q = Math.min(free(k), left);
+      x.set(k, (x.get(k) || 0) + q); left -= q;
+    }
+    seen();
+  }
+  return order;
+}
+// conteneurs de 60, dans l'ordre de list (objectifs les plus urgents d'abord, puis la place restante) ; un objet n'est coupé entre deux conteneurs que s'il le faut
+function pack(list, x, count) {
   const boxes = Array.from({ length: count }, () => []);
   let b = 0, room = CONT;
-  for (const n of order) {
-    let q = x.get(n.key);
+  for (const n of list) {
+    let q = x.get(n.key) || 0;
     while (q > 0 && b < count) {
       const k = Math.min(q, room);
       boxes[b].push({ n, q: k }); q -= k; room -= k;
@@ -142,14 +195,15 @@ function pack(items, x, count) {
 // où prendre : stockpiles du départ, les plus fournis d'abord, en restant si possible dans ceux déjà ouverts
 function picks(P, x) {
   const by = new Map();
-  for (const n of P.items) {
-    let q = x.get(n.key) || 0;
+  for (const [key, all] of x) {
+    let q = all;
     if (!q) continue;
-    const src = P.fromPiles.filter(p => (p.items.get(n.key) || 0) > 0).sort((a, b) => (by.has(b) - by.has(a)) || b.items.get(n.key) - a.items.get(n.key));
+    const o = SK.item(key);
+    const src = P.fromPiles.filter(p => (p.items.get(key) || 0) > 0).sort((a, b) => (by.has(b) - by.has(a)) || b.items.get(key) - a.items.get(key));
     for (const p of src) {
       if (!q) break;
-      const k = Math.min(q, p.items.get(n.key)), a = by.get(p) || [];
-      a.push({ o: n.o, q: k }); by.set(p, a); q -= k;
+      const k = Math.min(q, p.items.get(key)), a = by.get(p) || [];
+      a.push({ o, q: k }); by.set(p, a); q -= k;
     }
   }
   const pub = p => norm(p.name) === 'public';
@@ -206,10 +260,12 @@ export async function open(kind, route) {
   const fixed = !!fr.town || front.length < 2;
   // « i » à côté de la croix : comment le calcul choisit quoi charger (objectifs du front), replié par défaut
   const ib = `<button type="button" class="icon-btn cv-ib" id="cvib" aria-expanded="false" aria-controls="cvhow" title="${te('cv.howT')}" aria-label="${te('cv.howT')}">${SV.info}</button>`;
-  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how4', 'cv.how5', 'cv.how6'];
+  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how7', 'cv.how8', 'cv.how4', 'cv.how5', 'cv.how6'];
+  const lim = SK.pileLimits(), nm = k => SK.itemName(SK.item(k));
+  const hv = { h: fr.hexName, a: nm(EXTRA[0]), b: nm(EXTRA[1]), p: nf(lim.pub), r: nf(lim.res), m: nf(lim.mat), l: MATS.map(nm).join(', ') };
   const m = SK.modal(`${SK.mhead(`<span class="cv-t">${icon(flat ? 0 : 1, 'big')}<span>${te(flat ? 'cv.flat' : 'cv.train')}</span></span>`, ib)}
     <section class="td-rule cv-how" id="cvhow" hidden><span class="td-rule-tag">${SV.info}${te('cv.howT')}</span><p>${te('cv.howWhy')}</p>
-      <ul>${how.map(k => `<li>${te(k, { h: fr.hexName })}</li>`).join('')}</ul></section>
+      <ul>${how.map(k => `<li>${te(k, hv)}</li>`).join('')}</ul></section>
     <p class="note">${te(flat ? 'cv.leadFlat' : 'cv.leadTrain', { h: fr.hexName })}</p>
     <div class="cv-route">
       <label class="field"><span>${te('td.from')}</span><select id="cvfrom"></select></label>
@@ -259,39 +315,57 @@ export async function open(kind, route) {
     $('#cvcats', w).innerHTML = `${b('', SV.all, all)}${cats.map(c => b(c.cat, SK.catIcon(c.cat), c)).join('')}
       <span class="cv-catn"><b>${esc(st.cat ? SK.catLabel(st.cat) : t('cv.catAll'))}</b><small>${esc(info(cur))}</small></span>`;
   };
-  // résultat : conteneur(s), où prendre, objectifs de l'arrivée avant → après
+  // résultat : conteneur(s), où prendre, objectifs de l'arrivée avant → après ; conteneurs remplis à 60 (extra), même objectifs atteints
   const drawOut = P => {
     const out = $('#cvout', w), copy = $('#cvcopy', w);
     st.last = null; copy.disabled = true;
-    const v = st.to.townName;
-    if (!P.goals.length) { out.innerHTML = `<p class="cv-empty">${te('cv.noGoal', { h: st.to.hexName, v })}</p>`; return; }
+    const v = st.to.townName, h = st.to.hexName;
+    if (!P.goals.length) { out.innerHTML = `<p class="cv-empty">${te('cv.noGoal', { h, v })}</p>`; return; }
     const outNote = P.out.length ? `<p class="cv-note">${te('cv.out', { l: P.out.map(n => `${SK.itemName(n.o)} ×${nf(n.miss)}`).join(', ') })}</p>` : '';
-    if (!P.items.length) { out.innerHTML = `<p class="cv-empty">${te(P.hexLeft ? 'cv.sameHex' : P.out.length ? 'cv.onlyOut' : 'cv.allOk', { v, h: st.to.hexName })}</p>${outNote}`; return; }
     if (!st.from) { out.innerHTML = `<p class="cv-empty">${te('cv.noFrom')}</p>${outNote}`; return; }
-    const pool = flat && st.cat ? P.items.filter(n => n.o.cat === st.cat) : P.items;
-    const count = flat ? 1 : st.n, x = fill(pool, CONT * count), total = [...x.values()].reduce((a, q) => a + q, 0);
-    if (!total) {
-      const best = st.list.flatMap(h => h.towns).filter(z => z.useful > 0 && z.scope !== st.from).sort((a, b) => b.useful - a.useful)[0];
-      out.innerHTML = `<div class="cv-empty"><p>${te('cv.nothing', { d: scopeLabel(st.from), v })}</p>${best ? `<p>${te('cv.best', { d: scopeLabel(best.scope), u: usefulTxt(best.useful) })}</p>
-        <button type="button" class="btn ghost sm" data-from="${esc(best.scope)}">${te('cv.useIt')}</button>` : ''}</div>${outNote}`;
-      return;
-    }
-    const boxes = pack(pool, x, count), used = boxes.filter(bx => bx.length), pk = picks(P, x), s = score(P, x);
+    const cat = flat ? st.cat : '', pool = cat ? P.items.filter(n => n.o.cat === cat) : P.items;
+    const count = flat ? 1 : st.n, x = fill(pool, CONT * count), goal = sumX(x);
+    const added = extra(P, x, CONT * count - goal, cat), total = sumX(x);
+    // rien ne manque, ou le départ n'a rien de ce qui manque : message en tête (avec le meilleur départ), puis les conteneurs remplis quand même
+    const lacks = P.items.length && !goal && !pool.some(n => n.av > 0);   // sinon, rien des objectifs : plus de place à l'arrivée (note cv.full)
+    const best = lacks ? st.list.flatMap(z => z.towns).filter(z => z.useful > 0 && z.scope !== st.from).sort((a, b) => b.useful - a.useful)[0] : null;
+    const why = !P.items.length ? te(P.hexLeft ? 'cv.sameHex' : P.out.length ? 'cv.onlyOut' : 'cv.allOk', { v, h }) : lacks ? te('cv.nothing', { d: scopeLabel(st.from), v }) : '';
+    const fullTxt = P.full.length ? te('cv.full', { v, l: P.full.map(n => SK.itemName(n.o)).join(', ') }) : '';
+    const bestHtml = best ? `<p>${te('cv.best', { d: scopeLabel(best.scope), u: usefulTxt(best.useful) })}</p>
+        <button type="button" class="btn ghost sm" data-from="${esc(best.scope)}">${te('cv.useIt')}</button>` : '';
+    if (!total) { out.innerHTML = `<div class="cv-empty"><p>${why || fullTxt}</p>${bestHtml}</div>${outNote}`; return; }
+    // ordre des conteneurs : objectifs les plus urgents, puis la place restante dans l'ordre où elle a été remplie
+    const list = pool.filter(n => x.get(n.key) > 0).sort((a, b) => ratio(a, 0) - ratio(b, 0) || a.o.ord - b.o.ord), keys = new Set(list.map(n => n.key));
+    for (const k of added) if (!keys.has(k)) { list.push(P.need.get(k) || one(P, k)); keys.add(k); }
+    const boxes = pack(list, x, count), used = boxes.filter(bx => bx.length), pk = picks(P, x), s = score(P, x);
+    const hasGoal = n => n.useH || n.gv > 0;
+    // caisses en plus des objectifs (case +) : au-delà du manque d'un objet des objectifs, ou objet sans objectif
+    const over = n => Math.max(0, x.get(n.key) - (hasGoal(n) ? n.miss : 0)), xq = list.reduce((a, n) => a + over(n), 0);
     const cell = (n, q) => {
-      const g = bind(n), all = x.get(n.key), add = g.hex && P.sameHex ? 0 : all, place = g.hex ? st.to.hexName : v;
-      const tip = t('cv.tip', { w: place, a: nf(g.have), b: nf(g.have + add), g: nf(g.goal), d: nf(n.av) }), r0 = Math.min(1, g.have / g.goal), r1 = Math.min(1, (g.have + add) / g.goal);
-      const lab = t(q === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(q) });
+      const all = x.get(n.key), plus = over(n) > 0, lab = t(q === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(q) });
+      let tip, bar = '';
+      if (hasGoal(n)) {
+        const g = bind(n), add = g.hex && P.sameHex ? 0 : all, r0 = Math.min(1, g.have / g.goal), r1 = Math.min(1, (g.have + add) / g.goal);
+        tip = t('cv.tip', { w: g.hex ? h : v, a: nf(g.have), b: nf(g.have + add), g: nf(g.goal), d: nf(n.av) });
+        bar = `<em class="cv-g"><i style="width:${(r0 * 100).toFixed(1)}%"></i><i class="add" style="width:${((r1 - r0) * 100).toFixed(1)}%"></i></em>`;
+      } else tip = t('cv.tipX', { w: v, a: nf(P.toOf(n.key)), b: nf(P.toOf(n.key) + all), m: nf(P.maxOf(n.key)), d: nf(n.av) });
+      if (plus) tip += ' · ' + t('cv.plusT');
       return `<span class="sk-s cv-s" tabindex="0" data-tv="${esc(lab)}" data-tip="${esc(SK.itemName(n.o) + ' — ' + tip)}" aria-label="${esc(SK.itemName(n.o) + ', ' + lab + ', ' + tip)}">
-        ${SK.itemIcon(n.o)}<b>${nf(q)}</b><em class="cv-g"><i style="width:${(r0 * 100).toFixed(1)}%"></i><i class="add" style="width:${((r1 - r0) * 100).toFixed(1)}%"></i></em></span>`;
+        ${SK.itemIcon(n.o)}<b>${nf(q)}</b>${bar}${plus ? `<i class="cv-x" aria-hidden="true">${SV.plus}</i>` : ''}</span>`;
     };
     const free = count * CONT - total, unused = count - used.length;
-    const note = (flat ? (free ? `<p class="cv-note">${te(st.cat ? 'cv.notFull' : 'cv.notFullAll', { n: nf(total) })}</p>` : '')
-      : unused ? `<p class="cv-note">${te(unused > 1 ? 'cv.unused' : 'cv.unused1', { n: nf(unused), c: nf(total) })}</p>` : '')
-      + (P.hexLeft ? `<p class="cv-note">${te('cv.sameHexN', { v })}</p>` : '');
-    out.innerHTML = `<div class="cv-sum"><span>${te('cv.goals')} <b>${pc(s.a)}</b> → <b>${pc(s.b)}</b></span><span>${te('cv.reached', { a: nf(s.ra), b: nf(s.rb), n: nf(s.n) })}</span></div>
+    const notes = [
+      flat ? (free ? te(cat ? 'cv.notFull' : 'cv.notFullAll', { n: nf(total), c: CONT, v }) : '')
+        : unused ? te(unused > 1 ? 'cv.unused' : 'cv.unused1', { n: nf(unused), v }) : free ? te('cv.lastPart', { v }) : '',
+      xq ? te(xq > 1 ? 'cv.xtra' : 'cv.xtra1', { n: nf(xq), v }) : '',
+      fullTxt,
+      P.hexLeft && P.items.length ? te('cv.sameHexN', { v }) : ''
+    ].filter(Boolean).map(z => `<p class="cv-note">${z}</p>`).join('');
+    out.innerHTML = `${why ? `<div class="cv-empty"><p>${why} ${te('cv.fill')}</p>${bestHtml}</div>` : ''}
+      <div class="cv-sum"><span>${te('cv.goals')} <b>${pc(s.a)}</b> → <b>${pc(s.b)}</b></span><span>${te('cv.reached', { a: nf(s.ra), b: nf(s.rb), n: nf(s.n) })}</span></div>
       ${used.map(bx => `<section class="cv-box"><h4>${icon(2)}<span>${te('cv.cont', { i: boxes.indexOf(bx) + 1 })}</span><small>${te('cv.contN', { n: nf(bx.reduce((a, l) => a + l.q, 0)), c: CONT })}</small></h4>
         <div class="sk-grid cv-grid">${bx.map(l => cell(l.n, l.q)).join('')}</div></section>`).join('')}
-      ${note}
+      ${notes}
       <section class="cv-take"><h4>${te('cv.take')}</h4><ul class="cv-tl">${pk.map(([p, ls]) => `<li><span class="cv-pl">${SK.batImg(p.type)}<b>${esc(p.townName)}</b><span>${esc(p.name)}</span>
         ${p.code ? `<button type="button" class="sk-code" data-code="${esc(p.code)}" title="${te('sk.copyCode')}">${te('sk.code')} <b>${esc(p.code)}</b>${SV.copy}</button>` : ''}</span>
         <span class="cv-mini">${ls.map(l => `<span title="${esc(SK.itemName(l.o))}">${SK.itemIcon(l.o)}${nf(l.q)}</span>`).join('')}</span></li>`).join('')}</ul></section>

@@ -6,6 +6,7 @@ Lit l'archive du jeu (comme extraire_couts.py) et des exports de stockpile copie
 puis ecrit, dans le dossier du site :
   - data/stock.json : objets dans l'ordre de l'export du jeu, noms EN / FR / ZH, categorie, faction,
                       quantite par caisse, icone ; noms des batiments vus dans l'en-tete des exports ;
+                      limites des stockpiles (max : caisses d'un meme objet en public et en reserve) ;
   - img/stock.png   : planche des icones (si Pillow est installe).
 
 Usage :
@@ -69,6 +70,42 @@ def crate_word(entries):
         if m:
             n[m.group(1)] = n.get(m.group(1), 0) + 1
     return max(n, key=n.get) if n else ''
+
+
+def limites(src, ex, by_code, codes):
+    """Limites des stockpiles (valeurs du jeu), pour le flatbed et le train : caisses d'un meme objet
+    -> {'public': n, 'reserve': {'*': defaut, code: n...}} (reserve : seulement les objets qui different du defaut).
+    Public : BPStorageFacility, GenericStockpileComponent, config ItemCrates (QuantityLimit).
+    Reserve : BPItemProfileTable, ReserveStockpileMaxQuantity du ItemProfileType de chaque objet."""
+    out = {}
+    rel = 'War/Content/Blueprints/Structures/BPStorageFacility.uasset'
+    if src.exists(rel):
+        p = ex.pkg(rel)
+        for e in p.exports:
+            if e['name'] != 'GenericStockpileComponent':
+                continue
+            d, _ = XC.export_props(p, e)
+            for c in d.get('Configs') or []:
+                if isinstance(c, dict) and str(c.get('Type', '')).endswith('::ItemCrates') and c.get('QuantityLimit'):
+                    out['public'] = c['QuantityLimit']
+    prof = {}
+    rel = 'War/Content/Blueprints/Data/BPItemProfileTable.uasset'
+    if src.exists(rel):
+        for k, v in ex.bp(rel).get('ItemProfileTable') or []:
+            if isinstance(v, dict) and v.get('ReserveStockpileMaxQuantity'):
+                prof[str(k).split('::')[-1]] = v['ReserveStockpileMaxQuantity']
+    res = {}
+    for c in codes:
+        t = str((by_code.get(c) or {}).get('ItemProfileType') or '').split('::')[-1]
+        if t in prof:
+            res[c] = prof[t]
+    if res:
+        vals = list(res.values())
+        dft = max(set(vals), key=vals.count)
+        out['reserve'] = dict([('*', dft)] + sorted((c, n) for c, n in res.items() if n != dft))
+    if 'public' not in out or 'reserve' not in out:
+        print('Attention : limites des stockpiles incompletes', out)
+    return out
 
 
 def main():
@@ -177,6 +214,9 @@ def main():
         objets.append([c, 1 if e['c'] else 0, g, fac, q])
         if c not in used:
             used.append(c)
+    maxi = limites(src, ex, by_code, [o[0] for o in objets if o[2] not in ('Vehicles', 'Structures')])
+    print('limites des stockpiles :', maxi.get('public'), 'en public,', (maxi.get('reserve') or {}).get('*'), 'en reserve,',
+          len(maxi.get('reserve') or {}) - 1, 'objets a part')
     bats = {}
     for b in BATIMENTS:
         d = by_code.get(b)
@@ -229,12 +269,12 @@ def main():
         if x['word'] and x['word'] not in words:
             words.append(x['word'])
     data = {'jeu': version or '?', 'extrait': datetime.date.today().isoformat(), 'caisse': words, 'colonnes': 16,
-            'batiments': bats, 'objets': objets, 'noms': noms, 'alias': alias}
+            'batiments': bats, 'max': maxi, 'objets': objets, 'noms': noms, 'alias': alias}
 
     def one(v):
         return json.dumps(v, ensure_ascii=False, separators=(', ', ': '))
     L = ['{']
-    for k in ('jeu', 'extrait', 'caisse', 'colonnes', 'batiments'):
+    for k in ('jeu', 'extrait', 'caisse', 'colonnes', 'batiments', 'max'):
         L.append('  %s: %s,' % (one(k), one(data[k])))
     L.append('  "objets": [')
     L.extend('    %s%s' % (one(o), ',' if i < len(objets) - 1 else '') for i, o in enumerate(objets))

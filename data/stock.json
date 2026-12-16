@@ -4,6 +4,7 @@
   "caisse": ["Caisse", "Crate", "箱装"],
   "colonnes": 16,
   "batiments": {"StorageFacility": ["Storage Depot", "Dépôt", "储备站"], "Seaport": ["Seaport", "Port", "海港"], "AircraftDepot": ["Aircraft Depot", "Entrepôt à Avions", "飞行器储备站"]},
+  "max": {"public": 1000, "reserve": {"*": 100, "AluminumA": 300, "Cloth": 300, "CopperA": 300, "Explosive": 300, "FacilityMaterials1": 300, "GroundMaterials": 300, "HeavyExplosive": 300, "IronA": 300, "MaintenanceSupplies": 300, "RareMetal": 300, "RelicMaterials": 300, "Wood": 300}},
   "objets": [
     ["AssaultRifleHeavyC", 1, "SmallArms", "C", 20, 0],
     ["AssaultRifleHeavyW", 1, "SmallArms", "W", 20, 1],
