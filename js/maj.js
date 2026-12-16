@@ -2,6 +2,33 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-16',
+    fr: {
+      t: 'Stockpiles, todolists et commandes plus rapides',
+      p: [
+        'Stockpile all, Todolist et Commande Facilities passent sur un serveur plus rapide : enregistrer un stock, valider une todolist ou passer une commande prend maintenant moins d’une seconde.',
+        'Les listes des stockpiles, des todolists et des commandes s’ouvrent plus vite.',
+        'Rien ne change à l’écran : stockpiles, objectifs, todolists et commandes ont été repris tels quels.'
+      ]
+    },
+    en: {
+      t: 'Faster stockpiles, to-do lists and orders',
+      p: [
+        'All stockpiles, To-do lists and Facility orders move to a faster server: saving a stock, validating a to-do list or placing an order now takes less than a second.',
+        'Stockpile, to-do list and order lists open faster.',
+        'Nothing changes on screen: stockpiles, goals, to-do lists and orders were carried over as they were.'
+      ]
+    },
+    zh: {
+      t: '仓库、待办清单和订单更快了',
+      p: [
+        '全部仓库、待办清单和设施订单已迁移到更快的服务器：保存库存、确认待办或下订单现在不到一秒。',
+        '仓库、待办清单和订单列表打开得更快。',
+        '界面没有变化：仓库、目标、待办清单和订单都已原样保留。'
+      ]
+    }
+  },
+  {
     d: '2026-12-15',
     fr: {
       t: 'Statistiques des stockpiles et todolists plus rapides',
