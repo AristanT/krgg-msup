@@ -1,5 +1,5 @@
 {
-  "aide": "Bannieres du bot Discord (haut du message /stock), une au hasard a chaque commande. Fichiers dans img/bannieres/ (JPG, 1600 px de large, moins de 500 Ko). Une adresse https complete marche aussi.",
+  "aide": "Bannieres du bot Discord (haut des messages /stock et /wiki ; /home : la meme en bande fine, img/bannieres/bande/), une au hasard a chaque commande. Fichiers dans img/bannieres/ (JPG, 1600 px de large, moins de 500 Ko) ; bande fine faite par outils/bandes_bannieres.py (sans elle, /home prend l'image entiere). Une adresse https complete marche aussi.",
   "bannieres": [
     "plan-de-travail-01.jpg",
     "plan-de-travail-02.jpg",

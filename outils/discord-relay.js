@@ -1,11 +1,14 @@
-// KRGG HOME - relais Discord et commandes /stock et /tech (Cloudflare Worker « krgg-relais », offre gratuite).
+// KRGG HOME - relais Discord et commandes /stock, /tech, /home et /wiki (Cloudflare Worker « krgg-relais », offre gratuite).
 //
 // 1. Relais du script Google (adresse du Worker + ?p=…) : Discord refuse parfois le bot appelé depuis Apps Script (403, code 40333).
 //    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles, emojis), clé X-KRGG-Key obligatoire.
 // 2. Commandes Discord /stock et /tech (adresse /interactions) : Discord envoie chaque commande ici. Le Worker vérifie la signature
 //    de Discord, le salon et le rang, répond tout de suite (« KRGG HOME réfléchit… »), demande les données au script Google,
 //    fait photographier l'image du stock (bot.html du site, WebP sans fond) par Cloudflare Browser Run, puis remplace la réponse par le message.
-//    Langue des réponses : celle du salon (CHANNELS) ; pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif).
+//    /home et /wiki : présentation de KRGG HOME (menu des outils) et du wiki, ouvertes à tout le serveur (qui les voit : Intégrations).
+//    Réponses visibles seulement par la personne qui tape la commande. Langue (langFor) : salon à langue (CHANNELS, LANG_CH, et leurs fils),
+//    sinon rôle FR ou EN (ROLE_FR, ROLE_EN), sinon (les deux ou aucun) langue de l'appli Discord de la personne.
+//    Pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif) ; icônes de /home et /wiki : outils/icones_bot.mjs.
 // 3. Réglage (adresse /setup, appelée par botSetup() dans Apps Script) : enregistre les commandes sur le serveur et vérifie les réglages.
 //
 // Installation du relais (déjà faite le 14/12/2026) : Workers & Pages > krgg-relais > Modifier le code > tout remplacer par ce fichier > Déployer.
@@ -16,7 +19,7 @@
 //    CF_ACCOUNT_ID      (texte)     identifiant du compte Cloudflare (Workers & Pages, colonne de droite : Account ID)
 //    CF_API_TOKEN       (secret)    jeton Cloudflare avec la permission « Browser Rendering - Edit » (pour l'image du stock)
 // Puis portail Discord > KRGG HOME > General Information > Interactions Endpoint URL : https://krgg-relais.<compte>.workers.dev/interactions
-// Puis Apps Script : lancer botSetup() (enregistre /stock et /tech, vérifie le tout ; journal ligne par ligne).
+// Puis Apps Script : lancer botSetup() (enregistre /stock, /tech, /home et /wiki, vérifie le tout ; journal ligne par ligne).
 // Offre gratuite : 10 ms de calcul par requête (l'attente du réseau ne compte pas), Browser Run 10 min par jour et 1 image toutes les 10 s.
 
 const GUILD = '815567975603109909';                        // serveur Discord KRGG
@@ -28,6 +31,16 @@ const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
 const CHANNELS = { '1261954853014601730': 'en', '1261954878620696626': 'fr' }; // salons où les commandes marchent (et leurs fils) : langue des réponses
 const CH = Object.keys(CHANNELS);
 const RANKS = ['1447590671874658365', '816614320217260072', '1063679626884436050', '1447590668083003493']; // Foxhole GM, Officer FOX, admin, modo
+const LANG_CH = { '1447588400797323427': 'fr', '1447588504791154782': 'en' };  // salons FR et EN (et leurs fils) : tout dans leur langue, quels que soient les rôles
+const ROLE_FR = ['956853549038444594', '956854351467524096', '884815982663704696'];                          // rôles FR
+const ROLE_EN = ['884815999273164840', '884984044520112169', '956854355926081546', '956853752109891675'];   // rôles EN
+const OPEN = new Set(['home', 'wiki']);   // tout le serveur, pas de salon ni de rang vérifié : qui les voit se règle dans Intégrations
+const WIKI = 'https://krgg.wiki/index.php?title=';
+const WIKI_HOME = { fr: 'Main_Page', en: 'Main_Page_en', de: 'Main_Page_de' };
+const WIKI_DOC = { fr: 'Documentation_%26_formation', en: 'Documentation_and_training' };
+const TOOLS = [['map', 'carte'], ['stock', 'stock'], ['todo', 'todo'], ['order', 'commandes'], ['tech', 'tech'], ['events', 'evenements']];   // /home : outil, page du site
+const WIKI_PARTS = ['formation', 'jeu', 'calcul', 'histoire'];
+const ICONS = ['role-all', ...TOOLS.map(x => 'tool-' + x[0]), 'wiki-book', ...WIKI_PARTS.map(x => 'wiki-' + x)];   // emojis du bot : img/bot/<nom>.png
 const ROLES = ['front', 'mid', 'back', 'farm'];
 const V2 = 1 << 15;                                         // message en composants (Components V2)
 const IMG_WAIT = 2500;                                      // image pas prête après ce délai : texte d'abord, image ensuite
@@ -41,7 +54,7 @@ const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_
 const MSUP_EMO = [['red', 'gif'], ['orange', 'gif'], ['green', 'gif'], ['dark', 'png'], ['gold', 'png'], ['empty', 'png'],
   ['tunnel', 'png'], ['bunker', 'png'], ['relic', 'png'], ['townhall', 'png'], ['encampment', 'png'], ['safehouse', 'png']];
 
-/* ---------- textes (langue du salon ; ailleurs, langue de l'application Discord de chacun) ---------- */
+/* ---------- textes (langue choisie par langFor) ---------- */
 const T = {
   fr: {
     guild: 'Commande réservée au serveur KRGG.', channel: `Commande réservée aux salons <#${CH[0]}> et <#${CH[1]}>.`, rank: 'Commande réservée aux officiers.',
@@ -57,6 +70,14 @@ const T = {
     by: w => `Relevé par ${w}`, nowEst: v => `≈ ${v} % maintenant`, rate: v => `Vitesse ${v} %/h`, rateNone: 'Vitesse : pas assez de relevés', eta: 'fin estimée',
     full: 'tier terminé', etaPast: 'sans doute déjà terminé, à vérifier en jeu', next: k => `T${k} à venir`, noTech: 'Aucun relevé cette guerre : enregistre-en un dans le Scanner tech.',
     openTech: 'Ouvrir le Scanner tech', place404: 'Lieu introuvable : choisis-le dans la liste proposée.',
+    home: { sub: 'L’outil logistique du régiment · ouvre directement la bonne page', open: 'Ouvrir',
+      tools: { map: ['Carte de consommation', 'MSUP des tunnels et bunkers, alertes avant épuisement'], stock: ['Stockpile all', 'Stocks par hexagone et ville, objectifs, timers de decay'],
+        todo: ['Todolist', 'Craft, farm et déplacements, urgentes en tête'], order: ['Commande Facilities', 'Commande ce que fabriquent les installations'],
+        tech: ['Scanner tech', 'Avancée des techs à partir d’une capture'], events: ['Évènements', 'Calendrier de la guilde, relié au Discord'] },
+      also: 'Aussi : Coûts de production · Plans de bunker · Intel (alpha)', access: 'Connexion Discord · membres Foxhole du régiment · validé par un admin', site: 'Ouvrir KRGG HOME', wiki: 'Wiki KRGG' },
+    wiki: { sub: 'Le wiki non officiel de Foxhole et du régiment KRGG', pitch: 'Contenu du jeu, conseils, formations, calculateurs, histoire et organisation du régiment.',
+      parts: { formation: ['Documentation & formation', 'formations par niveau'], jeu: ['Contenu du jeu', 'guides et conseils sur Foxhole'], calcul: ['Calculateurs', 'les outils de calcul du wiki'], histoire: ['Histoire et organisation', 'le régiment et ses grades'] },
+      login: 'Connexion requise pour lire le wiki · choisis ta langue', open: 'Ouvrir le wiki', doc: 'Documentation & formation' },
     err: { script: 'Le script Google ne répond pas, réessaie dans un moment.', forbidden: 'Le script Google refuse la clé du relais (RELAY_KEY ≠ DISCORD_RELAY_KEY).', unknown_action: 'Le script Google n’est pas à jour : colle le nouveau Code.gs et publie une nouvelle version.', not_found: 'Lieu introuvable (stockpiles changés ?) : relance la commande.', stock_setup: 'Stockpile all n’est pas installé dans le script Google.', other: 'Erreur inattendue, réessaie dans un moment.' }
   },
   en: {
@@ -73,6 +94,14 @@ const T = {
     by: w => `Reading by ${w}`, nowEst: v => `≈ ${v} % now`, rate: v => `Speed ${v} %/h`, rateNone: 'Speed: not enough readings', eta: 'estimated end',
     full: 'tier done', etaPast: 'probably done already, check in game', next: k => `T${k} next`, noTech: 'No reading this war: save one in the Tech scanner.',
     openTech: 'Open the Tech scanner', place404: 'Place not found: pick it from the suggested list.',
+    home: { sub: 'The regiment’s logistics tool · jump straight to the right page', open: 'Open',
+      tools: { map: ['Consumption map', 'MSUP of tunnels and bunkers, alerts before they run out'], stock: ['All stockpiles', 'Stock by region and town, goals, decay timers'],
+        todo: ['To-do lists', 'Craft, farm and moves, urgent ones first'], order: ['Facility orders', 'Order what the facilities produce'],
+        tech: ['Tech scanner', 'Tech progress from a screenshot'], events: ['Events', 'Guild calendar, linked to Discord'] },
+      also: 'Also: Production costs · Bunker plans · Intel (alpha)', access: 'Discord login · regiment Foxhole members · approved by an admin', site: 'Open KRGG HOME', wiki: 'KRGG Wiki' },
+    wiki: { sub: 'The unofficial wiki of Foxhole and the KRGG regiment', pitch: 'Game content, advice, training, calculators, history and organisation of the regiment.',
+      parts: { formation: ['Documentation and training', 'training by level'], jeu: ['Game content', 'Foxhole guides and advice'], calcul: ['Calculators', 'the wiki’s calculation tools'], histoire: ['History and organisation', 'the regiment and its ranks'] },
+      login: 'Log in to read the wiki · pick your language', open: 'Open the wiki', doc: 'Documentation and training' },
     err: { script: 'The Google script is not answering, try again in a moment.', forbidden: 'The Google script refuses the relay key (RELAY_KEY ≠ DISCORD_RELAY_KEY).', unknown_action: 'The Google script is out of date: paste the new Code.gs and publish a new version.', not_found: 'Place not found (stockpiles changed?): run the command again.', stock_setup: 'Stockpile all is not set up in the Google script.', other: 'Unexpected error, try again in a moment.' }
   },
   zh: {
@@ -89,12 +118,27 @@ const T = {
     by: w => `${w} 的记录`, nowEst: v => `现在约 ${v} %`, rate: v => `速度 ${v} %/小时`, rateNone: '速度：记录不足', eta: '预计完成',
     full: '本层已完成', etaPast: '可能已经完成，请在游戏中确认', next: k => `T${k} 未开始`, noTech: '本场战争还没有记录：请在科技扫描中保存一条。',
     openTech: '打开科技扫描', place404: '找不到该地点：请从建议列表中选择。',
+    home: { sub: '军团的后勤工具 · 直接打开所需页面', open: '打开',
+      tools: { map: ['消耗地图', '隧道和地堡的 MSUP，耗尽前提醒'], stock: ['全部仓库', '按区域和城镇的库存、目标、衰减计时'],
+        todo: ['待办清单', '制造、采集和搬运，紧急的排在前面'], order: ['设施订单', '订购设施生产的物品'],
+        tech: ['科技扫描', '从截图读取科技进度'], events: ['活动', '公会日历，与 Discord 同步'] },
+      also: '另有：生产成本 · 地堡规划 · 情报（alpha）', access: 'Discord 登录 · 军团 Foxhole 成员 · 由管理员审核', site: '打开 KRGG HOME', wiki: 'KRGG 维基' },
+    wiki: { sub: 'Foxhole 与 KRGG 军团的非官方维基', pitch: '游戏内容、建议、培训、计算器，以及军团的历史与组织。',
+      parts: { formation: ['文档与培训', '按等级划分的培训'], jeu: ['游戏内容', 'Foxhole 指南与建议'], calcul: ['计算器', '维基的计算工具'], histoire: ['历史与组织', '军团及其军衔'] },
+      login: '阅读维基需要登录 · 选择你的语言', open: '打开维基', doc: '文档与培训' },
     err: { script: 'Google 脚本没有响应，请稍后再试。', forbidden: 'Google 脚本拒绝了中继密钥（RELAY_KEY ≠ DISCORD_RELAY_KEY）。', unknown_action: 'Google 脚本不是最新版本：请粘贴新的 Code.gs 并发布新版本。', not_found: '找不到该地点（仓库有变动？）：请重新运行命令。', stock_setup: 'Google 脚本中尚未安装 Stockpile all。', other: '意外错误，请稍后再试。' }
   }
 };
 const LOC = { fr: 'fr-FR', en: 'en-GB', zh: 'zh-CN' };
 const LI = { en: 0, fr: 1, zh: 2 };
 const langOf = l => String(l || '').startsWith('fr') ? 'fr' : String(l || '').startsWith('zh') ? 'zh' : 'en';
+// langue des réponses : salon à langue (commandes des officiers, salons FR et EN, et leurs fils) ; sinon rôle FR ou EN ; les deux ou aucun : langue de l'appli Discord
+function langFor(i) {
+  const p = (i.channel || {}).parent_id, c = CHANNELS[i.channel_id] || CHANNELS[p] || LANG_CH[i.channel_id] || LANG_CH[p];
+  if (c) return c;
+  const r = (i.member && i.member.roles) || [], fr = r.some(x => ROLE_FR.includes(x)), en = r.some(x => ROLE_EN.includes(x));
+  return fr !== en ? (fr ? 'fr' : 'en') : langOf(i.locale);
+}
 
 /* ---------- commandes enregistrées sur le serveur (botSetup) ; masquées par défaut, ouvertes aux rangs dans Paramètres du serveur > Intégrations ---------- */
 const COMMANDS = [
@@ -113,7 +157,13 @@ const COMMANDS = [
       choices: [
         { name: 'Les deux', name_localizations: { 'en-US': 'Both', 'en-GB': 'Both', 'zh-CN': '两者' }, value: 'all' },
         { name: 'Armes et structures', name_localizations: { 'en-US': 'Weapons and structures', 'en-GB': 'Weapons and structures', 'zh-CN': '武器与建筑' }, value: 'armes' },
-        { name: 'Véhicules', name_localizations: { 'en-US': 'Vehicles', 'en-GB': 'Vehicles', 'zh-CN': '载具' }, value: 'vehicules' }] }] }
+        { name: 'Véhicules', name_localizations: { 'en-US': 'Vehicles', 'en-GB': 'Vehicles', 'zh-CN': '载具' }, value: 'vehicules' }] }] },
+  { name: 'home', type: 1, default_member_permissions: '0',
+    description: 'KRGG HOME : présentation et accès direct aux outils',
+    description_localizations: { 'en-US': 'KRGG HOME: overview and direct access to the tools', 'en-GB': 'KRGG HOME: overview and direct access to the tools', 'zh-CN': 'KRGG HOME：介绍并直接打开各个工具' } },
+  { name: 'wiki', type: 1, default_member_permissions: '0',
+    description: 'KRGG.WIKI : présentation et liens dans ta langue',
+    description_localizations: { 'en-US': 'KRGG.WIKI: overview and links in your language', 'en-GB': 'KRGG.WIKI: overview and links in your language', 'zh-CN': 'KRGG.WIKI：介绍及你的语言的链接' } }
 ];
 
 const json = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -178,12 +228,13 @@ async function interactions(req, env, ctx) {
   let i;
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
-  const L = CHANNELS[i.channel_id] || CHANNELS[(i.channel || {}).parent_id] || langOf(i.locale), t = T[L], why = denied(i);
+  const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
+  const why = OPEN.has(name) ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
   if (i.type === 4) return json({ type: 8, data: { choices: why ? [] : await suggest(i, env, ctx, L) } }); // autocomplétion
   if (why) return json({ type: 4, data: { flags: 64, content: t[why], allowed_mentions: { parse: [] } } });
   if (i.type !== 2 && i.type !== 3) return json({ type: 4, data: { flags: 64, content: t.err.other } });
   ctx.waitUntil(answer(i, env, L).catch(e => console.error('answer', e && e.stack || e)));
-  return json({ type: i.type === 2 ? 5 : 6 });                                  // « réfléchit… » (commande) ou mise à jour (bouton)
+  return json(i.type === 2 ? { type: 5, data: { flags: 64 } } : { type: 6 });   // « réfléchit… » visible seulement par la personne (commande) ou mise à jour (bouton)
 }
 
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };
@@ -198,6 +249,8 @@ async function answer(i, env, L) {
       await out.send(techMsg(d, L, i.type === 2 ? opt(i, 'arbre') : parts[1], emo.dot));
     }
     else if (cmd === 'stock') await stock(env, L, out, i.type === 2 ? opt(i, 'lieu') : parts.slice(1).join(':'));
+    else if (cmd === 'home') await out.send(await homeMsg(env, L));
+    else if (cmd === 'wiki') await out.send(await wikiMsg(env, L));
     else await out.send(errMsg(L, 'other'));
   } catch (e) {
     console.error(cmd, e && e.stack || e);
@@ -212,7 +265,7 @@ class Reply {
     let r = await hook(this.url, 'PATCH', msg);
     if (r.ok || this.url !== this.base + '/messages/@original' || this.i.type !== 2) { if (!r.ok) console.error('Discord ' + r.status, (await r.text()).slice(0, 400)); return; }
     console.warn('PATCH @original ' + r.status, (await r.text()).slice(0, 400));
-    r = await hook(this.base + '?wait=true', 'POST', msg);
+    r = await hook(this.base + '?wait=true', 'POST', { ...msg, body: { ...msg.body, flags: (msg.body.flags || 0) | 64 } });   // visible seulement par la personne, comme la réponse
     if (!r.ok) { console.error('suivi ' + r.status, (await r.text()).slice(0, 400)); return; }
     const m = await r.json();
     await fetch(this.base + '/messages/@original', { method: 'DELETE', headers: { 'User-Agent': UA } });
@@ -227,6 +280,9 @@ function hook(url, method, msg) {
   return fetch(url, { method, headers: { 'User-Agent': UA }, body: fd });
 }
 const box = (kids, extra = {}) => ({ body: { flags: V2, components: [{ type: 17, components: kids }], allowed_mentions: { parse: [] }, ...extra } });
+const SEP = { type: 14, divider: true, spacing: 1 };
+const btn = (label, url, emoji) => ({ type: 2, style: 5, label, url, ...(emoji ? { emoji } : {}) });   // bouton lien
+const emoObj = tag => { const m = /^<(a?):(\w+):(\d+)>$/.exec(tag || ''); return m ? { name: m[2], id: m[3], animated: !!m[1] } : undefined; };
 function errMsg(L, code) {
   const t = T[L];
   return box([{ type: 10, content: '⚠️ ' + (t.err[code] || (code === 'place' ? t.place404 : t.err.other)) }], { attachments: [] });
@@ -355,9 +411,10 @@ function pileLine(p, t, emo, exp, now) {
   return `${emo.dot[h < RF_H[1] ? 'old' : h < RF_H[0] ? 'stale' : 'ok']} ${name} · ${(h <= 0 ? t.rfOver : t.rfLeft)(ts(until, 'R'))}`;
 }
 
-// bannière au hasard parmi data/bannieres.json (liste relue toutes les heures)
+// bannière au hasard parmi data/bannieres.json (liste relue toutes les heures) ; band : bande fine de /home (img/bannieres/bande/, sinon l'image entière)
 let BAN = null;
-async function banner() {
+const BANDS = new Map();   // adresse d'une bande -> présente ou non (vérifié une fois)
+async function banner(band) {
   if (!BAN || Date.now() - BAN.at > 36e5) {
     try {
       const j = await (await fetch(SITE + 'data/bannieres.json', { headers: { 'User-Agent': UA } })).json();
@@ -365,8 +422,12 @@ async function banner() {
     } catch (e) { BAN = { at: Date.now() - 33e5, list: BAN ? BAN.list : [] }; }   // nouvel essai dans 5 min
   }
   if (!BAN.list.length) return '';
-  const f = BAN.list[Math.floor(Math.random() * BAN.list.length)].trim();
-  return /^https:\/\//.test(f) ? f : encodeURI(SITE + 'img/bannieres/' + f.replace(/^\/+/, ''));
+  const f = BAN.list[Math.floor(Math.random() * BAN.list.length)].trim().replace(/^\/+/, '');
+  if (/^https:\/\//.test(f)) return f;
+  const full = encodeURI(SITE + 'img/bannieres/' + f), b = encodeURI(SITE + 'img/bannieres/bande/' + f);
+  if (!band) return full;
+  if (!BANDS.has(b)) BANDS.set(b, fetch(b, { method: 'HEAD', headers: { 'User-Agent': UA } }).then(r => r.ok).catch(() => false));
+  return await BANDS.get(b) ? b : full;
 }
 
 // emojis du bot (propres à l'application KRGG HOME, rien à ajouter sur le serveur) : icône du jeu de chaque objet mis en avant,
@@ -389,12 +450,7 @@ async function emoMake(env, name, path, mime) {
 async function emojis(env, codes) {
   const dot = { ...DOT0 }, role = {};
   if (!env.DISCORD_BOT_TOKEN) return { items: {}, dot, role };
-  if (!EMO || Date.now() - EMO.at > 6 * 36e5) {
-    const r = await dc(env, 'GET', `/applications/${APP}/emojis`);
-    if (!r.ok) throw new Error('liste ' + r.status);
-    const j = await r.json();
-    EMO = { at: Date.now(), map: Object.fromEntries((j.items || []).map(e => [e.name, emoTag(e)])) };
-  }
+  await emoList(env);
   for (const c of Object.values(DOTS))
     if (!EMO.map['k_pulse_' + c] && !NOICON.has('pulse_' + c) && !await emoMake(env, 'k_pulse_' + c, `img/bot/pulse-${c}.gif`, 'image/gif')) NOICON.add('pulse_' + c);
   for (const r of [...ROLES, 'all'])
@@ -404,6 +460,25 @@ async function emojis(env, codes) {
   Object.entries(DOTS).forEach(([k, c]) => { if (EMO.map['k_pulse_' + c]) dot[k] = EMO.map['k_pulse_' + c]; });
   [...ROLES, 'all'].forEach(r => { if (EMO.map['k_role_' + r]) role[r] = EMO.map['k_role_' + r]; });
   return { items: Object.fromEntries(codes.map(c => [c, EMO.map[emoName(c)] || ''])), dot, role };
+}
+async function emoList(env) {   // emojis du bot, relus toutes les 6 h
+  if (EMO && Date.now() - EMO.at < 6 * 36e5) return;
+  const r = await dc(env, 'GET', `/applications/${APP}/emojis`);
+  if (!r.ok) throw new Error('liste ' + r.status);
+  const j = await r.json();
+  EMO = { at: Date.now(), map: Object.fromEntries((j.items || []).map(e => [e.name, emoTag(e)])) };
+}
+// icônes de /home et /wiki (img/bot/<nom>.png, outils/icones_bot.mjs) : emoji k_<nom> créé au premier besoin ; { 'tool-map': '<:k_tool_map:id>' ou '' }
+async function icons(env, keys) {
+  if (!env.DISCORD_BOT_TOKEN) return {};
+  await emoList(env);
+  const out = {};
+  for (const k of keys) {
+    const name = 'k_' + k.replace(/-/g, '_');
+    if (!EMO.map[name] && !NOICON.has(k) && !await emoMake(env, name, `img/bot/${k}.png`, 'image/png')) NOICON.add(k);
+    out[k] = EMO.map[name] || '';
+  }
+  return out;
 }
 function dc(env, method, path, body) {
   return fetch(DAPI + path, { method, headers: { Authorization: 'Bot ' + env.DISCORD_BOT_TOKEN, 'User-Agent': UA, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -468,6 +543,30 @@ function treeText(x, FULL, L, dot = DOT0) {
     `${x.rate === null ? t.rateNone : t.rate(f1(x.rate))} · ${t.eta} ${eta}`, `${done}T${x.cur} ${f1(x.pct)} % · ${t.next(x.cur + 1)}`].join('\n');
 }
 
+/* ---------- /home et /wiki : présentation, liens dans la langue de la personne ---------- */
+async function homeMsg(env, L) {
+  const t = T[L].home, [ban, ic] = await Promise.all([banner(true), icons(env, ICONS).catch(e => { console.warn('icones', e.message); return {}; })]);
+  const e = k => ic[k] ? ic[k] + ' ' : '', kids = [];
+  if (ban) kids.push({ type: 12, items: [{ media: { url: ban } }] });
+  kids.push({ type: 10, content: `## ${e('role-all')}KRGG HOME\n-# ${t.sub}` }, SEP);
+  TOOLS.forEach(([k, page]) => kids.push({ type: 9, components: [{ type: 10, content: `${e('tool-' + k)}**${t.tools[k][0]}**\n-# ${t.tools[k][1]}` }],
+    accessory: btn(t.open, SITE + '#/' + page) }));
+  kids.push(SEP, { type: 10, content: `-# ${t.also}\n-# ${t.access}` },
+    { type: 1, components: [btn(t.site, SITE, emoObj(ic['role-all'])), btn(t.wiki, WIKI + (WIKI_HOME[L] || WIKI_HOME.en), emoObj(ic['wiki-book']))] });
+  return box(kids);
+}
+async function wikiMsg(env, L) {
+  const t = T[L].wiki, [ban, ic] = await Promise.all([banner(), icons(env, ICONS).catch(e => { console.warn('icones', e.message); return {}; })]);
+  const e = k => ic[k] ? ic[k] + ' ' : '', kids = [];
+  if (ban) kids.push({ type: 12, items: [{ media: { url: ban } }] });
+  kids.push({ type: 10, content: `## ${e('wiki-book')}KRGG.WIKI\n-# ${t.sub}\n${t.pitch}` }, SEP,
+    { type: 10, content: WIKI_PARTS.map(k => `${e('wiki-' + k)}**${t.parts[k][0]}** · ${t.parts[k][1]}`).join('\n') }, SEP,
+    { type: 10, content: '-# ' + t.login },
+    { type: 1, components: [btn(t.open, WIKI + (WIKI_HOME[L] || WIKI_HOME.en), emoObj(ic['wiki-book'])), btn(t.doc, WIKI + (WIKI_DOC[L] || WIKI_DOC.en), emoObj(ic['wiki-formation']))] },
+    { type: 1, components: [btn('Français', WIKI + WIKI_HOME.fr, { name: '🇫🇷' }), btn('English', WIKI + WIKI_HOME.en, { name: '🇬🇧' }), btn('Deutsch', WIKI + WIKI_HOME.de, { name: '🇩🇪' })] });
+  return box(kids);
+}
+
 /* ---------- 3. réglage : botSetup() dans Apps Script ---------- */
 // emojis msup_* du serveur (message MSUP) : ceux qui manquent sont créés ; il faut « Créer des expressions » sur un rôle du bot (invité sans permissions : pas de rôle KRGG HOME ; chez KRGG, rôle bot)
 async function msupEmojis(env) {
@@ -504,6 +603,8 @@ async function setup(req, env) {
       say(n === 3, 'pastilles animees de fraicheur : ' + n + '/3');
       const k = Object.keys(e.role).length;
       say(k === 5, 'icones des types d hexagone : ' + k + '/5');
+      const ic = await icons(env, ICONS), m = ICONS.filter(x => ic[x]).length;
+      say(m === ICONS.length, 'icones de /home et /wiki : ' + m + '/' + ICONS.length);
     } catch (e) { say(false, 'emojis du bot : ' + e.message); }
   }
   if (env.DISCORD_BOT_TOKEN) {
