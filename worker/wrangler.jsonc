@@ -8,5 +8,7 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "keep_vars": true,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // base D1 « krgg » (identifiant pas secret : sans compte Cloudflare il ne donne accès à rien)
+  "d1_databases": [{ "binding": "DB", "database_name": "krgg", "database_id": "6e5e7f25-55cf-40bc-a753-43ab0cb10c58" }]
 }
