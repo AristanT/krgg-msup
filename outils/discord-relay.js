@@ -6,7 +6,8 @@
 //    de Discord, le salon et le rang, répond tout de suite (« KRGG HOME réfléchit… »), demande les données au script Google,
 //    fait photographier l'image du stock (bot.html du site, WebP sans fond) par Cloudflare Browser Run, puis remplace la réponse par le message.
 //    /home et /wiki : présentation de KRGG HOME (menu des outils) et du wiki, ouvertes à tout le serveur (qui les voit : Intégrations).
-//    Réponses visibles seulement par la personne qui tape la commande. Langue (langFor) : salon à langue (CHANNELS, LANG_CH, et leurs fils),
+//    Réponses : /home et /wiki visibles par tout le salon ; /stock et /tech (officiers, tous les salons) visibles par tout le salon dans les
+//    2 salons des officiers (CHANNELS, et leurs fils), ailleurs (ex. salon vocal) seulement par l'officier. Langue (langFor) : salon à langue (CHANNELS, LANG_CH, et leurs fils),
 //    sinon rôle FR ou EN (ROLE_FR, ROLE_EN), sinon (les deux ou aucun) langue de l'appli Discord de la personne.
 //    Pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif) ; icônes de /home et /wiki : outils/icones_bot.mjs.
 // 3. Réglage (adresse /setup, appelée par botSetup() dans Apps Script) : enregistre les commandes sur le serveur et vérifie les réglages.
@@ -28,7 +29,7 @@ const SITE = 'https://aristant.github.io/krgg-msup/';
 const SCRIPT = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // js/config.js
 const DAPI = 'https://discord.com/api/v10';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
-const CHANNELS = { '1261954853014601730': 'en', '1261954878620696626': 'fr' }; // salons où les commandes marchent (et leurs fils) : langue des réponses
+const CHANNELS = { '1261954853014601730': 'en', '1261954878620696626': 'fr' }; // salons des officiers (et leurs fils) : /stock et /tech visibles par tous, dans leur langue
 const CH = Object.keys(CHANNELS);
 const RANKS = ['1447590671874658365', '816614320217260072', '1063679626884436050', '1447590668083003493']; // Foxhole GM, Officer FOX, admin, modo
 const LANG_CH = { '1447588400797323427': 'fr', '1447588504791154782': 'en' };  // salons FR et EN (et leurs fils) : tout dans leur langue, quels que soient les rôles
@@ -212,11 +213,9 @@ async function verify(env, sig, stamp, body) {
   } catch (e) { return false; }
 }
 
-// raison du refus (texte de T), ou '' : serveur KRGG, un des 2 salons (ou un fil de ces salons), un des rangs
+// raison du refus (texte de T), ou '' : serveur KRGG et un des rangs, dans tous les salons (hors salons des officiers : réponse visible seulement par l'officier)
 function denied(i) {
   if (i.guild_id !== GUILD || !i.member) return 'guild';
-  const ch = i.channel || {};
-  if (!CHANNELS[i.channel_id] && !CHANNELS[ch.parent_id]) return 'channel';
   if (!(i.member.roles || []).some(r => RANKS.includes(r))) return 'rank';
   return '';
 }
@@ -229,20 +228,21 @@ async function interactions(req, env, ctx) {
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
   const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
-  const why = OPEN.has(name) ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
+  const open = OPEN.has(name), why = open ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
+  const p = (i.channel || {}).parent_id, eph = !open && !CHANNELS[i.channel_id] && !CHANNELS[p];   // /stock et /tech hors salons des officiers : seulement l'officier
   if (i.type === 4) return json({ type: 8, data: { choices: why ? [] : await suggest(i, env, ctx, L) } }); // autocomplétion
   if (why) return json({ type: 4, data: { flags: 64, content: t[why], allowed_mentions: { parse: [] } } });
   if (i.type !== 2 && i.type !== 3) return json({ type: 4, data: { flags: 64, content: t.err.other } });
-  ctx.waitUntil(answer(i, env, L).catch(e => console.error('answer', e && e.stack || e)));
-  return json(i.type === 2 ? { type: 5, data: { flags: 64 } } : { type: 6 });   // « réfléchit… » visible seulement par la personne (commande) ou mise à jour (bouton)
+  ctx.waitUntil(answer(i, env, L, eph).catch(e => console.error('answer', e && e.stack || e)));
+  return json(i.type === 2 ? { type: 5, ...(eph ? { data: { flags: 64 } } : {}) } : { type: 6 });   // « réfléchit… » (commande ; 64 : visible seulement par la personne) ou mise à jour (bouton)
 }
 
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };
 
-async function answer(i, env, L) {
+async function answer(i, env, L, eph) {
   const parts = i.type === 3 ? String(i.data.custom_id || '').split(':') : [];
   const cmd = i.type === 2 ? i.data.name : parts[0];
-  const out = new Reply(i);
+  const out = new Reply(i, eph);
   try {
     if (cmd === 'tech') {
       const [d, emo] = await Promise.all([gas(env, 'tech'), emojis(env, []).catch(e => { console.warn('emojis', e.message); return { dot: DOT0 }; })]);
@@ -260,12 +260,12 @@ async function answer(i, env, L) {
 
 // réponse : remplace « réfléchit… » (ou le message du bouton) ; repli : nouveau message si la modification est refusée
 class Reply {
-  constructor(i) { this.i = i; this.base = `${DAPI}/webhooks/${i.application_id}/${i.token}`; this.url = this.base + '/messages/@original'; }
+  constructor(i, eph) { this.i = i; this.eph = eph; this.base = `${DAPI}/webhooks/${i.application_id}/${i.token}`; this.url = this.base + '/messages/@original'; }
   async send(msg) {
     let r = await hook(this.url, 'PATCH', msg);
     if (r.ok || this.url !== this.base + '/messages/@original' || this.i.type !== 2) { if (!r.ok) console.error('Discord ' + r.status, (await r.text()).slice(0, 400)); return; }
     console.warn('PATCH @original ' + r.status, (await r.text()).slice(0, 400));
-    r = await hook(this.base + '?wait=true', 'POST', { ...msg, body: { ...msg.body, flags: (msg.body.flags || 0) | 64 } });   // visible seulement par la personne, comme la réponse
+    r = await hook(this.base + '?wait=true', 'POST', { ...msg, body: { ...msg.body, flags: (msg.body.flags || 0) | (this.eph ? 64 : 0) } });   // même visibilité que la réponse
     if (!r.ok) { console.error('suivi ' + r.status, (await r.text()).slice(0, 400)); return; }
     const m = await r.json();
     await fetch(this.base + '/messages/@original', { method: 'DELETE', headers: { 'User-Agent': UA } });
