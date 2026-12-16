@@ -14,6 +14,13 @@ export function str(v, min, max) {
   return s;
 }
 
+// code d'un stockpile réservé : 6 chiffres en jeu. Le Sheet lisait « 012345 » comme le nombre 12345 (0 du début perdus
+// avant la bascule) : un code de 1 à 5 chiffres est complété par des 0 devant. Autre texte gardé tel quel.
+export function code6(v) {
+  const s = String(v === undefined || v === null ? '' : v).trim();
+  return /^\d{1,5}$/.test(s) ? s.padStart(6, '0') : s;
+}
+
 export function norm(s) {
   return String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 }

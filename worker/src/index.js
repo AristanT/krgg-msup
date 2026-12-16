@@ -3,7 +3,7 @@
 // dans js/config.js (vide : script Google, comme avant). Réponses identiques à celles de apps-script/Code.gs : { ok, data } ou { ok: false, error }.
 //
 // Adresses :
-//   GET  /ping    installation : version (v), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
+//   GET  /ping    installation : version (v, rev), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
 //   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
 //                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs)
 //   POST /google  appels du script Google, clé LOGI_KEY :
@@ -22,6 +22,9 @@ import { order } from './order.js';
 import { importStep } from './import.js';
 
 export const V = 'etape-2';
+// numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
+// exportLogistique() de Code.gs l'attend). 1 : codes des stockpiles à 6 chiffres (16 décembre 2026)
+export const REV = 1;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -57,7 +60,7 @@ export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
-    if (path === '/ping') return send(JSON.stringify({ ok: true, data: { name: 'krgg-api', v: V, db: !!env.DB, key: !!String(env.LOGI_KEY || '').trim() } }));
+    if (path === '/ping') return send(JSON.stringify({ ok: true, data: { name: 'krgg-api', v: V, rev: REV, db: !!env.DB, key: !!String(env.LOGI_KEY || '').trim() } }));
     if (request.method !== 'POST') return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     const now = Date.now();
     let out;

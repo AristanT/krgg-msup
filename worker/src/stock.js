@@ -1,8 +1,9 @@
 // Stockpile all : portage de la partie « Stockpiles » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
 // Une saisie = l'export du jeu collé dans le site : il remplace tout le contenu du stockpile, le journal garde les changements.
-// Différence voulue : pas d'onglet par stockpile (vue du Sheet abandonnée) ; le journal garde tout l'historique.
+// Différences voulues : pas d'onglet par stockpile (vue du Sheet abandonnée) ; le journal garde tout l'historique ;
+// code de 1 à 5 chiffres complété par des 0 devant (code6 : 0 perdus par le Sheet avant la bascule).
 
-import { E, num, str, norm, newId, raw, rawObj, obj } from './util.js';
+import { E, num, str, norm, newId, raw, rawObj, obj, code6 } from './util.js';
 import { db, all } from './db.js';
 import { whoOf, members } from './auth.js';
 import { town, geoMeta, region } from './geo.js';
@@ -17,7 +18,7 @@ const RETRY = 8; // écriture refusée parce qu'un autre appel a modifié la mê
 /* ---------- lignes de la base -> objets du script ---------- */
 export function pileOf(r) {
   return {
-    id: r.id, key: r.pkey, hex: r.hex, town: r.town, type: r.btype, name: r.name, code: r.code, note: r.note, x: Number(r.x) || 0, y: Number(r.y) || 0,
+    id: r.id, key: r.pkey, hex: r.hex, town: r.town, type: r.btype, name: r.name, code: code6(r.code), note: r.note, x: Number(r.x) || 0, y: Number(r.y) || 0,
     at: Number(r.at) || 0, savedAt: Number(r.saved_at) || 0, by: r.saved_by, createdAt: Number(r.created_at) || 0, createdBy: r.created_by, tab: r.tab,
     items: r.items || '{}', saves: Number(r.saves) || 0, role: STOCK_ROLE.indexOf(r.role) > 0 ? r.role : '', place: r.place || '', creator: r.creator || '',
     refreshAt: Number(r.refresh_at) || 0, refreshBy: r.refresh_by || '', refreshPrev: r.refresh_prev || '', ver: Number(r.ver) || 0
@@ -249,7 +250,7 @@ async function rmwPile(d, id, fn) {
 
 // créateur en jeu, code d'accès (stockpile réservé) et note ; type changé seulement s'il est envoyé (il se règle par hexagone)
 async function stockEdit(env, c, req) {
-  const code = str(req.code, 0, 20);
+  const code = code6(str(req.code, 0, 20));
   const note = str(req.note, 0, 200);
   const creator = req.creator === undefined ? null : str(req.creator, 0, 40);
   const role = req.role === undefined ? null : String(req.role || '');

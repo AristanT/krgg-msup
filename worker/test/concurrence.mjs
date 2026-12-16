@@ -56,7 +56,7 @@ const res3 = await Promise.all([
 ]);
 const p3 = (await T.query(`SELECT ver, code, refresh_by, items FROM piles WHERE id = '${P1}'`))[0];
 ok(res3.every(x => x.ok) && p3.ver === v0 + 6, `6 modifications simultanées toutes écrites (version ${v0} -> ${p3.ver})`);
-ok(['111', '222', '333'].includes(p3.code), `code final = une des 3 saisies (${p3.code})`);
+ok(['000111', '000222', '000333'].includes(p3.code), `code final = une des 3 saisies, complétée à 6 chiffres (${p3.code})`);
 const c3 = await chain(P1);
 ok(c3.good && c3.saves === 7, 'journal et contenu inchangés par les modifications (pas de saisie perdue)');
 

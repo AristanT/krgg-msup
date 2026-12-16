@@ -8,7 +8,8 @@ export const MAJ = [
       p: [
         'Stockpile all, Todolist et Commande Facilities passent sur un serveur plus rapide : enregistrer un stock, valider une todolist ou passer une commande prend maintenant moins d’une seconde.',
         'Les listes des stockpiles, des todolists et des commandes s’ouvrent plus vite.',
-        'Rien ne change à l’écran : stockpiles, objectifs, todolists et commandes ont été repris tels quels.'
+        'Rien ne change à l’écran : stockpiles, objectifs, todolists et commandes ont été repris tels quels.',
+        'Codes des stockpiles : les 0 du début s’affichent maintenant (012345 et plus 12345).'
       ]
     },
     en: {
@@ -16,7 +17,8 @@ export const MAJ = [
       p: [
         'All stockpiles, To-do lists and Facility orders move to a faster server: saving a stock, validating a to-do list or placing an order now takes less than a second.',
         'Stockpile, to-do list and order lists open faster.',
-        'Nothing changes on screen: stockpiles, goals, to-do lists and orders were carried over as they were.'
+        'Nothing changes on screen: stockpiles, goals, to-do lists and orders were carried over as they were.',
+        'Stockpile codes now show their leading zeros (012345, not 12345).'
       ]
     },
     zh: {
@@ -24,7 +26,8 @@ export const MAJ = [
       p: [
         '全部仓库、待办清单和设施订单已迁移到更快的服务器：保存库存、确认待办或下订单现在不到一秒。',
         '仓库、待办清单和订单列表打开得更快。',
-        '界面没有变化：仓库、目标、待办清单和订单都已原样保留。'
+        '界面没有变化：仓库、目标、待办清单和订单都已原样保留。',
+        '仓库密码开头的 0 现在会显示出来（012345，而不是 12345）。'
       ]
     }
   },

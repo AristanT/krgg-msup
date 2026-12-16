@@ -56,6 +56,11 @@ function g(user, action, payload = {}, dt = 60000) {
   if (!r.ok) { BAD++; console.log(`✗ (script) ${action} : ${r.error}`); }
   return r;
 }
+// écart voulu (16 décembre 2026) : le Worker complète par des 0 devant un code de stockpile de 1 à 5 chiffres
+// (0 perdus par le Sheet, qui lit « 012345 » comme 12345) ; réponse du script attendue avec ce code complété
+const pad6 = v => (/^\d{1,5}$/.test(String(v).trim()) ? String(v).trim().padStart(6, '0') : v);
+const codes6 = x => (Array.isArray(x) ? x.map(codes6) : x && typeof x === 'object'
+  ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'code' && typeof v === 'string' ? pad6(v) : codes6(v)])) : x);
 // même appel au script (Sheet) et au Worker (D1), réponses comparées
 function both(name, user, action, payload = {}, { dt = 60000, expect } = {}) {
   tick(dt);
@@ -63,7 +68,7 @@ function both(name, user, action, payload = {}, { dt = 60000, expect } = {}) {
   SEED = seed;
   const a = sheet(() => A.call(req, seed)), w = W(req, seed);
   N++;
-  const d = diff(a, w);
+  const d = diff(codes6(a), w);
   if (d.length) { BAD++; console.log(`✗ ${name}\n   ` + d.slice(0, 8).join('\n   ')); }
   if (expect !== undefined && (a.ok ? true : a.error) !== expect) { BAD++; console.log(`✗ ${name} : attendu ${expect}, obtenu ${a.ok ? true : a.error}`); }
   return a;
@@ -204,9 +209,9 @@ console.log(`✓ saisies comparées (${N} requêtes en tout)`);
   const js = (v, d) => { try { const x = JSON.parse(v || d); return x && typeof x === 'object' ? x : JSON.parse(d); } catch (e) { return JSON.parse(d); } };
   const role = v => (['front', 'mid', 'back', 'farm'].includes(String(v)) ? String(v) : '');
   const cmp = (name, x, y) => { const d = diff(x, y); if (d.length) { BAD++; console.log(`✗ contenu ${name}\n   ` + d.slice(0, 8).join('\n   ')); } else console.log(`✓ contenu ${name} : ${x.length} lignes identiques`); };
-  cmp('Stockpiles', rowsOf('Stockpiles').filter(x => x[0]).map(x => [x[0], x[1], x[2], x[3], x[4], x[5], String(x[6]), x[7], x[8], x[9], ms(x[10]), ms(x[11]), x[12], ms(x[13]), x[14], x[15],
+  cmp('Stockpiles', rowsOf('Stockpiles').filter(x => x[0]).map(x => [x[0], x[1], x[2], x[3], x[4], x[5], pad6(String(x[6])), x[7], x[8], x[9], ms(x[10]), ms(x[11]), x[12], ms(x[13]), x[14], x[15],
     js(x[16], '{}'), x[17], role(x[18]), x[19], x[20], ms(x[21]), x[22], x[23]]),
-  q('SELECT * FROM piles ORDER BY rowid').map(p => [p.id, p.pkey.replace(/#\d+$/, ''), p.hex, p.town, p.btype, p.name, p.code, p.note, p.x, p.y, p.at, p.saved_at, p.saved_by, p.created_at,
+  q('SELECT * FROM piles ORDER BY rowid').map(p => [p.id, p.pkey.replace(/#\d+$/, ''), p.hex, p.town, p.btype, p.name, pad6(p.code), p.note, p.x, p.y, p.at, p.saved_at, p.saved_by, p.created_at,
     p.created_by, p.tab, js(p.items, '{}'), p.saves, role(p.role), p.place, p.creator, p.refresh_at, p.refresh_by, p.refresh_prev]));
   cmp('Journal', rowsOf('Journal').map(x => [ms(x[0]), ms(x[1]), String(x[2]), String(x[3]), String(x[4]), String(x[5]), String(x[6]), Number(x[7]) || 0, Number(x[8]) || 0, js(x[9], '{}'), Number(x[10]) || 0]),
     q('SELECT * FROM journal ORDER BY id').map(j => [j.at, j.at_game, j.pile_id, j.pile, j.email, j.pseudo, j.act, j.n, j.crates, js(j.changes, '{}'), j.war]));
