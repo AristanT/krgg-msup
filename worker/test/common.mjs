@@ -1,0 +1,97 @@
+// Banc de test : réglages communs (comptes, guerre, réseau simulé : data/map.json, API Foxhole, script Google, Worker).
+import fs from 'node:fs';
+import path from 'node:path';
+import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { gas, clock, FakeDate } from './gas.mjs';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/map.json'), 'utf8'));
+export const WAR = 'https://war-service-live.foxholeservices.com/api';
+export const SITE = 'https://aristant.github.io/krgg-msup/';
+export const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
+export const KEY = 'cle-de-test-logistique';
+export const OWNER = 'd:882630896421863524';
+
+// comptes de test : session, clé, pseudo, rôle enregistré
+export const USERS = {
+  ari: ['sess-ari-0001', OWNER, 'Ari', 'admin'],
+  kae: ['sess-kae-0002', 'd:1001', 'Kaelen', 'admin'],
+  vosk: ['sess-vos-0003', 'd:1002', 'Vosk', 'member'],
+  mira: ['sess-mir-0004', 'd:1003', 'Mira', 'member'],
+  rec: ['sess-rec-0005', 'd:1004', 'Recrue_42', 'pending'],
+  ban: ['sess-ban-0006', 'd:1005', 'Banni', 'blocked'],
+  old: ['sess-old-0007', 'vieux@example.com', 'Ancien', 'member'] // ancien compte Google : session refusée (auth)
+};
+
+// API Foxhole simulée : 3 lieux « Major » (et un mineur) par hexagone ; Callahan's Passage ne répond pas (ville : celle de l'export)
+export const DOWN = new Set(['CallahansPassageHex']);
+export function warApi(url) {
+  if (url === WAR + '/worldconquest/maps') return MAP.regions.map(r => r.id);
+  const m = url.match(/\/worldconquest\/maps\/([^/]+)\/static$/);
+  if (!m) return null;
+  if (DOWN.has(m[1])) return null;
+  const r = MAP.regions.find(x => x.id === m[1]);
+  if (!r) return null;
+  const n = r.name;
+  return { regionId: 1, mapTextItems: [
+    { text: n + ' Nord', x: 0.25, y: 0.3, mapMarkerType: 'Major' }, { text: ' ' + n + ' Est ', x: 0.72, y: 0.36, mapMarkerType: 'Major' },
+    { text: n + ' Sud', x: 0.5, y: 0.78, mapMarkerType: 'Major' }, { text: 'Hameau', x: 0.5, y: 0.5, mapMarkerType: 'Minor' }, { text: '', x: 0.1, y: 0.1, mapMarkerType: 'Major' }
+  ] };
+}
+
+// réseau du script Google simulé (UrlFetchApp) ; pushes vers le Worker gardés dans S.pushes
+export function fetchSync(url, o, S) {
+  if (url === SITE + 'data/map.json') return { code: 200, body: MAP };
+  if (url.startsWith(WAR)) { const r = warApi(url); return r ? { code: 200, body: r } : null; }
+  if (url === LOGI_URL + '/google') { S.pushes.push(JSON.parse(o.payload)); return { code: 200, body: { ok: true, data: {} } }; }
+  return null; // Discord et le reste : injoignables (le banc n'en a pas besoin)
+}
+
+export function codeOld() {
+  return process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8') : execSync('git show 18acb65:apps-script/Code.gs', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
+}
+export function codeNew() { return fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'); }
+
+// script Google prêt : onglets, Sheet des stockpiles, comptes, guerre 143 en cours (Warden), sessions des comptes de test
+export function makeGoogle(code, label, withKey = true) {
+  const G = gas(code, { fetchSync, label });
+  G.run('setup');
+  G.run('stockSetup');
+  const us = G.main.getSheetByName('Utilisateurs');
+  us.rows = [us.rows[0]];
+  Object.values(USERS).forEach(([sid, key, pseudo, role]) => {
+    us.rows.push([key, pseudo, role, new FakeDate(clock.get() - 30 * 864e5), new FakeDate(clock.get() - 864e5), pseudo.toLowerCase(), '', '', '[]', '', '', new FakeDate(clock.get())]);
+    G.S.props.set('s_' + sid, JSON.stringify({ e: key, x: clock.get() + 30 * 864e5 }));
+  });
+  const cf = G.main.getSheetByName('Config');
+  cf.rows = [cf.rows[0], ['guerre', 143], ['guerre_active', true], ['guerre_debut', new FakeDate(clock.get() - 5 * 864e5)], ['faction', 'W']];
+  G.S.props.set('UID_SALT', 'sel-de-test'); // identifiants opaques des comptes (vue admin) identiques dans les 3 scripts
+  if (withKey) G.S.props.set('LOGI_KEY', KEY);
+  G.S.cache.clear();
+  return G;
+}
+
+// profils Discord « frais » (le banc ne joint pas Discord) : relus il y a moins de 2 h
+export function freshen(G) {
+  const us = G.main.getSheetByName('Utilisateurs');
+  us.rows.slice(1).forEach(r => { r[11] = new FakeDate(clock.get()); });
+  G.S.cache.clear();
+}
+
+// comparaison profonde (ordre des clés ignoré) : liste des écarts « chemin : a ≠ b »
+export function diff(a, b, p = '', out = []) {
+  if (out.length > 20) return out;
+  if (a === b) return out;
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return out;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') { out.push(`${p || '.'} : ${JSON.stringify(a)?.slice(0, 160)} ≠ ${JSON.stringify(b)?.slice(0, 160)}`); return out; }
+  if (Array.isArray(a) !== Array.isArray(b)) { out.push(`${p} : tableau ≠ objet`); return out; }
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) out.push(`${p}.length : ${a.length} ≠ ${b.length}`);
+    for (let i = 0; i < Math.min(a.length, b.length); i++) diff(a[i], b[i], `${p}[${i}]`, out);
+    return out;
+  }
+  const ks = new Set([...Object.keys(a), ...Object.keys(b)]);
+  ks.forEach(k => { if (!(k in a)) out.push(`${p}.${k} : absent ≠ ${JSON.stringify(b[k])?.slice(0, 80)}`); else if (!(k in b)) out.push(`${p}.${k} : ${JSON.stringify(a[k])?.slice(0, 80)} ≠ absent`); else diff(a[k], b[k], `${p}.${k}`, out); });
+  return out;
+}

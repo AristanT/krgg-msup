@@ -2,7 +2,8 @@
    A coller dans le Sheet : Extensions > Apps Script > Code.gs (remplacer tout le contenu).
    Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles,
    evenements du serveur), jamais dans le repo.
-   Commandes Discord /stock et /tech : partie « Bot Discord » plus bas (relais Cloudflare outils/discord-relay.js, cle DISCORD_RELAY_KEY). */
+   Commandes Discord /stock et /tech : partie « Bot Discord » plus bas (relais Cloudflare outils/discord-relay.js, cle DISCORD_RELAY_KEY).
+   Logistique sur Cloudflare (migration en cours) : partie « Logistique (Cloudflare) » plus bas (Worker krgg-api, cle LOGI_KEY). */
 
 /* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
    (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
@@ -112,6 +113,7 @@ function route_(req) {
   const a = req.action;
   if (a === 'login') return login_(req);
   if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
+  if (a === 'logiWho') return logiWho_(req); // Worker de la logistique (Cloudflare krgg-api) : session d'un membre, cle LOGI_KEY
   prefetch_(req.session, a);
   // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour
   const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
@@ -138,13 +140,13 @@ function route_(req) {
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
     case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
-    case 'setRole': return setRole_(u, req);
+    case 'setRole': return logiAfter_(setRole_(u, req));
     case 'pointCreate': return pointCreate_(u, req);
     case 'pointEdit': return pointEdit_(u, req);
     case 'pointDelete': return pointDelete_(u, req);
-    case 'warStart': return warStart_(req);
-    case 'warEnd': return warEnd_();
-    case 'setFaction': return setFaction_(req);
+    case 'warStart': return logiAfter_(warStart_(req));
+    case 'warEnd': return logiAfter_(warEnd_());
+    case 'setFaction': return logiAfter_(setFaction_(req));
     case 'botFocusSave': return botFocusSave_(req);
   }
   throw new Error('unknown_action');
@@ -1908,6 +1910,52 @@ function orderDelete_(u, req) {
     return true;
   });
 }
+
+/* ---------- Logistique (Cloudflare) ----------
+   Migration en cours (page Obsidian « Migration Cloudflare ») : Stockpile all, Todolist et Commande Facilities passent sur le Worker
+   Cloudflare krgg-api (dossier worker du repo, base D1 krgg). Le site lui envoie les actions stock*, todo* et order* quand LOGI_API
+   est rempli dans js/config.js ; vide : ce script, comme avant (parties Stockpiles, Todolists et Commandes ci-dessus, inchangees).
+   Le Worker fait verifier la session des membres ici (action logiWho) et recoit la guerre et les comptes (cle, pseudo, role) :
+   dans la reponse de logiWho, et envoyes par logiPush_ apres un changement (debut ou fin de guerre, faction, role d'un membre).
+   Cle partagee : propriete du script LOGI_KEY = secret LOGI_KEY du Worker (logiCle() la cree et l'affiche dans le journal). */
+const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
+
+function logiKey_() { return String(PropertiesService.getScriptProperties().getProperty('LOGI_KEY') || '').trim(); }
+
+// a lancer depuis l'editeur : cree la cle partagee si besoin et l'affiche (a coller dans Cloudflare : krgg-api > Variables et secrets > LOGI_KEY)
+function logiCle() {
+  const p = PropertiesService.getScriptProperties();
+  let k = p.getProperty('LOGI_KEY');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); p.setProperty('LOGI_KEY', k); }
+  Logger.log(k);
+}
+
+// session d'un membre, demandee par le Worker : cle du compte, pseudo, role (memes erreurs que les autres actions : auth, blocked...),
+// guerre et comptes (noms du journal, autocompletion des pseudos)
+function logiWho_(req) {
+  const key = logiKey_();
+  if (!key || String(req.key || '').trim() !== key) throw new Error('forbidden');
+  prefetch_(req.session, 'logiWho');
+  const u = auth_(req.session, DC_SYNC_MAX);
+  return { key: u.email, pseudo: u.pseudo, role: u.role, war: war_(), users: logiUsers_() };
+}
+
+// comptes : [cle, pseudo, role] (role de l'appli : admin d'office par Discord, membre, en attente, bloque)
+function logiUsers_() {
+  return usersRows_().map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; })
+    .map(function (x) { return [x.email, x.pseudo, x.role]; });
+}
+
+// guerre et comptes envoyes au Worker apres un changement ; Worker injoignable : il les relit au plus tard 10 min apres (logiWho)
+function logiPush_() {
+  const key = logiKey_();
+  if (!key || !LOGI_URL) return;
+  try {
+    const r = UrlFetchApp.fetch(LOGI_URL + '/google', { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ key: key, war: war_(), users: logiUsers_() }), muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) console.warn('Logistique (Cloudflare) : HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+  } catch (e) { console.warn('Logistique (Cloudflare) : ' + e); }
+}
+function logiAfter_(out) { logiPush_(); return out; }
 
 /* ---------- Evenements ----------
    Calendrier de la guilde (page Evenements du site) :

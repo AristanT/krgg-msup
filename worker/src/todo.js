@@ -1,0 +1,209 @@
+// Todolists : portage de la partie « Todolists » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
+// Créées par les admins (brouillon puis envoyée), vues et validées par tous les membres ; terminée quand tout est fait,
+// affichée encore 30 min puis masquée (gardée dans la base).
+
+import { E, num, str, newId, arr } from './util.js';
+import { db, all } from './db.js';
+import { whoOf } from './auth.js';
+import { scope } from './stock.js';
+
+const TODO_TYPES = ['craft', 'farm', 'move'];
+const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
+const TODO_SHOW_DONE = 30 * 6e4;
+const RETRY = 8;
+
+function todoOf(r) {
+  return {
+    id: String(r.id), type: String(r.ttype), title: String(r.title || ''), note: String(r.note || ''), state: String(r.state || 'draft'),
+    from: String(r.src || ''), to: String(r.dst || ''), place: String(r.place || ''), lines: arr(r.lines),
+    createdAt: Number(r.created_at) || 0, createdBy: String(r.created_by || ''), updatedAt: Number(r.updated_at) || 0, updatedBy: String(r.updated_by || ''),
+    sentAt: Number(r.sent_at) || 0, doneAt: Number(r.done_at) || 0, war: Number(r.war) || 0, ver: Number(r.ver) || 0
+  };
+}
+const valOf = r => ({ id: String(r.id), list: String(r.list), line: String(r.line), q: Number(r.q) || 0, at: Number(r.at) || 0, email: String(r.email || ''), pseudo: String(r.pseudo || '') });
+
+const TCOLS = ['ttype', 'title', 'note', 'state', 'src', 'dst', 'place', 'lines', 'created_at', 'created_by', 'updated_at', 'updated_by', 'sent_at', 'done_at', 'war'];
+const tvals = x => [x.type, x.title, x.note, x.state, x.from, x.to, x.place, JSON.stringify(x.lines), x.createdAt || 0, x.createdBy || '', x.updatedAt || 0,
+  x.updatedBy || '', x.sentAt || 0, x.doneAt || 0, x.war || 0];
+const insertTodo = (d, x) => d.prepare(`INSERT INTO todos (id, ${TCOLS.join(', ')}, ver) VALUES (?, ${TCOLS.map(() => '?').join(', ')}, 0)`).bind(x.id, ...tvals(x));
+const updateTodo = (d, x) => d.prepare(`UPDATE todos SET ${TCOLS.map(c => c + ' = ?').join(', ')}, ver = ver + 1 WHERE id = ? AND ver = ?`).bind(...tvals(x), x.id, x.ver);
+
+// quantité à atteindre : caisses (craft, move), ressource à ramener (farm, calculée par le site à la création)
+const todoTarget = (x, l) => (x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0);
+
+function todoDone(x, vals) {
+  const done = {};
+  vals.forEach(v => { if (v.list === x.id) done[v.line] = (done[v.line] || 0) + v.q; });
+  return done;
+}
+
+// envoyée <-> terminée selon ce qui a été validé ; vrai si l'état change
+function todoState(x, vals, now) {
+  if (x.state === 'draft') return false;
+  const done = todoDone(x, vals);
+  const full = x.lines.length > 0 && x.lines.every(l => (done[l.key] || 0) >= todoTarget(x, l));
+  const was = x.state;
+  if (full && x.state !== 'done') { x.state = 'done'; x.doneAt = now; }
+  if (!full && x.state === 'done') { x.state = 'open'; x.doneAt = 0; }
+  return was !== x.state;
+}
+
+function todoPub(x, vals, u, who) {
+  const mine = vals.filter(v => v.list === x.id);
+  return {
+    id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
+    createdAt: x.createdAt, by: who(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: todoDone(x, vals),
+    vals: mine.map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo || who(v.email), mine: v.email === u.email }))
+  };
+}
+
+export async function todo(env, c, a, req, now) {
+  switch (a) {
+    case 'todoList': return todoList(env, c, req, now);
+    case 'todoStats': return todoStats(env, c, req, now);
+    case 'todoValidate': return todoValidate(env, c, req, now);
+    case 'todoUndo': return todoUndo(env, c, req, now);
+  }
+  if (c.u.role !== 'admin') throw E('forbidden');
+  switch (a) {
+    case 'todoSave': return todoSave(env, c, req, now);
+    case 'todoDelete': return todoDelete(env, c, req);
+  }
+  throw E('unknown_action');
+}
+
+async function lists(d) {
+  const [tr, vr] = await d.batch([d.prepare('SELECT * FROM todos ORDER BY rowid'), d.prepare('SELECT * FROM vals ORDER BY rowid')]);
+  return { lists: (tr.results || []).map(todoOf), vals: (vr.results || []).map(valOf) };
+}
+
+// brouillons pour les admins, todolists envoyées, terminées depuis moins de 30 min ; all : toutes (export des admins)
+async function todoList(env, c, req, now) {
+  const L = await lists(db(env)), admin = c.u.role === 'admin', every = admin && !!req.all, who = whoOf(c.names);
+  const shown = L.lists.filter(x => {
+    if (x.state === 'draft') return admin;
+    if (x.state === 'done') return every || now - x.doneAt < TODO_SHOW_DONE;
+    return true;
+  });
+  return { now, war: c.war, admin, lists: shown.map(x => todoPub(x, L.vals, c.u, who)) };
+}
+
+// statistiques des stockpiles (tout membre) : validations des todolists envoyées, terminées comprises
+// rows : [date, pseudo, type de la todolist, objet, quantité] ; from : seulement les validations depuis cette date (ms)
+async function todoStats(env, c, req, now) {
+  const L = await lists(db(env)), who = whoOf(c.names), from = Math.max(0, Number(req.from) || 0), type = {};
+  L.lists.forEach(x => { if (x.state !== 'draft') type[x.id] = x.type; });
+  return { now, rows: L.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo || who(v.email), type[v.list], v.line, v.q]) };
+}
+
+// lieu d'une todolist : ville d'un stockpile, au format des objectifs (V:hexagone|ville)
+function todoPlace(v) {
+  const s = scope(v);
+  if (s.indexOf('V:') !== 0) throw E('invalid_text');
+  return s;
+}
+
+async function find(d, id) {
+  const r = await d.prepare('SELECT * FROM todos WHERE id = ?').bind(String(id || '')).first();
+  if (!r) throw E('not_found');
+  return todoOf(r);
+}
+const valsOf = async (d, id) => (await all(d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(id))).map(valOf);
+
+// état de la todolist recalculé après une validation (ou son annulation) et écrit s'il change ; relu si un autre appel l'a modifiée
+async function settle(d, x, vals, now) {
+  for (let n = 0; ; n++) {
+    if (!todoState(x, vals, now)) return { x, vals };
+    const w = await d.prepare('UPDATE todos SET state = ?, done_at = ?, ver = ver + 1 WHERE id = ? AND ver = ?').bind(x.state, x.doneAt || 0, x.id, x.ver).run();
+    if (w.meta && w.meta.changes) { x.ver++; return { x, vals }; }
+    if (n >= RETRY) throw E('busy');
+    const r = await d.prepare('SELECT * FROM todos WHERE id = ?').bind(x.id).first();
+    if (!r) return { x: null, vals };
+    x = todoOf(r);
+    vals = await valsOf(d, x.id);
+  }
+}
+
+async function todoSave(env, c, req, now) {
+  const type = String(req.type || '');
+  if (TODO_TYPES.indexOf(type) < 0) throw E('invalid_text');
+  const rawL = Array.isArray(req.lines) ? req.lines : [];
+  if (!rawL.length || rawL.length > 80) throw E('invalid_text');
+  const seen = {};
+  const lines = rawL.map(l => {
+    const key = str(l && l.key, 1, 80);
+    if (seen[key] || (type === 'farm' && TODO_FARM.indexOf(key) < 0)) throw E('invalid_text');
+    seen[key] = true;
+    const o = { key, n: Math.round(num(l.n, 1, 1e7)) };
+    if (type === 'craft') {
+      o.urgent = !!l.urgent; o.mpf = !!l.mpf; o.fac = !!l.fac;
+      if (!o.mpf && !o.fac) throw E('invalid_text');
+      if (l.mode === 'b') { if (o.mpf === o.fac) throw E('invalid_text'); o.mode = 'b'; } // mode bâtiment : nombre de commandes, une seule usine
+    }
+    if (type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
+    return o;
+  });
+  const v = {
+    title: str(req.title, 0, 80), note: str(req.note, 0, 300),
+    from: type === 'move' ? todoPlace(req.from) : '', to: type === 'move' ? todoPlace(req.to) : '', place: type === 'farm' && req.place ? todoPlace(req.place) : ''
+  };
+  if (type === 'move' && v.from === v.to) throw E('invalid_text');
+  const d = db(env), u = c.u;
+  for (let n = 0; ; n++) {
+    let x, isNew = false;
+    if (req.id) { x = await find(d, req.id); if (x.type !== type) throw E('invalid_text'); }
+    else { x = { id: newId('T', now), type, state: 'draft', createdAt: now, createdBy: u.email, sentAt: 0, doneAt: 0, war: c.war.n, ver: 0 }; isNew = true; }
+    x.title = v.title; x.note = v.note; x.from = v.from; x.to = v.to; x.place = v.place; x.lines = lines;
+    x.updatedAt = now; x.updatedBy = u.email;
+    if (req.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
+    const vals = isNew ? [] : await valsOf(d, x.id);
+    todoState(x, vals, now);
+    if (isNew) { await insertTodo(d, x).run(); return todoPub(x, vals, u, whoOf(c.names)); }
+    const w = await updateTodo(d, x).run();
+    if (w.meta && w.meta.changes) { x.ver++; return todoPub(x, vals, u, whoOf(c.names)); }
+    if (n >= RETRY) throw E('busy');
+  }
+}
+
+async function todoDelete(env, c, req) {
+  const d = db(env), x = await find(d, req.id);
+  await d.batch([d.prepare('DELETE FROM vals WHERE list = ?').bind(x.id), d.prepare('DELETE FROM todos WHERE id = ?').bind(x.id)]);
+  return true;
+}
+
+// un joueur déclare ce qu'il a fait : caisses lancées (craft), déplacées (move), ressource ramenée (farm)
+async function todoValidate(env, c, req, now) {
+  const q = Math.round(num(req.q, 1, 1e9));
+  const line = str(req.line, 1, 80);
+  const d = db(env), u = c.u;
+  const x = await find(d, req.id);
+  if (x.state === 'draft') throw E('not_found');
+  if (!x.lines.some(l => l.key === line)) throw E('not_found');
+  const res = await d.batch([
+    d.prepare('INSERT INTO vals (id, list, line, q, at, email, pseudo) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(newId('V', now), x.id, line, q, now, u.email, u.pseudo),
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
+  ]);
+  const s = await settle(d, x, (res[1].results || []).map(valOf), now);
+  if (!s.x) throw E('not_found');
+  return todoPub(s.x, s.vals, u, whoOf(c.names));
+}
+
+// annuler une validation : la sienne, ou n'importe laquelle pour un admin
+async function todoUndo(env, c, req, now) {
+  const d = db(env), u = c.u;
+  const r = await d.prepare('SELECT * FROM vals WHERE id = ?').bind(String(req.id || '')).first();
+  if (!r) throw E('not_found');
+  const v = valOf(r);
+  if (v.email !== u.email && u.role !== 'admin') throw E('forbidden');
+  const res = await d.batch([
+    d.prepare('DELETE FROM vals WHERE id = ?').bind(v.id),
+    d.prepare('SELECT * FROM todos WHERE id = ?').bind(v.list),
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(v.list)
+  ]);
+  if (!(res[0].meta && res[0].meta.changes)) throw E('not_found');
+  const t = (res[1].results || [])[0];
+  if (!t) return true;
+  const s = await settle(d, todoOf(t), (res[2].results || []).map(valOf), now);
+  if (!s.x) return true;
+  return todoPub(s.x, s.vals, u, whoOf(c.names));
+}

@@ -26,11 +26,14 @@ export const snap = {
   clear() { try { Object.keys(localStorage).filter(k => k.startsWith(SNAP)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* rien */ } }
 };
 
+// actions de la logistique : Worker Cloudflare si CONFIG.LOGI_API est rempli, sinon script Google (mêmes réponses)
+const LOGI = /^(stock|todo|order)/;
 export async function call(action, p = {}) {
   if (CONFIG.MOCK) return mock(action, p);
+  const url = CONFIG.LOGI_API && LOGI.test(action) ? CONFIG.LOGI_API : CONFIG.API_URL;
   let r;
   try {
-    r = await fetch(CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action, session: session.get(), ...p }) });
+    r = await fetch(url, { method: 'POST', body: JSON.stringify({ action, session: session.get(), ...p }) });
   } catch (e) { throw new ApiError('network'); }
   if (!r.ok) throw new ApiError('network');
   let j;

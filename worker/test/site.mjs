@@ -1,0 +1,159 @@
+// Banc de test : le vrai site dans Chrome sans interface, branché (1) sur le script Google simulé seul (LOGI_API vide),
+// puis (2) sur le Worker dans workerd pour la logistique (LOGI_API rempli). Mêmes données des deux côtés : le texte des pages
+// Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
+// les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2).
+// Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
+import { clock } from './gas.mjs';
+import { USERS, WAR, warApi, makeGoogle, codeNew, ROOT, KEY, diff } from './common.mjs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PW || 'playwright-core');
+const OUT = process.env.OUT || path.join(os.tmpdir(), 'krgg-site-test');
+fs.mkdirSync(OUT, { recursive: true });
+
+const G = makeGoogle(codeNew(), 'G');
+let fixed = 0; // horloge fixée pendant le remplissage des deux côtés, sinon l'heure réelle
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.gif': 'image/gif', '.ico': 'image/x-icon' };
+const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(srv.address().port)));
+
+// script Google simulé (site et Worker) + API Foxhole simulée
+const gport = await listen(http.createServer((req, res) => {
+  let body = '';
+  req.on('data', c => { body += c; });
+  req.on('end', () => {
+    const h = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
+    if (req.method === 'OPTIONS') { res.writeHead(204, { ...h, 'Access-Control-Allow-Headers': 'Content-Type' }); res.end(); return; }
+    if (req.url.startsWith('/api')) { const r = warApi(WAR + req.url.slice(4)); res.writeHead(r ? 200 : 502, h); res.end(r ? JSON.stringify(r) : 'down'); return; }
+    clock.set(fixed || Date.now());
+    let out;
+    try { out = G.call(JSON.parse(body), Number(req.headers['x-test-seed']) || 7); } catch (e) { out = { ok: false, error: String(e.message || e) }; }
+    res.writeHead(200, h); res.end(JSON.stringify(out));
+  });
+}));
+const GAS = `http://127.0.0.1:${gport}/gas`;
+
+// Worker dans workerd (wrangler), réseau vers le serveur ci-dessus
+const { start } = await import('./miniflare.mjs');
+const mf = await start({ KEY, outbound: async () => null, script: GAS, war: `http://127.0.0.1:${gport}/api` });
+
+// site servi tel quel, js/config.js remplacé (adresse du script simulé ; LOGI_API vide ou adresse du Worker)
+function site(logi) {
+  return listen(http.createServer((req, res) => {
+    const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (u === '/js/config.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' });
+      res.end(`export const CONFIG = { API_URL: '${GAS}', DISCORD_ID: '1', REDIRECT: '/', INTEL_URL: '', LOGI_API: '${logi}' };\nCONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;\n`);
+      return;
+    }
+    let f = path.join(ROOT, u === '/' ? 'index.html' : u);
+    if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+    fs.createReadStream(f).pipe(res);
+  }));
+}
+const p1 = await site(''), p2 = await site(mf.url + '/');
+
+/* ---------- mêmes données des deux côtés : même horloge, même hasard ---------- */
+const T0 = Date.now() - 3 * 36e5;
+let k = 0, BAD = 0;
+async function both(user, action, p = {}) {
+  k++;
+  fixed = T0 + k * 60000;
+  const req = { action, session: USERS[user][0], ...p };
+  clock.set(fixed);
+  const a = G.call(req, 500 + k);
+  const w = await mf.call(req, 500 + k, '/', fixed);
+  fixed = 0;
+  const dd = diff(a, w);
+  if (dd.length) { BAD++; console.log('✗ réponses différentes au remplissage', action, dd.slice(0, 3).join(' | ')); }
+  return a;
+}
+const items = (o) => o;
+const pile = (hex, name, x, y, it, type = 'StorageFacility') => ({ hex, town: 'T', type, name, x, y, at: T0 + k * 60000 - 6e4, items: items(it) });
+await both('vosk', 'stockSave', { piles: [
+  pile('Deadlands', 'KRGG-DL-01', 0.3, 0.32, { 'Cloth:c': 120, 'SoldierSupplies:c': 45, 'RifleW:c': 22, 'LightArtilleryAmmo:c': 30, 'FlatbedTruck': 2, 'TruckW': 3 }),
+  pile('Deadlands', 'Public', 0.31, 0.33, { 'Cloth:c': 15, 'Bandages:c': 40 }),
+  pile('Westgate', 'KRGG-WG-01', 0.7, 0.4, { 'Cloth:c': 300, 'HeavyArtilleryAmmo:c': 12, 'MaintenanceSupplies:c': 50 }, 'Seaport'),
+  pile('The Fingers', 'KRGG-TF-02', 0.5, 0.8, { 'Explosive:c': 20, 'Wood:c': 60 })
+] });
+const L = (await both('vosk', 'stockList')).data.piles;
+await both('vosk', 'stockEdit', { id: L[0].id, code: '012345', note: 'Prioritaire', creator: 'Vosk' });
+await both('mira', 'stockRefresh', { id: L[0].id });
+await both('mira', 'stockRefresh', { id: L[2].id });
+await both('mira', 'stockHex', { hex: 'Deadlands', role: 'front' });
+await both('mira', 'stockHex', { hex: 'Westgate', role: 'back' });
+await both('ari', 'stockGoal', { goals: [{ key: 'Cloth:c', n: 900 }, { key: 'SoldierSupplies:c', scope: 'H:Deadlands', n: 100 }, { key: 'RifleW:c', scope: 'H:Deadlands', n: 50 }] });
+await both('mira', 'stockSave', { piles: [pile('Deadlands', 'KRGG-DL-01', 0.3, 0.32, { 'Cloth:c': 140, 'SoldierSupplies:c': 60, 'RifleW:c': 18, 'LightArtilleryAmmo:c': 30, 'FlatbedTruck': 2, 'TruckW': 2 })] });
+const t1 = (await both('ari', 'todoSave', { type: 'craft', title: 'Front Deadlands', send: true, lines: [{ key: 'RifleW:c', n: 40, urgent: true, mpf: true }, { key: 'Bandages:c', n: 20, fac: true }] })).data;
+await both('vosk', 'todoValidate', { id: t1.id, line: 'RifleW:c', q: 9 });
+await both('ari', 'todoSave', { type: 'farm', title: 'Salvage', send: true, lines: [{ key: 'Cloth:c', n: 25, raw: 5000 }] });
+await both('ari', 'todoSave', { type: 'move', title: 'Vers le front', from: 'V:Westgate|Westgate Est', to: 'V:Deadlands|Deadlands Nord', lines: [{ key: 'Cloth:c', n: 60 }] });
+const o1 = (await both('vosk', 'orderSave', { lines: [{ key: 'TruckW', n: 2 }, { key: 'Cloth:c', n: 15 }], due: T0 + 30 * 36e5, place: 'Deadlands Nord · KRGG-DL-01', placeId: L[0].id, note: 'merci' })).data;
+await both('ari', 'orderStep', { id: o1.id, to: 'accepted' });
+await both('mira', 'orderSave', { lines: [{ key: 'Shovel:c', n: 3 }], due: T0 + 50 * 36e5 });
+
+/* ---------- pages comparées ---------- */
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const PAGES = ['#/stock', '#/stock/liste', '#/stock/stats', '#/stock/deadlands', '#/todo', '#/commandes', '#/'];
+async function visit(port, user, lang, vp, tag, act) {
+  const ctx = await browser.newContext({ viewport: vp, serviceWorkers: 'block', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
+  await ctx.addInitScript(([s, l]) => { localStorage.setItem('krgg.session', s); localStorage.setItem('krgg.lang', l); }, [USERS[user][0], lang]);
+  await ctx.route('https://war-service-live.foxholeservices.com/**', r => r.fulfill({ status: 503, body: '' }));
+  const page = await ctx.newPage();
+  const errors = [], calls = { worker: [], google: [] };
+  page.on('console', m => { if (m.type() === 'error' && !/war-service|503|Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('request', r => { if (r.method() !== 'POST') return; let a = ''; try { a = JSON.parse(r.postData()).action; } catch (e) { a = '?'; } (r.url().startsWith(mf.url) ? calls.worker : calls.google).push(a); });
+  const texts = {};
+  for (const h of PAGES) {
+    await page.goto(`http://127.0.0.1:${port}/${h}`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(700);
+    texts[h] = (await page.evaluate(() => (document.querySelector('main') || document.body).innerText)).replace(/\d+ ?(s|min|h|sec)\b/g, 'N$1');
+    await page.screenshot({ path: path.join(OUT, `${tag}-${h.replace(/[#/]/g, '_') || 'home'}.png`) });
+  }
+  if (act) await act(page, calls, errors);
+  await ctx.close();
+  return { texts, errors, calls };
+}
+
+for (const [user, lang, vp, name] of [['vosk', 'fr', { width: 1440, height: 900 }, 'FR PC membre'], ['ari', 'en', { width: 390, height: 844 }, 'EN téléphone admin'], ['kae', 'zh', { width: 1024, height: 768 }, '中文 tablette admin']]) {
+  const g = await visit(p1, user, lang, vp, 'google-' + lang);
+  const w = await visit(p2, user, lang, vp, 'worker-' + lang);
+  let same = 0;
+  PAGES.forEach(h => { if (g.texts[h] === w.texts[h]) same++; else { BAD++; const a = g.texts[h].split('\n'), b = w.texts[h].split('\n'); const i = a.findIndex((x, j) => x !== b[j]); console.log(`✗ ${name} ${h} : texte différent ligne ${i} : « ${a[i]} » / « ${b[i]} »`); } });
+  const logi = w.calls.google.filter(a => /^(stock|todo|order)/.test(a));
+  console.log(`${same === PAGES.length ? '✓' : '✗'} ${name} : ${same}/${PAGES.length} pages identiques ; Worker : ${w.calls.worker.length} appels (${[...new Set(w.calls.worker)].join(', ')}) ; logistique vers Google en (2) : ${logi.length}`);
+  if (logi.length) BAD++;
+  const errs = [...g.errors, ...w.errors];
+  if (errs.length) { BAD++; console.log('  erreurs console :', errs.slice(0, 5)); }
+}
+
+/* ---------- clics réels sur le Worker : refresh, validation, commande ---------- */
+await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'worker-clics', async (page, calls, errors) => {
+  await page.goto(`http://127.0.0.1:${p2}/#/stock/liste`);
+  await page.waitForLoadState('networkidle');
+  const n0 = calls.worker.length;
+  const btn = page.locator('[data-act="rf"], .sk-rfb, button:has-text("Refresh")').first();
+  if (await btn.count()) {
+    await btn.click();
+    await page.waitForTimeout(1500);
+    const done = calls.worker.slice(n0).includes('stockRefresh');
+    console.log((done ? '✓' : '✗') + ' Liste : bouton refresh -> stockRefresh envoyé au Worker');
+    if (!done) BAD++;
+  } else { console.log('✗ Liste : bouton refresh introuvable'); BAD++; }
+  await page.screenshot({ path: path.join(OUT, 'worker-clic-refresh.png') });
+  const piles = await mf.query("SELECT name, refresh_by FROM piles WHERE refresh_by <> ''");
+  console.log('  stockpiles rafraîchis dans D1 :', piles.map(p => `${p.name} par ${p.refresh_by}`).join(', '));
+  if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
+});
+
+await browser.close();
+await mf.stop();
+console.log(BAD ? `\n${BAD} problème(s) ; captures : ${OUT}` : `\nTout est bon ; captures : ${OUT}`);
+process.exit(BAD ? 1 : 0);

@@ -1,0 +1,147 @@
+// Banc de test : Apps Script simulé dans Node pour rejouer apps-script/Code.gs (ancien et nouveau) appel par appel.
+// Chaque appel s'exécute dans un contexte neuf (comme une exécution Apps Script : variables globales remises à zéro),
+// Sheets, propriétés et cache gardés d'un appel à l'autre. Horloge, identifiants et hasard fixés par le banc ; réseau simulé (fetchSync).
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+
+let NOW = Date.UTC(2026, 11, 16, 1, 0, 0);
+export const clock = { get: () => NOW, set: v => { NOW = v; }, add: ms => { NOW += ms; } };
+
+// dates du script : new Date() = horloge du banc ; partagée par tous les contextes (instanceof Date marche d'un appel à l'autre)
+export class FakeDate extends Date {
+  constructor(...a) { if (a.length) super(...a); else super(NOW); }
+  static now() { return NOW; }
+}
+
+// hasard reproductible : même graine des deux côtés (script et Worker) pour un même appel
+export function prng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const norm = v => (typeof v === 'string' && v.charAt(0) === "'" ? v.slice(1) : v); // apostrophe devant : texte (invisible dans la cellule)
+
+class Range {
+  constructor(sh, r, c, nr = 1, nc = 1) { Object.assign(this, { sh, r, c, nr, nc }); }
+  getValues() {
+    const out = [];
+    for (let i = 0; i < this.nr; i++) {
+      const row = this.sh.rows[this.r - 1 + i] || [], o = [];
+      for (let j = 0; j < this.nc; j++) { const v = row[this.c - 1 + j]; o.push(v === undefined || v === null ? '' : v); }
+      out.push(o);
+    }
+    return out;
+  }
+  getValue() { return this.getValues()[0][0]; }
+  setValues(vals) {
+    if (vals.length !== this.nr || vals.some(r => r.length !== this.nc)) throw new Error('Range size mismatch');
+    vals.forEach((row, i) => {
+      const k = this.r - 1 + i;
+      while (this.sh.rows.length <= k) this.sh.rows.push([]);
+      row.forEach((v, j) => { this.sh.rows[k][this.c - 1 + j] = norm(v); });
+    });
+    return this;
+  }
+  setValue(v) { return this.setValues([[v]]); }
+  setFontWeight() { return this; }
+  sort(col) {
+    const part = this.sh.rows.slice(this.r - 1, this.r - 1 + this.nr);
+    part.sort((a, b) => { const x = a[col - 1], y = b[col - 1]; return x < y ? -1 : x > y ? 1 : 0; });
+    this.sh.rows.splice(this.r - 1, this.nr, ...part);
+    return this;
+  }
+}
+
+class Sheet {
+  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; }
+  getName() { return this.name; }
+  setName(n) { this.name = n; return this; }
+  getLastRow() { let n = this.rows.length; while (n > 0 && !(this.rows[n - 1] || []).some(v => v !== '' && v !== undefined && v !== null)) n--; return n; }
+  getLastColumn() { let m = 0; this.rows.forEach(r => { for (let j = r.length; j > m; j--) if (r[j - 1] !== '' && r[j - 1] !== undefined && r[j - 1] !== null) { m = j; break; } }); return m; }
+  getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
+  appendRow(a) { const n = this.getLastRow(); this.rows.splice(n, this.rows.length - n, a.map(norm)); return this; }
+  deleteRow(r) { this.rows.splice(r - 1, 1); }
+  deleteRows(r, n) { this.rows.splice(r - 1, n); }
+  insertColumnBefore(c) { this.rows.forEach(r => { while (r.length < c - 1) r.push(''); r.splice(c - 1, 0, ''); }); }
+  deleteColumns(c, n) { this.rows.forEach(r => r.splice(c - 1, n)); }
+  setFrozenRows() {} setFrozenColumns() {}
+  copyTo(ss) { const s = new Sheet(ss, 'Copie de ' + this.name); s.rows = this.rows.map(r => r.slice()); ss.sheets.push(s); return s; }
+}
+
+class Spreadsheet {
+  constructor(id, name) { this.id = id; this.name = name; this.sheets = [new Sheet(this, 'Feuille 1')]; }
+  getId() { return this.id; }
+  getUrl() { return 'https://docs.google.com/spreadsheets/d/' + this.id; }
+  getSheetByName(n) { return this.sheets.find(s => s.name === n) || null; }
+  insertSheet(n) { const s = new Sheet(this, n); this.sheets.push(s); return s; }
+  getSheets() { return this.sheets.slice(); }
+  deleteSheet(s) { this.sheets = this.sheets.filter(x => x !== s); }
+  copy(name) { const c = new Spreadsheet('copy' + Math.random().toString(36).slice(2), name); c.sheets = this.sheets.map(s => { const t = new Sheet(c, s.name); t.rows = s.rows.map(r => r.slice()); return t; }); return c; }
+}
+
+export function gas(code, { fetchSync, label = 'gas' } = {}) {
+  const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [] };
+  const main = new Spreadsheet('MAIN', 'KRGG HOME');
+  S.books.set(main.id, main);
+  let seq = 0;
+  const sha = (alg, s) => [...crypto.createHash(alg).update(Buffer.isBuffer(s) ? s : Buffer.from(String(s), 'utf8')).digest()].map(b => (b > 127 ? b - 256 : b));
+  const b64 = (v, safe) => { const buf = Array.isArray(v) ? Buffer.from(v.map(b => b & 255)) : Buffer.from(String(v), 'utf8'); const s = buf.toString('base64'); return safe ? s.replace(/\+/g, '-').replace(/\//g, '_') : s; };
+  const pad = n => String(n).padStart(2, '0');
+  const G = {
+    SpreadsheetApp: {
+      openById: id => { const b = S.books.get(id); if (!b) throw new Error('Spreadsheet introuvable : ' + id); return b; },
+      getActiveSpreadsheet: () => main,
+      create: name => { const b = new Spreadsheet('SS' + (++seq), name); S.books.set(b.id, b); return b; },
+      flush: () => {}
+    },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: k => (S.props.has(k) ? S.props.get(k) : null),
+      setProperty: (k, v) => { S.props.set(k, String(v)); },
+      deleteProperty: k => { S.props.delete(k); },
+      getProperties: () => Object.fromEntries(S.props)
+    }) },
+    CacheService: { getScriptCache: () => {
+      const get = k => { const e = S.cache.get(k); if (!e) return null; if (e.exp < NOW) { S.cache.delete(k); return null; } return e.v; };
+      return {
+        get, getAll: ks => { const o = {}; ks.forEach(k => { const v = get(k); if (v !== null) o[k] = v; }); return o; },
+        put: (k, v, t = 600) => { S.cache.set(k, { v: String(v), exp: NOW + t * 1000 }); },
+        putAll: (o, t = 600) => { Object.keys(o).forEach(k => S.cache.set(k, { v: String(o[k]), exp: NOW + t * 1000 })); },
+        remove: k => { S.cache.delete(k); }, removeAll: ks => { ks.forEach(k => S.cache.delete(k)); }
+      };
+    } },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
+    Utilities: {
+      getUuid: () => { const h = (++S.uuid).toString(16).padStart(12, '0'); return `0000${label.length}000-0000-4000-8000-${h}`; },
+      DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, s) => sha(alg, s),
+      base64Encode: v => b64(v), base64EncodeWebSafe: v => b64(v, true),
+      formatDate: (d, tz, f) => { const x = new Date(d.getTime()); if (f !== 'yyyy-MM-dd HH:mm') throw new Error('format ' + f); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())} ${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}`; },
+      sleep: () => {}
+    },
+    UrlFetchApp: { fetch: (url, o = {}) => {
+      const r = fetchSync(url, o, S);
+      if (!r) throw new Error('Address unavailable: ' + url);
+      return { getResponseCode: () => r.code || 200, getContentText: () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body)) };
+    } },
+    ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; }, getContent() { return this.s; } }), MimeType: { JSON: 'json' } },
+    Logger: { log: m => S.logs.push(String(m)) },
+    console: { log: m => S.logs.push(String(m)), warn: m => S.logs.push('W ' + m), error: m => S.logs.push('E ' + m), info: () => {} },
+    Session: { getActiveUser: () => ({ getEmail: () => '' }) }
+  };
+  const script = new vm.Script(code + '\n;({ doPost, setup, stockSetup, viderCache, logiCle: typeof logiCle === "function" ? logiCle : null })', { filename: label + '/Code.gs' });
+  function context(rand) {
+    const ctx = { ...G, Date: FakeDate, Math: Object.assign(Object.create(Math), { random: rand }), JSON, String, Number, Object, Array, RegExp, Error, isFinite, parseInt, parseFloat, Infinity, NaN, Set, Map };
+    vm.createContext(ctx);
+    return script.runInContext(ctx);
+  }
+  return {
+    S, main,
+    // appel du site (ou du Worker) : réponse { ok, data } ou { ok: false, error }, comme doPost
+    call(req, seed = 1) {
+      const fns = context(prng(seed));
+      const out = fns.doPost({ postData: { contents: JSON.stringify(req) } });
+      return JSON.parse(out.getContent());
+    },
+    run(name, seed = 1) { const fns = context(prng(seed)); return fns[name](); }
+  };
+}
