@@ -10,6 +10,7 @@ export const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/map.json'), 
 export const WAR = 'https://war-service-live.foxholeservices.com/api';
 export const SITE = 'https://aristant.github.io/krgg-msup/';
 export const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
+export const SELF = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // script publié (LOGI_SELF de Code.gs)
 export const KEY = 'cle-de-test-logistique';
 export const OWNER = 'd:882630896421863524';
 
@@ -54,8 +55,9 @@ export function codeOld() {
 export function codeNew() { return fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'); }
 
 // script Google prêt : onglets, Sheet des stockpiles, comptes, guerre 143 en cours (Warden), sessions des comptes de test
-export function makeGoogle(code, label, withKey = true) {
-  const G = gas(code, { fetchSync, label });
+// opt.fetch : réseau du script (par défaut fetchSync) ; opt.onLock : appelé pendant l'attente du verrou (voir gas.mjs)
+export function makeGoogle(code, label, withKey = true, opt = {}) {
+  const G = gas(code, { fetchSync: opt.fetch || fetchSync, label, onLock: opt.onLock });
   G.run('setup');
   G.run('stockSetup');
   const us = G.main.getSheetByName('Utilisateurs');

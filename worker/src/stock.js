@@ -75,6 +75,24 @@ async function stockList(env, c, now) {
   return raw(head.slice(0, -1) + ',"piles":[' + piles.map(p => pubRaw(p, who)).join(',') + ']}');
 }
 
+// bot Discord (/stock) après la bascule : stockpiles, objectifs et types d'hexagone demandés par le script Google (stockData_ de Code.gs,
+// adresse /google, clé LOGI_KEY). Mêmes objets que stockPiles_ du script ; contenu inséré tel quel (pas relu).
+export async function readStock(env) {
+  const d = db(env);
+  const [pr, gr, hr] = await d.batch([
+    d.prepare('SELECT * FROM piles ORDER BY rowid'),
+    d.prepare('SELECT ikey, scope, n FROM goals ORDER BY rowid'),
+    d.prepare('SELECT hex, role FROM hexes ORDER BY rowid')
+  ]);
+  const piles = (pr.results || []).map(r => {
+    const p = pileOf(r), it = p.items;
+    delete p.items; delete p.ver;
+    return JSON.stringify(p).slice(0, -1) + ',"items":' + rawObj(it) + '}';
+  });
+  const head = JSON.stringify({ goals: goalsOut(gr.results || []), hexes: hexesOut(hr.results || []) });
+  return raw(head.slice(0, -1) + ',"piles":[' + piles.join(',') + ']}');
+}
+
 // stockpiles enregistrés avant la colonne lieu : ville recalculée une fois (nouvel essai plus tard si l'API Foxhole ne répond pas)
 async function migrate(env, piles, now) {
   const d = db(env), meta = await geoMeta(env, now), tabs = new Set(piles.map(p => p.tab));

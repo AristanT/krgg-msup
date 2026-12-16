@@ -60,6 +60,10 @@ export async function start({ KEY, outbound, script, war }) {
       const r = await w.fetch('http://krgg-api.test' + p, { method: 'POST', body: JSON.stringify(req), headers: { 'x-test-now': String(now), 'x-test-seed': String(seed) } });
       return await r.json();
     },
+    async raw(p, method, body, seed, now) {
+      const r = await w.fetch('http://krgg-api.test' + p, { method, ...(method === 'GET' ? {} : { body }), headers: { 'x-test-now': String(now), 'x-test-seed': String(seed || 0) } });
+      return await r.text();
+    },
     query: async sql => (await w.fetch('http://krgg-api.test/__sql', { method: 'POST', body: sql })).json(),
     stop: async () => { await w.dispose(); if (srv) srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   };

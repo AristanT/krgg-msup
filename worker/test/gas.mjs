@@ -79,7 +79,8 @@ class Spreadsheet {
   copy(name) { const c = new Spreadsheet('copy' + Math.random().toString(36).slice(2), name); c.sheets = this.sheets.map(s => { const t = new Sheet(c, s.name); t.rows = s.rows.map(r => r.slice()); return t; }); return c; }
 }
 
-export function gas(code, { fetchSync, label = 'gas' } = {}) {
+// onLock(S) : appelé quand le script attend le verrou (waitLock), pour simuler ce qui se passe pendant l'attente
+export function gas(code, { fetchSync, label = 'gas', onLock } = {}) {
   const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [] };
   const main = new Spreadsheet('MAIN', 'KRGG HOME');
   S.books.set(main.id, main);
@@ -109,7 +110,7 @@ export function gas(code, { fetchSync, label = 'gas' } = {}) {
         remove: k => { S.cache.delete(k); }, removeAll: ks => { ks.forEach(k => S.cache.delete(k)); }
       };
     } },
-    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if (onLock) onLock(S); }, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
     Utilities: {
       getUuid: () => { const h = (++S.uuid).toString(16).padStart(12, '0'); return `0000${label.length}000-0000-4000-8000-${h}`; },
       DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
@@ -128,7 +129,8 @@ export function gas(code, { fetchSync, label = 'gas' } = {}) {
     console: { log: m => S.logs.push(String(m)), warn: m => S.logs.push('W ' + m), error: m => S.logs.push('E ' + m), info: () => {} },
     Session: { getActiveUser: () => ({ getEmail: () => '' }) }
   };
-  const script = new vm.Script(code + '\n;({ doPost, setup, stockSetup, viderCache, logiCle: typeof logiCle === "function" ? logiCle : null })', { filename: label + '/Code.gs' });
+  const opt = ['logiCle', 'exportLogistique', 'logiRetour', 'botSetup'].map(n => `${n}: typeof ${n} === "function" ? ${n} : null`).join(', ');
+  const script = new vm.Script(code + `\n;({ doGet, doPost, setup, stockSetup, viderCache, ${opt} })`, { filename: label + '/Code.gs' });
   function context(rand) {
     const ctx = { ...G, Date: FakeDate, Math: Object.assign(Object.create(Math), { random: rand }), JSON, String, Number, Object, Array, RegExp, Error, isFinite, parseInt, parseFloat, Infinity, NaN, Set, Map };
     vm.createContext(ctx);
@@ -142,6 +144,8 @@ export function gas(code, { fetchSync, label = 'gas' } = {}) {
       const out = fns.doPost({ postData: { contents: JSON.stringify(req) } });
       return JSON.parse(out.getContent());
     },
+    // GET sur l'adresse du script publié (doGet)
+    get(seed = 1) { const fns = context(prng(seed)); return JSON.parse(fns.doGet().getContent()); },
     run(name, seed = 1) { const fns = context(prng(seed)); return fns[name](); }
   };
 }

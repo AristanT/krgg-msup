@@ -3,20 +3,25 @@
 // dans js/config.js (vide : script Google, comme avant). Réponses identiques à celles de apps-script/Code.gs : { ok, data } ou { ok: false, error }.
 //
 // Adresses :
-//   GET  /ping    installation : base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
-//   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js)
-//   POST /google  appels du script Google, clé LOGI_KEY : guerre et comptes après un changement (logiPush_ de Code.gs)
+//   GET  /ping    installation : version (v), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
+//   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
+//                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs)
+//   POST /google  appels du script Google, clé LOGI_KEY :
+//                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
+//                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
+//                 { read: 'stock' } stockpiles, objectifs et types d'hexagone pour le bot Discord /stock (stockData_ de Code.gs)
 // Secret du Worker (Paramètres > Variables et secrets, type Secret) : LOGI_KEY, la même que la propriété LOGI_KEY du script (fonction logiCle()).
 // Offre gratuite : 100 000 requêtes par jour pour le compte, 10 ms de calcul par requête (l'attente de D1 et du réseau ne compte pas).
 
-import { Raw } from './util.js';
+import { E, Raw } from './util.js';
 import { schema } from './db.js';
-import { context, google } from './auth.js';
-import { stock } from './stock.js';
+import { context, google, keyOk } from './auth.js';
+import { stock, readStock } from './stock.js';
 import { todo } from './todo.js';
 import { order } from './order.js';
+import { importStep } from './import.js';
 
-export const V = 'etape-1';
+export const V = 'etape-2';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -36,6 +41,14 @@ export async function route(env, req, now) {
   throw new Error(c.u.role !== 'admin' ? 'forbidden' : 'unknown_action');
 }
 
+// appel du script Google (clé LOGI_KEY)
+async function fromGoogle(env, req, now) {
+  if (!keyOk(env, req.key)) throw E('forbidden');
+  if (req.import) return importStep(env, req.import);
+  if (req.read === 'stock') return readStock(env);
+  return google(env, req, now);
+}
+
 async function body(request) {
   return JSON.parse(await request.text());
 }
@@ -52,7 +65,7 @@ export default {
       await schema(env);
       const req = await body(request);
       if (!req || typeof req !== 'object') throw new Error('invalid_text');
-      if (path === '/google') out = { ok: true, data: await google(env, req, now) };
+      if (path === '/google') out = { ok: true, data: await fromGoogle(env, req, now) };
       else if (path === '/' || path === '/api') out = { ok: true, data: await route(env, req, now) };
       else return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     } catch (err) {

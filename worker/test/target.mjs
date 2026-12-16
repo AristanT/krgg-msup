@@ -9,7 +9,8 @@ export const SCRIPT_URL = 'http://google.test/exec';
 export async function makeTarget(outbound) {
   if (process.env.TARGET === 'workerd') {
     const mf = await (await import('./miniflare.mjs')).start({ KEY, outbound });
-    return { label: 'workerd (moteur de Cloudflare, D1 locale)', W: (req, seed, path = '/') => mf.call(req, seed, path, clock.get()), query: mf.query, stop: mf.stop };
+    return { label: 'workerd (moteur de Cloudflare, D1 locale)', W: (req, seed, path = '/') => mf.call(req, seed, path, clock.get()),
+      raw: (path, method, body, seed) => mf.raw(path, method, body, seed, clock.get()), query: mf.query, stop: mf.stop };
   }
   const worker = (await import('../src/index.js')).default;
   const DB = d1();
@@ -28,5 +29,15 @@ export async function makeTarget(outbound) {
       return await res.json();
     } finally { Date.now = realNow; Math.random = realRand; }
   };
-  return { label: 'Node (D1 simulée)', W, query: async sql => DB._db.prepare(sql).all().map(r => ({ ...r })), stop: async () => {} };
+  // appel brut (GET /ping, POST /google…) : texte de la réponse
+  const raw = async (path, method = 'POST', body, seed) => {
+    const realNow = Date.now, realRand = Math.random;
+    Date.now = () => clock.get();
+    if (seed) Math.random = prng(seed);
+    try {
+      const res = await worker.fetch(new Request('http://krgg-api.test' + path, method === 'GET' ? { method } : { method, body }), env);
+      return await res.text();
+    } finally { Date.now = realNow; Math.random = realRand; }
+  };
+  return { label: 'Node (D1 simulée)', W, raw, query: async sql => DB._db.prepare(sql).all().map(r => ({ ...r })), stop: async () => {} };
 }

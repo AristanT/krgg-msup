@@ -78,7 +78,8 @@ function setup() {
 
 /* ---------- Points d'entree ---------- */
 function doGet() {
-  return json_({ ok: true, data: 'KRGG HOME API' });
+  // logi : version de ce script pour la logistique et date de la bascule vers Cloudflare (0 = pas faite), verifiees par exportLogistique()
+  return json_({ ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 } });
 }
 
 function doPost(e) {
@@ -114,6 +115,7 @@ function route_(req) {
   if (a === 'login') return login_(req);
   if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
   if (a === 'logiWho') return logiWho_(req); // Worker de la logistique (Cloudflare krgg-api) : session d'un membre, cle LOGI_KEY
+  if (LOGI_RE.test(String(a)) && logiOn_()) return logiForward_(req); // apres la bascule : logistique sur Cloudflare (appel de l'ancien site transmis)
   prefetch_(req.session, a);
   // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour
   const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
@@ -131,9 +133,9 @@ function route_(req) {
   if (a === 'edit') return edit_(u, req);
   if (a === 'move') return move_(u, req);
   if (a === 'delete') return delete_(u, req);
-  if (String(a).indexOf('stock') === 0) return stock_(u, a, req); // stockpiles : roles verifies dans stock_
-  if (String(a).indexOf('todo') === 0) return todo_(u, a, req);   // todolists : tout membre voit et valide, les admins gerent
-  if (String(a).indexOf('order') === 0) return order_(u, a, req); // commandes Facilities : tout membre commande, les admins traitent
+  if (String(a).indexOf('stock') === 0) return logiOr_(req, function () { return stock_(u, a, req); }); // stockpiles : roles verifies dans stock_
+  if (String(a).indexOf('todo') === 0) return logiOr_(req, function () { return todo_(u, a, req); });   // todolists : tout membre voit et valide, les admins gerent
+  if (String(a).indexOf('order') === 0) return logiOr_(req, function () { return order_(u, a, req); }); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
   if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
   if (a === 'botFocus') return botFocusGet_();                     // objets mis en avant : lus par tout membre (statistiques des stockpiles), modifies par les admins
@@ -1184,7 +1186,9 @@ function stockGoals_() {
 }
 
 // stockpiles, objectifs et types d'hexagone en cache (cle SK) ; noms et membres relus a chaque appel
+// apres la bascule : lus dans Cloudflare (bot Discord /stock ; le site, lui, n'appelle plus ce script pour la logistique)
 function stockData_() {
+  if (logiOn_()) return logiPost_({ key: logiKey_(), read: 'stock' });
   return cached_('SK', function () {
     let piles = stockPiles_();
     if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
@@ -1917,8 +1921,18 @@ function orderDelete_(u, req) {
    est rempli dans js/config.js ; vide : ce script, comme avant (parties Stockpiles, Todolists et Commandes ci-dessus, inchangees).
    Le Worker fait verifier la session des membres ici (action logiWho) et recoit la guerre et les comptes (cle, pseudo, role) :
    dans la reponse de logiWho, et envoyes par logiPush_ apres un changement (debut ou fin de guerre, faction, role d'un membre).
-   Cle partagee : propriete du script LOGI_KEY = secret LOGI_KEY du Worker (logiCle() la cree et l'affiche dans le journal). */
+   Cle partagee : propriete du script LOGI_KEY = secret LOGI_KEY du Worker (logiCle() la cree et l'affiche dans le journal).
+   Etape 2, bascule : exportLogistique() copie le Sheet des stockpiles dans la base D1 sous le verrou, puis regle la propriete LOGI_ON.
+   Ensuite rien n'est plus ecrit dans le Sheet des stockpiles (garde intact en secours) : les actions stock*, todo* et order* qui arrivent
+   encore ici (ancien site garde par un onglet ouvert) sont transmises au Worker (logiForward_), et le bot Discord lit les stockpiles
+   dans le Worker (stockData_). logiRetour() annule la bascule (gros probleme seulement, voir sa note). */
 const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
+const LOGI_V = 2;                      // logistique de ce script : 2 = bascule possible (transmission au Worker), lu par exportLogistique() dans doGet
+const LOGI_RE = /^(stock|todo|order)/;  // actions de la logistique
+const LOGI_SELF = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // ce script publie (API_URL de js/config.js)
+const LOGI_PART = 200000;              // caracteres de lignes par envoi au Worker (D1 : 2 Mo au plus par valeur)
+let LOGI_ON_ = null;                   // bascule faite (propriete LOGI_ON), lue une fois par appel
+let LOGI_W_ = false;                   // action de la logistique en cours : locked_ verifie la bascule une fois le verrou obtenu
 
 function logiKey_() { return String(PropertiesService.getScriptProperties().getProperty('LOGI_KEY') || '').trim(); }
 
@@ -1956,6 +1970,196 @@ function logiPush_() {
   } catch (e) { console.warn('Logistique (Cloudflare) : ' + e); }
 }
 function logiAfter_(out) { logiPush_(); return out; }
+
+function logiOn_(fresh) {
+  if (fresh || LOGI_ON_ === null) LOGI_ON_ = !!PropertiesService.getScriptProperties().getProperty('LOGI_ON');
+  return LOGI_ON_;
+}
+
+// action stock*, todo* ou order* : faite ici tant que la bascule n'est pas faite ; faite pendant l'attente du verrou : transmise au Worker
+function logiOr_(req, fn) {
+  LOGI_W_ = true;
+  try { return fn(); } catch (e) {
+    if (e && e.message === 'logi_moved') return logiForward_(req);
+    throw e;
+  } finally { LOGI_W_ = false; }
+}
+
+// appel de l'ancien site transmis au Worker tel quel (session comprise) : meme reponse que si le site l'avait appele lui-meme
+function logiForward_(req) {
+  let r;
+  try { r = UrlFetchApp.fetch(LOGI_URL + '/', { method: 'post', contentType: 'text/plain', payload: JSON.stringify(req), muteHttpExceptions: true }); } catch (e) { throw new Error('network'); }
+  let j = null;
+  try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw new Error('network');
+  if (!j.ok) throw new Error(String(j.error || 'network'));
+  return j.data;
+}
+
+// appel du Worker par ce script (adresse /google, cle LOGI_KEY dans body) : donnees, ou erreur avec le message du Worker
+function logiPost_(body) {
+  const r = UrlFetchApp.fetch(LOGI_URL + '/google', { method: 'post', contentType: 'text/plain', payload: JSON.stringify(body), muteHttpExceptions: true });
+  let j = null;
+  try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') throw new Error('Worker : HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
+  if (!j.ok) throw new Error('Worker : ' + j.error);
+  return j.data;
+}
+
+/* ETAPE 2 - a lancer UNE fois depuis l'editeur, APRES avoir publie la nouvelle version du deploiement (Deployer > Gerer les deploiements).
+   Sous le verrou du script (aucune saisie ne passe pendant la copie) : les 7 onglets du Sheet des stockpiles sont envoyes au Worker,
+   qui vide d'abord ses tables ; totaux compares ; s'ils sont identiques, bascule (propriete LOGI_ON). Le Sheet n'est pas modifie. */
+function exportLogistique() {
+  const p = PropertiesService.getScriptProperties(), key = logiKey_();
+  if (!key) { Logger.log('PROBLEME - cle LOGI_KEY absente : lancer logiCle() (page Migration Cloudflare, etape 0)'); return; }
+  const on = Number(p.getProperty('LOGI_ON')) || 0;
+  if (on) { Logger.log('RIEN A FAIRE - bascule deja faite le ' + new Date(on) + ' : rien n\'est recopie (les saisies faites depuis sont dans Cloudflare).'); return; }
+  // Worker a jour (route d'import) et nouvelle version de ce script publiee (sinon l'ancien site ecrirait encore dans le Sheet apres la bascule)
+  let ping = null, self = null, why = '';
+  try { ping = JSON.parse(UrlFetchApp.fetch(LOGI_URL + '/ping', { muteHttpExceptions: true }).getContentText()).data; } catch (e) { ping = null; }
+  if (!ping || ping.v !== 'etape-2' || !ping.db || !ping.key) { Logger.log('PROBLEME - Worker krgg-api pas pret : ' + JSON.stringify(ping) + ' (attendu : v etape-2, db et key a true). Attendre 3 min et relancer.'); return; }
+  try {
+    const s = UrlFetchApp.fetch(LOGI_SELF, { muteHttpExceptions: true });
+    why = 'HTTP ' + s.getResponseCode() + ' ' + s.getContentText().slice(0, 150);
+    self = JSON.parse(s.getContentText()).logi;
+  } catch (e) { why = why || String(e); self = null; }
+  if (!self || self.v !== LOGI_V) { Logger.log('PROBLEME - nouvelle version du script pas encore publiee : Deployer > Gerer les deploiements > crayon > Version : Nouvelle version > Deployer, puis relancer exportLogistique(). (Reponse du script publie : ' + why + ')'); return; }
+  try {
+    locked_(function () {
+      if (logiOn_(true)) throw new Error('bascule deja faite');
+      const D = logiDump_();
+      logiPost_({ key: key, import: { step: 'start' } });
+      Object.keys(D.rows).forEach(function (t) { logiSendRows_(key, t, D.rows[t]); });
+      const ck = logiCheck_(D, logiPost_({ key: key, import: { step: 'end' } }));
+      D.notes.forEach(function (n) { ck.lines.push('Note : ' + n); });
+      if (!ck.ok) { Logger.log(ck.lines.join('\n') + '\n\nPROBLEME - totaux differents : bascule annulee, la logistique reste sur le Sheet. Envoyer ce journal a Claude.'); return; }
+      p.setProperty('LOGI_ON', String(Date.now()));
+      LOGI_ON_ = true;
+      Logger.log(ck.lines.join('\n') + '\n\nOK - bascule faite : la logistique est sur Cloudflare (le Sheet des stockpiles n\'est plus ecrit, il reste intact en secours).');
+    });
+  } catch (e) {
+    Logger.log('PROBLEME - ' + ((e && e.message) || e) + ' : bascule annulee, la logistique reste sur le Sheet. Envoyer ce journal a Claude.');
+  }
+}
+
+// les 7 onglets lus comme le script les lit (memes fonctions), colonnes dans l'ordre de la base D1 (IMPORT de worker/src/import.js) ;
+// dates en millisecondes ; contenus et lignes en objets ou tableaux (illisibles : {} ou []). Doublons : comme le script, le premier compte.
+function logiDump_() {
+  const notes = [], R = {};
+  const obj = function (v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  const once = function () { const s = {}; return function (k) { if (Object.prototype.hasOwnProperty.call(s, k)) return false; s[k] = true; return true; }; };
+  let fresh = once();
+  const keys = {};
+  R.piles = [];
+  stockPiles_().forEach(function (p) {
+    if (!fresh(p.id)) { notes.push('stockpile ' + p.id + ' en double (ligne ' + p.row + ') : ignore'); return; }
+    // meme batiment et meme nom qu'un stockpile plus haut : garde a part (les saisies vont au premier, comme dans le script)
+    let k = p.key;
+    if (keys[k]) { let i = 2; while (keys[k + '#' + i]) i++; k = k + '#' + i; notes.push('stockpile ' + p.tab + ' : meme batiment et meme nom qu\'un autre, garde a part'); }
+    keys[k] = true;
+    R.piles.push([p.id, k, p.hex, p.town, p.type, p.name, p.code, p.note, p.x, p.y, p.at, p.savedAt, p.by, p.createdAt, p.createdBy, p.tab,
+      obj(p.items), p.saves, p.role, p.place, p.creator, p.refreshAt, p.refreshBy, p.refreshPrev]);
+  });
+  R.journal = [];
+  stockRows_('Journal').forEach(function (r) {
+    if (!r.some(function (v) { return v !== '' && v !== null; })) return; // ligne videe a la main
+    let ch = {};
+    try { ch = JSON.parse(r[9] || '{}'); } catch (e) { ch = {}; }
+    R.journal.push([R.journal.length + 1, ms_(r[0]), ms_(r[1]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), String(r[6]),
+      Number(r[7]) || 0, Number(r[8]) || 0, obj(ch), Number(r[10]) || 0]);
+  });
+  // objectifs a 0 gardes (caches, comme dans le script) ; en double : celui qui s'affiche (le premier > 0), a la place du premier
+  const gi = {};
+  R.goals = [];
+  stockRows_('Objectifs').forEach(function (r) {
+    const k = String(r[0] || ''), sc = String(r[4] || ''), n = Number(r[1]) || 0, id = k + '|' + sc;
+    if (!k) return; // sans objet : jamais lu par le script
+    const row = [k, sc, n, ms_(r[2]), String(r[3] || '')];
+    if (!Object.prototype.hasOwnProperty.call(gi, id)) { gi[id] = R.goals.length; R.goals.push(row); return; }
+    if (!(R.goals[gi[id]][2] > 0) && n > 0) R.goals[gi[id]] = row;
+    notes.push('objectif ' + k + (sc ? ' ' + sc : '') + ' en double : un seul garde');
+  });
+  fresh = once();
+  R.hexes = [];
+  stockRows_('Hexagones').forEach(function (r) {
+    if (!r[0]) return;
+    const n = stockNorm_(r[0]);
+    if (!fresh(n)) { notes.push('hexagone ' + r[0] + ' en double : le premier est garde'); return; }
+    R.hexes.push([n, String(r[0]), String(r[1] || ''), ms_(r[2]), String(r[3] || '')]);
+  });
+  fresh = once();
+  R.todos = [];
+  todoLists_().forEach(function (x) {
+    if (!fresh(x.id)) { notes.push('todolist ' + x.id + ' en double : la premiere est gardee'); return; }
+    R.todos.push([x.id, x.type, x.title, x.note, x.state, x.from, x.to, x.place, x.lines, x.createdAt, x.createdBy, x.updatedAt, x.updatedBy, x.sentAt, x.doneAt, x.war]);
+  });
+  fresh = once();
+  R.vals = [];
+  todoVals_().forEach(function (v) {
+    if (!fresh(v.id)) { notes.push('validation ' + v.id + ' en double : la premiere est gardee'); return; }
+    R.vals.push([v.id, v.list, v.line, v.q, v.at, v.email, v.pseudo]);
+  });
+  fresh = once();
+  R.orders = [];
+  orders_().forEach(function (x) {
+    if (!fresh(x.id)) { notes.push('commande ' + x.id + ' en double : la premiere est gardee'); return; }
+    const S = x.steps;
+    R.orders.push([x.id, x.state, x.lines, x.due, x.place, x.placeId, x.note, x.createdAt, x.createdBy, x.pseudo, x.updatedAt, x.updatedBy,
+      S.accepted[0], S.accepted[1], S.production[0], S.production[1], S.delivered[0], S.delivered[1], S.cancelled[0], S.cancelled[1], x.reason, x.war]);
+  });
+  return { rows: R, notes: notes };
+}
+
+// lignes d'un onglet envoyees par paquets (texte JSON lu par D1 elle-meme)
+function logiSendRows_(key, t, rows) {
+  let part = [], size = 0, n = 0;
+  const send = function () {
+    if (!part.length) return;
+    n += Number(logiPost_({ key: key, import: { step: 'rows', table: t, rows: JSON.stringify(part) } }).n) || 0;
+    part = []; size = 0;
+  };
+  rows.forEach(function (r) {
+    const s = JSON.stringify(r).length + 1;
+    if (part.length && size + s > LOGI_PART) send();
+    part.push(r); size += s;
+  });
+  send();
+  if (n !== rows.length) throw new Error(t + ' : ' + n + ' lignes ecrites dans Cloudflare sur ' + rows.length);
+}
+
+// totaux du Sheet (lignes envoyees) et de la base D1 (reponse de la fin de l'import) : lignes par table, caisses par objet, journal, validations
+function logiCheck_(D, end) {
+  const R = D.rows, lines = [];
+  const NAMES = { piles: 'Stockpiles', journal: 'Journal', goals: 'Objectifs', hexes: 'Hexagones', todos: 'Todolists', vals: 'Validations', orders: 'Commandes' };
+  let ok = true;
+  const line = function (good, txt) { if (!good) ok = false; lines.push((good ? 'OK     ' : 'ECART  ') + txt); };
+  Object.keys(NAMES).forEach(function (t) {
+    const a = R[t].length, b = Number(end.n && end.n[t]);
+    line(a === b, NAMES[t] + ' : ' + a + ' dans le Sheet, ' + b + ' dans Cloudflare');
+  });
+  const crates = {}, got = end.crates || {}, all = {};
+  R.piles.forEach(function (r) { Object.keys(r[16]).forEach(function (k) { const v = Number(r[16][k]); if (isFinite(v)) crates[k] = (crates[k] || 0) + v; }); });
+  Object.keys(crates).concat(Object.keys(got)).forEach(function (k) { all[k] = true; });
+  const bad = Object.keys(all).filter(function (k) { return (crates[k] || 0) !== (Number(got[k]) || 0); });
+  let total = 0, jc = 0, q = 0;
+  Object.keys(crates).forEach(function (k) { total += crates[k]; });
+  R.journal.forEach(function (r) { jc += r[9]; });
+  R.vals.forEach(function (r) { q += r[3]; });
+  line(!bad.length, 'Caisses par objet : ' + Object.keys(all).length + ' objets, ' + total + ' caisses' + (bad.length ? ' ; ecarts : ' + bad.slice(0, 10).join(', ') : ''));
+  line(jc === Number(end.journalCrates), 'Journal : ' + jc + ' caisses dans le Sheet, ' + end.journalCrates + ' dans Cloudflare');
+  line(q === Number(end.valsQ), 'Validations : ' + q + ' dans le Sheet, ' + end.valsQ + ' dans Cloudflare');
+  return { ok: ok, lines: lines };
+}
+
+// retour au Sheet, seulement en cas de gros probleme, avec LOGI_API vide dans js/config.js. Les saisies faites dans Cloudflare
+// depuis la bascule ne sont pas dans le Sheet (elles restent dans la base D1).
+function logiRetour() {
+  const p = PropertiesService.getScriptProperties(), on = Number(p.getProperty('LOGI_ON')) || 0;
+  if (!on) { Logger.log('RIEN A FAIRE - la logistique est deja sur le Sheet'); return; }
+  p.deleteProperty('LOGI_ON');
+  viderCache();
+  Logger.log('OK - logistique revenue sur le Sheet (bascule du ' + new Date(on) + ' annulee). Vider aussi LOGI_API dans js/config.js. Les saisies faites dans Cloudflare depuis la bascule ne sont pas dans le Sheet.');
+}
 
 /* ---------- Evenements ----------
    Calendrier de la guilde (page Evenements du site) :
@@ -3064,7 +3268,10 @@ function locked_(fn) {
   const l = LockService.getScriptLock();
   l.waitLock(20000);
   LOCKED_ = true;
-  try { return fn(); } finally {
+  try {
+    if (LOGI_W_ && logiOn_(true)) throw new Error('logi_moved'); // bascule faite pendant l'attente du verrou : plus rien n'est ecrit dans le Sheet
+    return fn();
+  } finally {
     try { SpreadsheetApp.flush(); flushDirty_(); } catch (e) { console.warn('Cache : ' + e); }
     LOCKED_ = false;
     l.releaseLock();
