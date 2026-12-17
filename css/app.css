@@ -2180,6 +2180,13 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .nmb .gchev svg{width:15px;height:15px;transition:transform .15s}
 .nmb.open .gchev svg{transform:rotate(180deg)}
 .shell:not(.open) .nmore,.shell:not(.open) .nedh,.shell:not(.open) .nedf,.shell:not(.open) .ngrip,.shell:not(.open) .nchk{display:none}
+/* hexagone rangé dans le groupe (hors Stockpile all) : icône à la couleur de son type aussi */
+.nav a.nhx[class*=" r-"]>svg:first-child{color:var(--rc);stroke-width:2.1}
+/* menu replié : un outil rangé dans le sous-menu Stockpile all reste affiché (icône) ; pas de pastille de fraîcheur */
+.shell:not(.open) #nstock{display:flex;flex-direction:column;align-items:center}
+.shell:not(.open) #nstock>.nit:not([data-k="todo"]):not([data-k="costs"]):not([data-k="tech"]){display:none}
+.shell:not(.open) #nstock a{width:46px;height:46px}
+.shell:not(.open) .nav .nf{display:none}
 
 /* ---------- évènements : calendrier de la guilde (Discord + site). Une couleur par type, en dégradé comme les todolists
    (clair en haut à gauche, foncé en bas à droite) ; le type se montre par son icône dans une case ; pas de bordure de couleur ---------- */

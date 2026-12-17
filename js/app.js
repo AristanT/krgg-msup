@@ -522,7 +522,7 @@ function shell() {
   if (!S.lgDoc) {   // une seule fois : un clic ailleurs ou Échap ferme le choix de la langue
     S.lgDoc = true;
     document.addEventListener('click', e => { if (!e.target.closest('.lgsel')) langPop(false); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') langPop(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { langPop(false); if (S.navEdit) navEditSet(false); } });   // Échap : aussi fin du rangement du menu
   }
   // Logistique : engrenage (rangement), villes d'un hexagone, « Voir plus », cases à cocher, glisser (souris : toute la ligne ; doigt : la poignée)
   $('#nset').addEventListener('click', () => navEditSet(!S.navEdit));
@@ -536,12 +536,13 @@ function shell() {
   warChip(); syncLabel(); stockNav(); todoNav(); orderNav();
 }
 /* ---------- menu Logistique rangé par chacun (engrenage sur la ligne Logistique, groupe ouvert) ----------
-   Réglage gardé dans le navigateur (krgg.navlogi) : top = ordre des outils (todo, stock, costs, tech) ; sk = ordre du sous-menu
-   Stockpile all (liste, stats, h:<hexagone>) ; hide = hexagones décochés, rangés dans « Voir plus » en bas de Logistique.
-   Jamais réglé : ordre par défaut, hexagones par type (Front > Midline > Backline > Zone de farm > aucun type), puis par nom. */
+   Chaque ligne (Todolist, Coûts de production, Scanner tech, Liste, Statistiques, hexagones) va où on veut : dans le groupe
+   Logistique ou dans le sous-menu Stockpile all (Stockpile all lui-même reste dans le groupe). Réglage gardé dans le navigateur
+   (krgg.navlogi) : top = lignes du groupe dans l'ordre ; sk = lignes du sous-menu Stockpile all ; hide = hexagones décochés,
+   rangés dans « Voir plus » en bas de Logistique. Jamais réglé : outils dans le groupe ; Liste, Statistiques et hexagones dans
+   Stockpile all, hexagones par type (Front > Midline > Backline > Zone de farm > aucun type), puis par nom. */
 const NAVK = 'krgg.navlogi';
 const ROLE_RANK = { front: 0, mid: 1, back: 2, farm: 3 };
-const LOGI_TOP = () => ['todo', ...(stockOn() ? ['stock'] : []), 'costs', 'tech'];
 const NF = ['', ' f1', ' f2'];   // pastille de fraîcheur : aucune, orange (saisie de plus de 12 h), rouge (plus de 24 h)
 function navPref() {
   const p = S.navPref || {}, a = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
@@ -552,63 +553,68 @@ function navKeep(p) {
   try { if (p.top.length || p.sk.length || p.hide.length) localStorage.setItem(NAVK, JSON.stringify(p)); else localStorage.removeItem(NAVK); }
   catch (e) { /* stockage refusé : seulement pour cette visite */ }
 }
-// ordre gardé (sans les entrées disparues) ; une entrée nouvelle (nouvel hexagone) se place après sa voisine de l'ordre par défaut
-function arrange(def, saved) {
-  if (!saved.length) return def.slice();
-  const have = new Set(def), out = [...new Set(saved.filter(k => have.has(k)))];
-  def.forEach((k, i) => {
-    if (out.includes(k)) return;
-    let j = -1;
-    for (let p = i - 1; p >= 0 && j < 0; p--) j = out.indexOf(def[p]);
-    out.splice(j + 1, 0, k);
+// ordre affiché : top (groupe) et sk (sous-menu Stockpile all) ; hx : hexagones par clé « h:<slug> ». Lignes disparues ignorées ;
+// ligne nouvelle (nouvel hexagone…) : juste après sa voisine de l'ordre par défaut, là où cette voisine est rangée
+function logiOrder() {
+  const st = stockOn(), rank = r => ROLE_RANK[r] ?? 4;
+  const hs = st ? SK.tree().map((h, i) => ({ h, i })).sort((a, b) => rank(a.h.role) - rank(b.h.role) || a.i - b.i).map(x => x.h) : [];
+  const hx = new Map(hs.map(h => ['h:' + h.slug, h]));
+  const dTop = ['todo', ...(st ? ['stock'] : []), 'costs', 'tech'], dSk = st ? ['liste', 'stats', ...hx.keys()] : [];
+  const p = navPref();
+  if (!p.top.length && !p.sk.length) return { top: dTop, sk: dSk, hx };
+  const all = new Set([...dTop, ...dSk]), seen = new Set(), keep = a => a.filter(k => all.has(k) && !seen.has(k) && !!seen.add(k));
+  // Stockpile all absent : les lignes rangées dedans prennent sa place dans le groupe
+  const top = keep(st ? p.top : p.top.flatMap(k => k === 'stock' ? p.sk : [k])), sk = keep(st ? p.sk.filter(k => k !== 'stock') : []);
+  const add = (def, home) => def.forEach((k, i) => {
+    if (seen.has(k)) return;
+    let at = home, j = -1;
+    for (let q = i - 1; q >= 0; q--) { const w = top.includes(def[q]) ? top : sk.includes(def[q]) ? sk : null; if (w) { at = w; j = w.indexOf(def[q]); break; } }
+    if (k === 'stock' && at !== top) { at = top; j = top.length - 1; }
+    at.splice(j + 1, 0, k); seen.add(k);
   });
-  return out;
+  add(dTop, top); add(dSk, sk);
+  return { top, sk, hx };
 }
 // poignée d'une ligne (visible pendant le rangement) : glisser, ou flèches haut et bas au clavier
 const grip = name => `<button type="button" class="ngrip" title="${te('nav.moveT')}" aria-label="${te('nav.move', { t: name })}">${I.grip}</button>`;
-// corps du groupe Logistique : aide du rangement, outils dans l'ordre choisi, « Voir plus », boutons Par défaut et Terminé
+// une ligne du groupe Logistique ; ins : dans le sous-menu Stockpile all (décalée d'un cran)
+function logiUnit(k, ins, L, ed, hid) {
+  const c = ins ? 'nchild' : '';
+  if (k === 'todo') return `<div class="nrow nit" data-k="todo"><a href="#/todo" data-p="todo" data-r="todo" class="${c}" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.todo'))}</div>`;
+  if (k === 'costs' || k === 'tech') return `<div class="nrow nit" data-k="${k}">${navLink(k, 'nav.' + k, k, c)}${grip(t('nav.' + k))}</div>`;
+  if (k === 'liste') return `<div class="nrow nit" data-k="liste"><a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="${c}" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>${grip(t('sk.rf.nav'))}</div>`;
+  if (k === 'stats') return `<div class="nrow nit" data-k="stats"><a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="${c}" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>${grip(t('sk.stats'))}</div>`;
+  if (k === 'stock') return `<div class="ngrp nit" id="ngstock" data-k="stock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.stock'))}</div>`
+    + `<div class="nsub" id="nstock">${L.sk.filter(x => ed || !hid.has(x)).map(x => logiUnit(x, true, L, ed, hid)).join('')}</div></div>`;
+  const h = L.hx.get(k);
+  return h ? hexNav(h, ed, ed && hid.has(k), ins) : '';   // décoché : grisé pendant le rangement seulement
+}
+// corps du groupe Logistique : aide du rangement, lignes dans l'ordre choisi, « Voir plus » (hexagones décochés), Par défaut et Terminé
 function logiHTML() {
-  const U = {
-    todo: `<div class="nrow nit" data-k="todo"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.todo'))}</div>`,
-    stock: `<div class="ngrp nit" id="ngstock" data-k="stock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.stock'))}</div><div class="nsub" id="nstock"></div></div>`,
-    costs: `<div class="nrow nit" data-k="costs">${navLink('costs', 'nav.costs')}${grip(t('nav.costs'))}</div>`,
-    tech: `<div class="nrow nit" data-k="tech">${navLink('tech', 'nav.tech')}${grip(t('nav.tech'))}</div>`
-  };
-  return `<p class="nedh">${te('nav.setHint')}</p>` + arrange(LOGI_TOP(), navPref().top).map(k => U[k]).join('')
-    + `<div class="nmore" id="nmore"></div><div class="nedf"><button type="button" class="nedb" data-ned="reset" title="${te('nav.setResetT')}">${I.undo}<span>${te('nav.setReset')}</span></button>`
+  const ed = S.navEdit, L = logiOrder(), hid = new Set(navPref().hide);
+  const hk = ed ? [] : L.top.flatMap(k => k === 'stock' ? L.sk : [k]).filter(k => hid.has(k) && L.hx.has(k)), open = S.navMore;
+  const f = Math.max(0, ...hk.map(k => L.hx.get(k).f));
+  const more = hk.length ? `<div class="nrow"><button type="button" class="nmb${open ? ' open' : ''}" id="nmb" aria-expanded="${open}" title="${te(hk.length > 1 ? 'nav.moreT' : 'nav.moreT1', { n: hk.length })}">${I.more}<span>${te(open ? 'nav.less' : 'nav.more')}</span><em class="nmc">${hk.length}</em><i class="nf${NF[f]}"></i><i class="gchev">${I.chev}</i></button></div>`
+    + (open ? `<div class="nsub nmsub">${hk.map(k => hexNav(L.hx.get(k), false, false, true)).join('')}</div>` : '') : '';
+  return `<p class="nedh">${te('nav.setHint')}</p>` + L.top.filter(k => ed || !hid.has(k)).map(k => logiUnit(k, false, L, ed, hid)).join('')
+    + `<div class="nmore" id="nmore">${more}</div><div class="nedf"><button type="button" class="nedb" data-ned="reset" title="${te('nav.setResetT')}">${I.undo}<span>${te('nav.setReset')}</span></button>`
     + `<button type="button" class="nedb on" data-ned="done">${I.check}<span>${te('nav.setDone')}</span></button></div>`;
 }
-// un hexagone du sous-menu Stockpile all (icône de son type) ; ed : rangement (case à cocher et poignée, villes repliées) ; off : décoché
-function hexNav(h, ed, off) {
+// un hexagone (icône de son type) ; ed : rangement (case à cocher et poignée, villes repliées) ; off : décoché ; ins : dans Stockpile all
+function hexNav(h, ed, off, ins) {
   const open = !ed && S.navHex === h.slug, k = 'h:' + h.slug;
   const tip = h.role ? h.name + ' · ' + t('sk.role.' + h.role) : h.name;
-  return `<div class="nhex nit${open ? ' open' : ''}${off ? ' off' : ''}" data-k="${esc(k)}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild${h.role ? ' r-' + h.role : ''}" title="${esc(tip)}">${h.role ? SK.roleSvg(h.role) : I.hexs}<span>${esc(h.name)}</span><i class="nf${NF[h.f]}"></i></a>`
+  return `<div class="nhex nit${open ? ' open' : ''}${off ? ' off' : ''}" data-k="${esc(k)}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nhx${ins ? ' nchild' : ''}${h.role ? ' r-' + h.role : ''}" title="${esc(tip)}">${h.role ? SK.roleSvg(h.role) : I.hexs}<span>${esc(h.name)}</span><i class="nf${NF[h.f]}"></i></a>`
     + (ed ? `<button type="button" class="nchk" data-hk="${esc(k)}" role="checkbox" aria-checked="${!off}" title="${te(off ? 'nav.showT' : 'nav.hideT', { h: h.name })}" aria-label="${te('nav.showL', { h: h.name })}">${I.check}</button>${grip(h.name)}`
       : `<button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button>`)
-    + `</div>${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${NF[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
+    + `</div>${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="${ins ? 'nchild2' : 'nchild'}" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${NF[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
 }
-// sous-menu Stockpile all : liste (refresh ; pastille : stockpiles réservés à rafraîchir d'urgence), statistiques, hexagones (type de l'hexagone),
-// villes de l'hexagone ouvert (pastille si une saisie est périmée) ; hexagones décochés : « Voir plus » (pire pastille de fraîcheur sur la ligne)
+// groupe Logistique redessiné (données des stockpiles, rangement, villes d'un hexagone, « Voir plus ») : pastilles, page ouverte
 function stockNav() {
-  const box = $('#nstock'); if (!box) return;
+  const gb = $('.grp[data-g="logi"] .gb'); if (!gb) return;
   if (S.navDrag) { S.navLater = true; return; }   // glisser en cours : redessiné au lâcher
-  const ed = S.navEdit, pref = navPref(), hid = new Set(pref.hide), rank = r => ROLE_RANK[r] ?? 4;
-  const hx = SK.tree().map((h, i) => ({ h, i })).sort((a, b) => rank(a.h.role) - rank(b.h.role) || a.i - b.i).map(x => x.h);
-  const U = {
-    liste: `<div class="nrow nit" data-k="liste"><a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="nchild" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>${grip(t('sk.rf.nav'))}</div>`,
-    stats: `<div class="nrow nit" data-k="stats"><a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>${grip(t('sk.stats'))}</div>`
-  };
-  hx.forEach(h => { U['h:' + h.slug] = hexNav(h, ed, ed && hid.has('h:' + h.slug)); });   // décoché : grisé pendant le rangement seulement
-  const order = arrange(['liste', 'stats', ...hx.map(h => 'h:' + h.slug)], pref.sk);
-  box.innerHTML = order.filter(k => ed || !hid.has(k)).map(k => U[k]).join('');
-  const more = $('#nmore');
-  if (more) {
-    const hk = ed ? [] : order.filter(k => hid.has(k)), f = Math.max(0, ...hx.filter(h => hid.has('h:' + h.slug)).map(h => h.f)), open = S.navMore;
-    more.innerHTML = hk.length ? `<div class="nrow"><button type="button" class="nmb${open ? ' open' : ''}" id="nmb" aria-expanded="${open}" title="${te(hk.length > 1 ? 'nav.moreT' : 'nav.moreT1', { n: hk.length })}">${I.more}<span>${te(open ? 'nav.less' : 'nav.more')}</span><em class="nmc">${hk.length}</em><i class="nf${NF[f]}"></i><i class="gchev">${I.chev}</i></button></div>`
-      + (open ? `<div class="nsub nmsub">${hk.map(k => U[k]).join('')}</div>` : '') : '';
-  }
-  refreshNav();
-  markNav();
+  gb.innerHTML = logiHTML();
+  todoBadge(); refreshNav(); markNav();
 }
 // hexagone décoché ? (ouvert depuis l'accueil, la Liste… : « Voir plus » s'ouvre pour le montrer)
 const navHidden = slug => !!slug && navPref().hide.includes('h:' + slug);
@@ -626,7 +632,7 @@ function navClick(e) {
   if (h) { e.preventDefault(); const s = h.dataset.hx; S.navHex = S.navHex === s ? '' : s; stockNav(); return; }
   if (x.closest('#nmb')) { S.navMore = !S.navMore; stockNav(); }
 }
-// rangement du menu Logistique (engrenage) : poignées, cases à cocher des hexagones, tous les hexagones dans la liste, Par défaut et Terminé
+// rangement du menu Logistique (engrenage) : poignées, cases à cocher des hexagones, tous les hexagones affichés, Par défaut et Terminé
 function navEditSet(on) {
   on = !!on; if (S.navEdit === on) return;
   S.navEdit = on;
@@ -644,19 +650,67 @@ function navHide(k) {
 }
 function navReset() {
   navKeep({ top: [], sk: [], hide: [] });
-  const gb = $('.grp[data-g="logi"] .gb'), m = $('#nmore');
-  if (gb && m) LOGI_TOP().forEach(k => { const u = navUnits(gb).find(x => x.dataset.k === k); if (u) gb.insertBefore(u, m); });
   stockNav();
+  const b = $('.nedb[data-ned="reset"]'); if (b) b.focus();
   toast(t('nav.setResetDone'));
 }
-const navUnits = box => [...box.children].filter(x => x.classList.contains('nit'));
-// ordre d'une liste après un déplacement : outils (top) ou sous-menu Stockpile all (sk)
-function navStore(box) {
-  const ks = navUnits(box).map(x => x.dataset.k), p = navPref();
-  navKeep(box.id === 'nstock' ? { ...p, sk: ks } : { ...p, top: ks });
+const navUnits = box => box ? [...box.children].filter(x => x.classList.contains('nit')) : [];
+const navHead = u => u.classList.contains('nrow') ? u : u.firstElementChild;   // ligne de titre d'une ligne déplaçable
+const navNext = (u, skip) => { let x = u.nextElementSibling; while (x && (!x.classList.contains('nit') || x === skip)) x = x.nextElementSibling; return x; };
+// ordre après un déplacement : lignes du groupe (top) et du sous-menu Stockpile all (sk)
+function navStore() {
+  const gb = $('.grp[data-g="logi"] .gb'), st = $('#nstock'), p = navPref();
+  navKeep({ ...p, top: navUnits(gb).map(x => x.dataset.k), sk: st ? navUnits(st).map(x => x.dataset.k) : p.sk });
 }
-// glisser : la ligne suit le pointeur, les autres s'écartent ; elle se place avant la 1re ligne dont le milieu de la ligne de titre est sous le pointeur ;
-// le menu défile tout seul près de ses bords
+// ligne passée du groupe au sous-menu Stockpile all (ou l'inverse) : décalée d'un cran
+function navLevel(u) {
+  if (u.dataset.k === 'stock') return;
+  const a = navHead(u).querySelector(':scope > a');
+  if (a) a.classList.toggle('nchild', u.parentElement.id === 'nstock');
+}
+// déplace la ligne saisie à l'emplacement T ({ box : groupe ou sous-menu, before : ligne suivante, null = à la fin }) ; false si elle y est déjà
+function navPut(u, gb, T) {
+  if (!T || (u.parentElement === T.box && navNext(u, u) === T.before)) return false;
+  if (T.before) T.before.before(u);
+  else if (T.box === gb) gb.insertBefore(u, $('#nmore', gb));
+  else T.box.appendChild(u);
+  navLevel(u);
+  return true;
+}
+// emplacement visé par le pointeur : R = ligne de titre sous le pointeur ; moitié haute : avant R ; moitié basse : après R
+// (après Stockpile all : en tête de son sous-menu). Stockpile all saisi : seulement entre les lignes du groupe
+function navTarget(d) {
+  const rows = [];
+  for (const u of navUnits(d.gb)) {
+    if (u === d.u) continue;
+    rows.push(u);
+    if (u.dataset.k === 'stock' && d.u.dataset.k !== 'stock') navUnits($('#nstock', u)).forEach(c => { if (c !== d.u) rows.push(c); });
+  }
+  if (!rows.length) return null;
+  let R = null;
+  for (const r of rows) { if (d.top(navHead(r)) <= d.y) R = r; else break; }
+  if (!R) return { box: rows[0].parentElement, before: rows[0] };
+  const h = navHead(R);
+  if (d.y < d.top(h) + h.offsetHeight / 2) return { box: R.parentElement, before: R };
+  if (R.dataset.k === 'stock' && d.u.dataset.k !== 'stock') { const st = $('#nstock', R); return { box: st, before: navUnits(st).find(x => x !== d.u) || null }; }
+  return { box: R.parentElement, before: navNext(R, d.u) };
+}
+// emplacements possibles dans l'ordre de l'écran (clavier : un cran plus haut ou plus bas)
+function navSlots(u, gb) {
+  const out = [];
+  for (const x of navUnits(gb)) {
+    if (x === u) continue;
+    out.push({ box: gb, before: x });
+    if (x.dataset.k === 'stock' && u.dataset.k !== 'stock') {
+      const st = $('#nstock', x);
+      navUnits(st).forEach(c => { if (c !== u) out.push({ box: st, before: c }); });
+      out.push({ box: st, before: null });
+    }
+  }
+  out.push({ box: gb, before: null });
+  return out;
+}
+// glisser : la ligne suit le pointeur sans sortir du groupe, les autres s'écartent ; le menu défile tout seul près de ses bords
 function navDown(e) {
   if (!S.navEdit || S.navDrag || e.button !== 0) return;
   const g = e.target.closest('.grp.ed');
@@ -664,8 +718,8 @@ function navDown(e) {
   const hd = e.target.closest('.ngrip');
   if (e.pointerType !== 'mouse' && !hd) return;   // au doigt : seulement par la poignée (le reste fait défiler le menu)
   const row = e.target.closest('.nrow'), u = row && row.closest('.nit');
-  if (!u || !g.contains(u) || (row !== u && row.parentElement !== u)) return;
-  S.navDrag = { u, box: u.parentElement, id: e.pointerId, y0: e.clientY, y: e.clientY, on: false };
+  if (!u || !g.contains(u) || navHead(u) !== row) return;   // la ligne de titre de l'élément (pas une ville)
+  S.navDrag = { u, g, gb: $('.gb', g), id: e.pointerId, y0: e.clientY, y: e.clientY, on: false };
   try { (hd || row).setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà relâché */ }
   addEventListener('pointermove', navMove, { passive: false });
   addEventListener('pointerup', navUp);
@@ -676,12 +730,12 @@ function navMove(e) {
   d.y = e.clientY;
   if (!d.on) {
     if (Math.abs(d.y - d.y0) < 5) return;
-    d.on = true; d.sc = $('.rail'); d.g = d.u.closest('.grp');
+    d.on = true; d.sc = $('.rail');
     d.off = d.y0 - d.u.getBoundingClientRect().top;
     d.u.classList.add('drag'); document.body.classList.add('ndrag');
-    const tick = () => {   // défilement près des bords du menu, tant que la liste n'est pas entièrement visible de ce côté
+    const tick = () => {   // défilement près des bords du menu, tant que le groupe n'est pas entièrement visible de ce côté
       if (S.navDrag !== d) return;
-      const r = d.sc.getBoundingClientRect(), z = 44, all = navUnits(d.box), a = all[0].getBoundingClientRect(), b = all[all.length - 1].getBoundingClientRect();
+      const r = d.sc.getBoundingClientRect(), z = 44, all = navUnits(d.gb), a = all[0].getBoundingClientRect(), b = all[all.length - 1].getBoundingClientRect();
       let v = d.y < r.top + z ? -Math.ceil((r.top + z - d.y) / 5) : d.y > r.bottom - z ? Math.ceil((d.y - r.bottom + z) / 5) : 0;
       if ((v < 0 && a.top >= r.top + 8) || (v > 0 && b.bottom <= r.bottom - 8)) v = 0;
       if (v) { const s0 = d.sc.scrollTop; d.sc.scrollTop += v; if (d.sc.scrollTop !== s0) navPlace(d); }
@@ -693,20 +747,15 @@ function navMove(e) {
   navPlace(d);
 }
 function navPlace(d) {
-  const gt = d.g.getBoundingClientRect().top, top = el => gt + el.offsetTop;   // position sans les animations en cours
-  const head = el => el.classList.contains('nrow') ? el.offsetHeight : el.firstElementChild.offsetHeight;
-  const sib = navUnits(d.box).filter(x => x !== d.u);
-  if (sib.length) {
-    const before = sib.find(s => d.y < top(s) + head(s) / 2) || null, all = navUnits(d.box), next = all[all.indexOf(d.u) + 1] || null;
-    if (before !== next) {
-      const old = new Map(sib.map(s => [s, top(s)]));
-      if (before) before.before(d.u); else sib[sib.length - 1].after(d.u);
-      sib.forEach(s => { const dy = old.get(s) - top(s); if (dy) s.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 150, easing: 'ease-out' }); });
-    }
-  }
-  // la ligne saisie suit le pointeur sans sortir de sa liste
-  const all = navUnits(d.box), lo = top(all[0]), hi = top(all[all.length - 1]) + all[all.length - 1].offsetHeight - d.u.offsetHeight;
-  d.u.style.transform = `translateY(${Math.min(hi, Math.max(lo, d.y - d.off)) - top(d.u)}px)`;
+  // position dans la page sans les animations en cours : offsetTop additionnés jusqu'au groupe (une ligne qui s'anime
+  // devient le repère de ses lignes intérieures, son propre décalage animé ne compte pas)
+  const gt = d.g.getBoundingClientRect().top;
+  d.top = el => { let y = 0; for (let x = el; x && x !== d.g; x = x.offsetParent) y += x.offsetTop; return gt + y; };
+  const others = $$('.nit', d.gb).filter(x => x !== d.u), old = new Map(others.map(s => [s, d.top(s)]));
+  if (navPut(d.u, d.gb, navTarget(d))) others.forEach(s => { const dy = old.get(s) - d.top(s); if (dy) s.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 150, easing: 'ease-out' }); });
+  // la ligne saisie suit le pointeur sans sortir du groupe
+  const all = navUnits(d.gb), last = all[all.length - 1], lo = d.top(all[0]), hi = d.top(last) + last.offsetHeight - d.u.offsetHeight;
+  d.u.style.transform = `translateY(${Math.min(hi, Math.max(lo, d.y - d.off)) - d.top(d.u)}px)`;
 }
 function navUp(e) {
   const d = S.navDrag; if (!d || e.pointerId !== d.id) return;
@@ -718,21 +767,21 @@ function navUp(e) {
     d.u.style.transform = ''; d.u.classList.remove('drag'); document.body.classList.remove('ndrag');
     if (tf) d.u.animate([{ transform: tf }, { transform: 'translateY(0)' }], { duration: 140, easing: 'ease-out' });
     S.navNoClick = Date.now() + 300;   // le clic qui suit le lâcher ne coche ni ne décoche rien
-    navStore(d.box);
+    navStore();
   }
   if (S.navLater) { S.navLater = false; stockNav(); }
 }
-// clavier : flèches haut et bas sur une poignée (déplace la ligne d'un cran), Échap termine le rangement
+// clavier : flèches haut et bas sur une poignée (un emplacement plus haut ou plus bas, sous-menu Stockpile all compris) ; Échap : voir shell()
 function navKey(e) {
   if (!S.navEdit) return;
-  if (e.key === 'Escape') { navEditSet(false); $('#nset').focus(); return; }
   const hd = e.target.closest('.ngrip');
   if (!hd || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
-  const u = hd.closest('.nit'), all = navUnits(u.parentElement), j = all.indexOf(u) + (e.key === 'ArrowUp' ? -1 : 1);
-  if (j < 0 || j >= all.length) return;
-  if (e.key === 'ArrowUp') all[j].before(u); else all[j].after(u);
-  navStore(u.parentElement);
+  const u = hd.closest('.nit'), gb = u.closest('.gb'), sl = navSlots(u, gb), nx = navNext(u, u);
+  const i = sl.findIndex(s => s.box === u.parentElement && s.before === nx), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+  if (i < 0 || j < 0 || j >= sl.length) return;
+  navPut(u, gb, sl[j]);
+  navStore();
   hd.focus();
 }
 function refreshNav() {
@@ -745,7 +794,7 @@ function refreshNav() {
 function markNav() {
   const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
   $$('.rail a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
-  $$('.nav .ngrp').forEach(g => g.classList.toggle('in', !!g.querySelector('a.on')));
+  $$('.nav .ngrp').forEach(g => g.classList.toggle('in', $$('a.on', g).some(a => !a.closest('.nit[data-k="todo"], .nit[data-k="costs"], .nit[data-k="tech"]'))));
   // catégorie de la page ouverte : titre en couleur, groupe ouvert à chaque changement de page
   const pg = PGRP[S.page] || '';
   $$('.nav .grp').forEach(g => g.classList.toggle('in', g.dataset.g === pg));
@@ -778,12 +827,15 @@ function langPop(v) {
 }
 // nombre de todolists en cours dans le menu (rouge s'il y a de l'urgent)
 function todoNav() {
+  todoBadge();
+  if (S.page === 'home' && $('#view .home')) pageHome();
+}
+function todoBadge() {
   const el = $('#ntodo'); if (!el) return;
   const n = TD.count();
   el.hidden = !n; el.textContent = n; el.classList.toggle('urg', TD.urgent());
   el.setAttribute('aria-label', t('td.nOpen', { n }));
   grpBadges();
-  if (S.page === 'home' && $('#view .home')) pageHome();
 }
 // commandes Facilities à traiter dans le menu (admins ; rouge si une date souhaitée est à moins de 6 h ou dépassée)
 function orderNav() {
