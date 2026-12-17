@@ -13,7 +13,7 @@ import { FULL } from './tech.js';
 export const TREES = ['armes', 'vehicules'];
 export const TREE_IMG = { armes: 'img/tech-armes.png', vehicules: 'img/stock-cat/Vehicles.png' };   // icônes des onglets de l'arbre tech du jeu
 export const SOON_PCT = 50, SOON_H = 12, FRESH_H = 30;
-export const AHEAD = 3;       // le jeu montre 3 tiers d'avance : la page Admin propose de les renseigner
+export const AHEAD = 3;       // page Admin : au moins le tier en cours + 3 (puis un tier vide de plus tant qu'il reste des techs à placer : topTier)
 const MAX_PICK = 40;          // techs au plus par tier (comme le script)
 const GROUPS = [...SK.CATS, 'none'];   // catégories des stockpiles, puis les techs hors stockpile (construites sur place, grands navires…)
 const SV = {
@@ -88,6 +88,21 @@ export function list(fac, tree) {
 export function chips(ids, fac, max = 99) {
   const L = (ids || []).map(id => tech(id, fac)).filter(Boolean), shown = L.slice(0, max), more = L.length - shown.length;
   return `<span class="tk-chips">${shown.map(e => `<span class="tk-c${e.sp || !e.keys.length ? ' nc' : ''}" tabindex="0" data-tv="${esc(name(e))}" data-tip="${esc(detail(e))}" aria-label="${esc(name(e))}">${icon(e)}</span>`).join('')}${more > 0 ? `<span class="tk-more">+${more}</span>` : ''}</span>`;
+}
+
+// techs d'un arbre (faction du régiment) placées dans aucun tier de la guerre (une tech rangée par le jeu dans l'autre arbre compte comme placée)
+export function unplaced(tiers, fac, tree) {
+  const used = new Set((tiers || []).flatMap(x => x.techs));
+  return list(fac, tree).filter(e => !used.has(e.id));
+}
+// page Admin : nombre de tiers affichés pour un arbre. Tant qu'il reste des techs à placer : au moins le tier en cours + AHEAD,
+// et toujours un tier vide après le dernier renseigné (les arbres n'ont pas tous le même nombre de tiers : 12 et 13 à la guerre 120).
+// Toutes placées : jusqu'au dernier tier renseigné (ou au tier en cours). max au plus.
+export function topTier(rows, tiers, fac, tree, max) {
+  const st = treeState(rows || [], tree), cur = st ? st.cur : 0;
+  const def = Math.max(0, ...(tiers || []).filter(x => x.tree === tree).map(x => x.tier));
+  const top = unplaced(tiers, fac, tree).length ? Math.max(cur + AHEAD, AHEAD, def + 1) : Math.max(cur, def);
+  return Math.min(max, top);
 }
 
 /* ---------- état de l'arbre d'après les relevés ---------- */

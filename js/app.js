@@ -2983,14 +2983,14 @@ function bfBind() {
    jusqu'à 3 tiers d'avance (le jeu les montre). Une tech placée ici quitte le tier où elle était. Techs de la faction du régiment. */
 function tkHTML() {
   const L = S.techLog, fac = S.war.faction || 'W';
-  const head = `<div class="in"><h3>${te('ar.adm', { n: S.war.n || '?' })}</h3><p>${te('ar.admT', { f: t('fac.' + fac), n: AR.AHEAD })}</p>`;
+  const head = `<div class="in"><h3>${te('ar.adm', { n: S.war.n || '?' })}</h3><p>${te('ar.admT', { f: t('fac.' + fac), m: TIERS })}</p>`;
   if (!L.rows || !AR.ready()) return head + `<p class="empty">${L.err ? esc(L.err) : '…'}</p></div>`;
   if (!L.tiers) return head + `<p class="empty">${te('ar.oldScript')}</p></div>`;
   return head + `<div class="tk-adm">${TREES.map(tree => tkTree(tree, fac)).join('')}</div></div>`;
 }
 function tkTree(tree, fac) {
   const L = S.techLog, st = AR.treeState(L.rows, tree), un = AR.unlocks(L.rows, tree), cur = st ? st.cur : 0;
-  const top = Math.min(TIERS, Math.max(cur + AR.AHEAD, AR.AHEAD, ...L.tiers.filter(x => x.tree === tree).map(x => x.tier)));
+  const top = AR.topTier(L.rows, L.tiers, fac, tree, TIERS), left = AR.unplaced(L.tiers, fac, tree);
   const rows = Array.from({ length: top }, (_, i) => i + 1).map(k => {
     const x = AR.tierOf(L.tiers, tree, k), at = un.get(k), state = at ? 'done' : k === cur ? 'cur' : 'next';
     const sub = at ? t('ar.st.done', { ago: ago(at) }) : k === cur ? t('ar.st.cur', { p: pct3(st.last.pct) }) : t('ar.st.next');
@@ -2999,7 +2999,14 @@ function tkTree(tree, fac) {
       <button type="button" class="icon-btn" data-tke="${tree}:${k}" title="${te(x ? 'ar.edit' : 'ar.fill')}" aria-label="${te(x ? 'ar.edit' : 'ar.fill')} · ${esc(tierName(tree, k))}">${x ? I.pencil : I.plus}</button></li>`;
   }).join('');
   return `<article class="tk-at t-${tree}"><header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>${cur ? `<span class="ttier" title="${te('tech.cur')}">T${cur}</span>` : ''}</header>
-    <ol class="tk-al">${rows}</ol></article>`;
+    <ol class="tk-al">${rows}</ol>${tkLeft(left)}</article>`;
+}
+// sous la liste : techs de l'arbre pas encore placées (noms au survol), d'où le tier vide de plus
+function tkLeft(L) {
+  if (!L.length) return `<p class="tk-lf">${te('ar.leftNone')}</p>`;
+  const max = 24, names = L.slice(0, max).map(e => AR.name(e)).join(', ') + (L.length > max ? ` +${L.length - max}` : '');
+  const txt = t(L.length > 1 ? 'ar.leftN' : 'ar.left1', { n: L.length });
+  return `<p class="tk-lf"><span tabindex="0" data-tv="${esc(txt)}" data-tip="${esc(names)}">${esc(txt)}</span></p>`;
 }
 function tkDraw() {
   const box = $('#tkbox'); if (!box || S.page !== 'admin') return;
