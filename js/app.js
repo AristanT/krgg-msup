@@ -11,6 +11,7 @@ import * as TD from './todo.js';
 import * as IN from './intel.js';
 import * as CM from './commandes.js';
 import * as EV from './events.js';
+import * as AR from './arbre.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -234,8 +235,9 @@ async function boot() {
   try { [S.meta, S.tiles] = await Promise.all(['data/map.json', 'data/tiles.json'].map(u => fetch(u).then(r => r.json()))); }
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
-  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows, todoStats: TD.statRows });
+  SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows, todoStats: TD.statRows, techNews });
   CV.init({ toast, bindTips });
+  AR.init({ toast, bindTips });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
   EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
@@ -251,7 +253,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'tech') techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); if (S.page === 'events') EV.refresh(); meCheck(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (techPage()) techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); if (S.page === 'events') EV.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -336,6 +338,7 @@ function enter() {
   (first ? Promise.resolve().then(() => gotList(first)) : sync()).then(route);
   // stockpiles et todolists : derniers gardés dans le navigateur affichés tout de suite, puis ceux du script
   if (stockOn()) { SK.prime().then(ok => { if (ok) stockData(); }); SK.load().then(stockData).catch(() => {}); }
+  techPrime();
   TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
   // commandes Facilities : chargées au démarrage pour les admins (pastille du menu), sinon à l'ouverture de leur page
   if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
@@ -351,7 +354,7 @@ function enter() {
     n++;
     if (S.apiV >= 2 || n % 2 === 0) sync();
     if (n % 2) return;
-    if (S.page === 'tech') techLogLoad(true).catch(() => {});
+    if (techPage()) techLogLoad(true).catch(() => {});
     if (S.page === 'stock') SK.refresh(); else if (stockOn() && SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
     if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
     if (S.page === 'order') CM.refresh(); else if (isAdmin() && CM.age() > 18e4) CM.load(true).then(orderNav).catch(() => {});
@@ -667,7 +670,7 @@ const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 // coûts de production : toute la page est dans js/couts.js
 function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S.query, stock: stockOn() }); }
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
-function pageStock() { SK.mount($('#view'), S.stock); }
+function pageStock() { newsSig = newsKey(techNews()); SK.mount($('#view'), S.stock); techWarm(); }
 // todolists (tous les membres) : toute la page est dans js/todo.js
 function pageTodo() { TD.mount($('#view'), S.query.l); }
 // Intel (alpha, tous les membres validés) : toute la page est dans js/intel.js
@@ -744,7 +747,7 @@ function tick() {
   syncLabel();
   if (S.page === 'home') pageHome();
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
-  else if (S.page === 'stock') SK.tick();
+  else if (S.page === 'stock') { SK.tick(); stockNews(); }
   else if (S.page === 'todo') TD.tick();
   else if (S.page === 'order') CM.tick();
   else if (S.page === 'events') EV.tick();
@@ -1895,6 +1898,7 @@ function pageTech() {
   if (T) { $('#tstage').prepend(T.img.canvas); $('#tline').prepend(T.strip); }
   bindTech(); drawTech(); bindTechLog(); drawTechLog(); bindTips($('#tech'));
   techLogLoad().catch(() => {});
+  AR.load().then(() => drawTechLog(true)).catch(() => {});
 }
 function bindTech() {
   const T = S.tech, inp = $('#tfile');
@@ -2006,29 +2010,50 @@ function drawTech() {
 /* ---------- scanner tech : relevés partagés (onglet Tech du Sheet) ----------
    Tout membre enregistre un résultat avec son arbre (armes ou véhicules) et son tier. En dessous : les relevés de la guerre,
    puis l'avancement par arbre (tier en cours, vitesse, fin estimée, barres par tier) et la courbe de tous les relevés. */
-const TREES = ['armes', 'vehicules'];
+const { TREES, TREE_IMG, tierName } = AR;   // arbres, icônes de leurs onglets dans le jeu, « T4 · Armes »
 const TIERS = 15;    // tiers proposés à l'enregistrement : T1 à T15 (le script en accepte jusqu'à 30)
-const TREE_IMG = { armes: 'img/tech-armes.png', vehicules: 'img/stock-cat/Vehicles.png' };   // icônes des onglets de l'arbre tech du jeu
 const TL_SHOW = 8;   // relevés affichés avant « Voir les N relevés »
-const tierName = (tree, k) => `T${k} · ${t('tech.tr.' + tree)}`;
-function techLogEmpty() { return { rows: null, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }
+// tiers : techs de chaque tier de la guerre (arbre de la guerre, js/arbre.js) ; null : script pas à jour
+function techLogEmpty() { return { rows: null, tiers: null, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }
+const techPage = () => S.page === 'tech' || S.page === 'stock' || S.page === 'admin';
 // relevés de la guerre en cours ; relus au plus une fois par minute, sauf force
 function techLogLoad(force = false) {
   const L = S.techLog;
   if (L.busy) return L.busy;
   if (!force && L.rows && Date.now() - L.at < 6e4) return Promise.resolve(L.rows);
   L.busy = call('techList').then(d => {
-    if (L.pend) return L.rows;   // un relevé part ou est supprimé : la liste locale est plus récente
+    if (L.pend) return L.rows;   // un relevé ou un tier part ou est supprimé : la liste locale est plus récente
     L.rows = (d.rows || []).filter(x => TREES.includes(x.tree)); L.at = Date.now(); L.err = '';
+    L.tiers = Array.isArray(d.tiers) ? d.tiers.filter(x => TREES.includes(x.tree)) : null;
+    snap.set('tk', { rows: L.rows, tiers: L.tiers });
     return L.rows;
-  }).catch(x => { L.err = errText(x); throw x; }).finally(() => { L.busy = null; drawTechLog(); });
+  }).catch(x => { L.err = errText(x); throw x; }).finally(() => { L.busy = null; techChanged(); });
   return L.busy;
+}
+// relevés et tiers gardés dans le navigateur : 6e case et objets à crafter de Stockpile all tout de suite à l'ouverture
+function techPrime() {
+  const L = S.techLog, o = snap.get('tk');
+  if (L.rows || !o || !o.d || !Array.isArray(o.d.rows)) return;
+  L.rows = o.d.rows; L.tiers = Array.isArray(o.d.tiers) ? o.d.tiers : null; L.at = 0;
+}
+// relevés ou tiers changés : Scanner tech, Stockpile all, page Admin
+function techChanged() { drawTechLog(); stockNews(); tkDraw(); }
+// Stockpile all : arbre tech chargé (catalogue des techs, relevés) puis 6e case et objets à crafter
+function techWarm() { AR.load().then(() => { stockNews(); return techLogLoad(); }).catch(() => {}); }
+function techNews() { const L = S.techLog; return AR.ready() && L.rows && L.tiers ? AR.news(L.rows, L.tiers, S.war.faction || 'W', now()) : null; }
+let newsSig = '';
+const newsKey = n => (n ? JSON.stringify([n.soon.map(x => [x.tree, x.tier, Math.floor(x.pct), x.keys, x.defined, x.eta > 0]), n.fresh.map(x => [x.tree, x.tier, x.keys])]) : '');
+function stockNews() {
+  if (S.page !== 'stock') return;
+  const sig = newsKey(techNews());
+  if (sig !== newsSig) { newsSig = sig; SK.redraw(); }
 }
 function techTick() {
   $$('#tech [data-ago]').forEach(el => { el.textContent = ago(+el.dataset.ago); });
   drawTechLog();
 }
 function bindTechLog() {
+  $('#ttrack').addEventListener('click', e => { const b = e.target.closest('[data-tke]'); if (b) { const [tree, k] = b.dataset.tke.split(':'); tierEdit(tree, +k); } });
   $('#tlog').addEventListener('click', e => {
     const d = e.target.closest('[data-del]');
     if (d) { techDel(d.dataset.del); return; }
@@ -2053,7 +2078,8 @@ function drawTechLog(force = false) {
   if (!TREES.includes(L.tree)) L.tree = '';
   const sa = [lang(), rows ? rows.map(x => x.id).join() : '-', L.err, L.all, L.fresh, isAdmin()].join('|');
   if (a.dataset.sig !== sa && !held(a)) { a.dataset.sig = sa; a.innerHTML = techListHTML(); }
-  const has = !!(rows && rows.length), sb = [sa, L.tree, Math.floor(now() / 6e4)].join('|');
+  const tv = (L.tiers ? L.tiers.map(x => x.tree + x.tier + ':' + x.techs.join()).join('|') : '-') + (AR.ready() ? '+' : '');
+  const has = !!(rows && rows.length), sb = [sa, L.tree, Math.floor(now() / 6e4), tv, S.war.faction].join('|');
   b.hidden = !has;
   if (has && b.dataset.sig !== sb && !held(b)) { b.dataset.sig = sb; b.innerHTML = techTrackHTML(); }
 }
@@ -2071,24 +2097,7 @@ function techListHTML() {
       ${x.mine || isAdmin() ? `<button class="icon-btn tdel" type="button" data-del="${esc(x.id)}" title="${te('tech.del')}" aria-label="${te('tech.del')}">${I.trash}</button>` : '<span></span>'}</li>`).join('')}</ol>
     ${list.length > TL_SHOW ? `<button class="link tmore" type="button" id="tmore" aria-expanded="${L.all}">${L.all ? te('tech.less') : te('tech.more', { n: nf(list.length) })}</button>` : ''}`;
 }
-// état d'un arbre : tier en cours (le plus haut relevé), dernier relevé, vitesse et fin estimée sur ce tier, dernier relevé de chaque tier
-function treeState(rows, tree) {
-  const R = rows.filter(x => x.tree === tree).sort((a, b) => a.at - b.at);
-  if (!R.length) return null;
-  const cur = Math.max(...R.map(x => x.tier)), C = R.filter(x => x.tier === cur), last = C[C.length - 1];
-  // vitesse : pente (moindres carrés) des relevés du tier en cours sur ses 48 dernières heures, s'ils couvrent au moins 30 min
-  const P = C.filter(x => x.at >= last.at - 48 * 36e5);
-  let rate = null;
-  if (P.length >= 2 && last.at - P[0].at >= 30 * 6e4) {
-    const xs = P.map(x => (x.at - P[0].at) / 36e5), mx = xs.reduce((s, v) => s + v, 0) / xs.length, my = P.reduce((s, x) => s + x.pct, 0) / P.length;
-    let nu = 0, de = 0;
-    P.forEach((x, i) => { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) ** 2; });
-    rate = de ? Math.max(0, nu / de) : 0;
-  }
-  const eta = rate > 0.01 && last.pct < FULL ? last.at + (FULL - last.pct) / rate * 36e5 : 0;
-  const tiers = Array.from({ length: cur }, (_, i) => { const L = R.filter(x => x.tier === i + 1); return { k: i + 1, last: L.length ? L[L.length - 1] : null, done: i + 1 < cur }; });
-  return { cur, last, rate, eta, tiers };
-}
+// état d'un arbre (tier en cours, dernier relevé, vitesse, fin estimée, tiers) : js/arbre.js (AR.treeState)
 function treeCard(st, tree) {
   const head = `<header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>
     ${st ? `<span class="ttier" title="${te('tech.cur')}">T${st.cur}</span>` : ''}</header>`;
@@ -2109,7 +2118,23 @@ function treeCard(st, tree) {
     <div class="tcv"><b>${esc(pct3(L.pct))}<small>%</small></b><span>${esc(L.who)} · <span data-ago="${L.at}">${esc(ago(L.at))}</span></span></div>
     <span class="tmeter2" aria-hidden="true"><i style="width:${Math.min(100, L.pct / FULL * 100).toFixed(1)}%"></i></span>
     <dl class="tcs"><dt>${te('tech.rate')}</dt><dd>${rate}</dd><dt>${te('tech.eta')}</dt><dd>${eta}</dd></dl>
-    <div class="tbars" role="group" aria-label="${esc(aria)}">${bars}</div></article>`;
+    <div class="tbars" role="group" aria-label="${esc(aria)}">${bars}</div>${treeTechs(st, tree)}</article>`;
+}
+// ce que débloque le tier en cours, puis le dernier tier débloqué (objets à crafter, mis en avant 30 h dans Stockpile all)
+function treeTechs(st, tree) {
+  const L = S.techLog;
+  if (!L.tiers || !AR.ready()) return '';
+  const fac = S.war.faction || 'W', un = AR.unlocks(L.rows, tree), admin = isAdmin();
+  const row = k => {
+    const x = AR.tierOf(L.tiers, tree, k), at = un.get(k), fresh = at && now() - at < AR.FRESH_H * 36e5;
+    const lab = at ? t('ar.st.done', { ago: ago(at) }) : t('ar.unlocks');
+    const btn = x ? (admin ? `<button type="button" class="icon-btn tk-ed" data-tke="${tree}:${k}" title="${te('ar.edit')}" aria-label="${te('ar.edit')} · ${esc(tierName(tree, k))}">${I.pencil}</button>` : '')
+      : `<button type="button" class="link tk-fill" data-tke="${tree}:${k}">${te('ar.fill')}</button>`;
+    return `<div class="tk-r${at ? ' done' : ''}"><p class="tk-rl"><b>T${k}</b><span>${esc(lab)}</span>${btn}</p>
+      ${x ? AR.chips(x.techs, fac, 10) : `<p class="tk-none">${te('ar.notSet')}</p>`}
+      ${x && fresh && AR.crafts(x.techs, fac).length ? `<p class="tk-cr">${te('ar.craftUntil', { d: fdate(at + AR.FRESH_H * 36e5) })}</p>` : ''}</div>`;
+  };
+  return `<div class="tk-tc">${row(st.cur)}${st.cur > 1 ? row(st.cur - 1) : ''}</div>`;
 }
 // courbe : un point par relevé, une ligne par arbre et par tier (couleur de l'arbre, nom du tier au bout)
 function techChartHTML(rows, sel) {
@@ -2132,8 +2157,9 @@ function techChartHTML(rows, sel) {
 function techTrackHTML() {
   const L = S.techLog, rows = L.rows, sel = L.tree;
   const filt = `<div class="sk-fbar tfilt" role="group" aria-label="${te('tech.tree')}">${['', ...TREES].map(k => `<button type="button" data-tree="${k}" class="${k === sel ? 'on' : ''}" aria-pressed="${k === sel}">${k ? `<img src="${TREE_IMG[k]}" alt="">` : ''}${te(k ? 'tech.tr.' + k : 'tech.both')}</button>`).join('')}</div>`;
-  return `<h3>${te('tech.track')}</h3><p class="note">${te('tech.trackNote')}</p>
-    <div class="ttrees">${TREES.map(k => treeCard(treeState(rows, k), k)).join('')}</div>
+  const adm = L.tiers && isAdmin() ? ` <a href="#/admin?tk=1">${te('ar.admLink')}</a>` : '';   // admins : tout l'arbre de la guerre (page Admin)
+  return `<h3>${te('tech.track')}</h3><p class="note">${te('tech.trackNote')}${adm}</p>${L.tiers ? '' : `<p class="note tk-old">${te('ar.oldScript')}</p>`}
+    <div class="ttrees">${TREES.map(k => treeCard(AR.treeState(rows, k), k)).join('')}</div>
     <div class="tevo"><div class="tevo-h"><div><h4>${te('tech.evo')}</h4><p class="note">${te('tech.evoNote')}</p></div>${filt}</div>${techChartHTML(rows, sel)}</div>`;
 }
 // enregistrer le résultat affiché : arbre et tier choisis dans une fenêtre (préremplis avec l'arbre habituel et son tier en cours)
@@ -2191,6 +2217,7 @@ async function techSaveDialog() {
     L.rows = [...(L.rows || []), tmp]; L.fresh = tmp.id; L.pend = (L.pend || 0) + 1;
     close(); toast(t('tech.saved', { t: tierName(tree, tier), p: pct3(tmp.pct) }));
     drawTechLog(true);
+    tierAsk(tree, tier);   // nouveau tier encore vide : ce qu'il débloque
     try {
       const x = await call('techSave', { tree, tier, pct: snap.pct, done: snap.done, total: snap.total });
       L.rows = [...(L.rows || []).filter(o => o.id !== tmp.id && o.id !== x.id), x];
@@ -2201,6 +2228,53 @@ async function techSaveDialog() {
   });
   show();
   sub.focus();
+}
+/* ---------- arbre de la guerre : ce que débloque chaque tier (js/arbre.js) ----------
+   Un membre renseigne un tier vide (proposé après le relevé du tier en cours, ou « Renseigner » dans le suivi) ; un admin modifie tous
+   les tiers (crayon du suivi, page Admin). Envoyé tout de suite, remplacé par la réponse du script (tous les tiers de la guerre). */
+// après un relevé : son tier est le plus haut de l'arbre et encore vide → fenêtre des techs (« Plus tard » : plus demandé pour ce tier ici)
+async function tierAsk(tree, tier) {
+  const L = S.techLog;
+  try { await AR.load(); } catch (e) { return; }
+  if (!L.tiers || !L.rows || $('.modal')) return;
+  const cur = L.rows.reduce((m, x) => (x.tree === tree ? Math.max(m, x.tier) : m), 0);
+  if (tier < cur || AR.tierOf(L.tiers, tree, tier)) return;
+  const k = `${S.war.n}:${tree}:${tier}`, skip = load('krgg.techSkip', []);
+  if (Array.isArray(skip) && skip.includes(k)) return;
+  const ids = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: [], taken: AR.taken(L.tiers, tree, tier), admin: isAdmin(), mode: 'new' });
+  if (!ids) { try { localStorage.setItem('krgg.techSkip', JSON.stringify([...(Array.isArray(skip) ? skip : []), k].slice(-30))); } catch (e) { /* rien */ } return; }
+  if (ids.length) tierSave(tree, tier, ids);
+}
+// « Renseigner » (tier vide, tout membre) ou crayon (admin) : fenêtre des techs du tier
+async function tierEdit(tree, tier) {
+  const L = S.techLog;
+  try { await AR.load(); } catch (e) { toast(errText(e), 'err'); return; }
+  if (!L.tiers) { toast(t('ar.oldScript'), 'err'); return; }
+  const x = AR.tierOf(L.tiers, tree, tier), admin = isAdmin();
+  if (x && !admin) { toast(t('ar.adminOnly')); return; }
+  const ids = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: x ? x.techs : [], taken: AR.taken(L.tiers, tree, tier), admin, mode: x ? 'edit' : 'fill' });
+  if (ids === null || (!ids.length && !x)) return;
+  if (x && ids.length === x.techs.length && ids.every((id, i) => id === x.techs[i])) return;   // rien de changé
+  tierSave(tree, tier, ids);
+}
+async function tierSave(tree, tier, ids) {
+  const L = S.techLog, prev = L.tiers || [], admin = isAdmin();
+  // affiché tout de suite : un admin retire ces techs des autres tiers ; un membre ne prend pas celles déjà placées
+  const used = new Set(prev.filter(x => !(x.tree === tree && x.tier === tier)).flatMap(x => x.techs));
+  const mine = admin ? ids : ids.filter(id => !used.has(id));
+  const next = prev.filter(x => !(x.tree === tree && x.tier === tier)).map(x => (admin ? { ...x, techs: x.techs.filter(id => !ids.includes(id)) } : x));
+  if (mine.length) next.push({ tree, tier, techs: mine, who: S.user.pseudo, at: now(), mine: true });
+  L.tiers = next.filter(x => x.techs.length); L.pend = (L.pend || 0) + 1;
+  toast(ids.length ? t(ids.length > 1 ? 'ar.savedN' : 'ar.saved1', { t: tierName(tree, tier), n: ids.length }) : t('ar.cleared', { t: tierName(tree, tier) }));
+  techChanged();
+  try {
+    const d = await call('techTier', { tree, tier, techs: ids });
+    if (Array.isArray(d.tiers)) L.tiers = d.tiers.filter(x => TREES.includes(x.tree));
+    snap.set('tk', { rows: L.rows || [], tiers: L.tiers });
+  } catch (x) {
+    L.tiers = prev; toast(errText(x), 'err');
+    if (x.code === 'tier_taken' || x.code === 'tech_taken') setTimeout(() => techLogLoad(true).catch(() => {}), 0);   // relu une fois l'envoi terminé
+  } finally { L.pend--; techChanged(); }
 }
 async function techDel(id) {
   const L = S.techLog, x = L.rows && L.rows.find(o => o.id === id); if (!x) return;
@@ -2705,13 +2779,18 @@ async function bkImage() {
 /* ---------- admin ---------- */
 async function pageAdmin() {
   $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
+  bindTips($('#adm'));   // techs de l'arbre de la guerre : nom au survol
   renderAdmin();
+  // arbre de la guerre : catalogue des techs et relevés ; #/admin?tk=1 descend jusqu'à lui (lien du Scanner tech)
+  const tkGo = () => { if (S.page !== 'admin' || !S.query.tk) return; const b = $('#tkbox'); if (b) b.scrollIntoView({ block: 'start' }); };
+  AR.load().then(() => techLogLoad()).then(() => { tkDraw(); requestAnimationFrame(tkGo); }).catch(() => tkDraw());
+  requestAnimationFrame(tkGo);
   if (!S.war.active) W.warNumber().then(n => { S.apiWar = n; const i = $('#warform input[name=n]'); if (i && !i.dataset.touched) i.value = n; }).catch(() => {});
   // lien « Modifier la liste » des statistiques des stockpiles : #/admin?bf=1 descend jusqu'aux objets mis en avant (encore après la liste des membres)
   const bfGo = () => { if (S.page !== 'admin' || !S.query.bf) return; const b = $('#bfbox'); if (b) b.scrollIntoView({ block: 'start' }); };
   bfLoad();
   requestAnimationFrame(bfGo);
-  try { S.users = await call('users'); if (S.page === 'admin') { renderAdmin(); requestAnimationFrame(bfGo); } }
+  try { S.users = await call('users'); if (S.page === 'admin') { renderAdmin(); requestAnimationFrame(bfGo); requestAnimationFrame(tkGo); } }
   catch (x) { toast(errText(x), 'err'); }
 }
 // faction du régiment (Warden ou Colonial) : les todolists ne proposent que ses objets
@@ -2751,12 +2830,13 @@ function renderAdmin() {
     <section class="plate wide"><div class="in"><h3>${te('exp.title')}</h3><p>${te('exp.text')}</p>
       <div class="inline"><label class="field"><span>${te('exp.size')}</span><select id="expz"><option value="6"${S.expZ === 5 ? '' : ' selected'}>${te('exp.xl')}</option><option value="5"${S.expZ === 5 ? ' selected' : ''}>${te('exp.l')}</option></select></label>
       <button class="btn brass" id="expgo"${S.exporting ? ' disabled' : ''}>${te('exp.go')}</button><span class="mute" id="expmsg" role="status">${esc(S.expMsg || '')}</span></div></div></section>
-    <section class="plate wide" id="bfbox">${bfHTML()}</section>`;
+    <section class="plate wide" id="bfbox">${bfHTML()}</section>
+    <section class="plate wide" id="tkbox">${tkHTML()}</section>`;
   bindAdmin();
 }
 function bindAdmin() {
   const box = $('#adm');
-  bfBind();
+  bfBind(); tkBind();
   $('#expgo', box).addEventListener('click', exportMap);
   $('#expz', box).addEventListener('change', e => { S.expZ = +e.target.value; });
   const wf = $('#warform', box);
@@ -2768,7 +2848,7 @@ function bindAdmin() {
   });
   const fs = $('#facsel', box);
   if (fs) fs.addEventListener('change', async () => {
-    try { S.war = await call('setFaction', { faction: fs.value }); toast(t('admin.factionSaved', { f: t('fac.' + S.war.faction) })); TD.load(true).then(todoNav).catch(() => {}); }
+    try { S.war = await call('setFaction', { faction: fs.value }); toast(t('admin.factionSaved', { f: t('fac.' + S.war.faction) })); TD.load(true).then(todoNav).catch(() => {}); tkDraw(); }
     catch (x) { toast(errText(x), 'err'); fs.value = S.war.faction || 'W'; }
   });
   const we = $('#warend', box);
@@ -2896,6 +2976,39 @@ function bfBind() {
     else if (e.key === 'Escape' && n) { e.preventDefault(); F.sug = []; F.act = -1; bfSugDraw(); }
   });
   inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp && F.sug.length) { F.sug = []; bfSugDraw(); } }, 150));
+}
+
+/* ---------- admin : arbre de la guerre (ce que débloque chaque tier, js/arbre.js) ----------
+   Les membres renseignent le tier en cours en enregistrant un relevé ; ici, un admin corrige ou renseigne n'importe quel tier,
+   jusqu'à 3 tiers d'avance (le jeu les montre). Une tech placée ici quitte le tier où elle était. Techs de la faction du régiment. */
+function tkHTML() {
+  const L = S.techLog, fac = S.war.faction || 'W';
+  const head = `<div class="in"><h3>${te('ar.adm', { n: S.war.n || '?' })}</h3><p>${te('ar.admT', { f: t('fac.' + fac), n: AR.AHEAD })}</p>`;
+  if (!L.rows || !AR.ready()) return head + `<p class="empty">${L.err ? esc(L.err) : '…'}</p></div>`;
+  if (!L.tiers) return head + `<p class="empty">${te('ar.oldScript')}</p></div>`;
+  return head + `<div class="tk-adm">${TREES.map(tree => tkTree(tree, fac)).join('')}</div></div>`;
+}
+function tkTree(tree, fac) {
+  const L = S.techLog, st = AR.treeState(L.rows, tree), un = AR.unlocks(L.rows, tree), cur = st ? st.cur : 0;
+  const top = Math.min(TIERS, Math.max(cur + AR.AHEAD, AR.AHEAD, ...L.tiers.filter(x => x.tree === tree).map(x => x.tier)));
+  const rows = Array.from({ length: top }, (_, i) => i + 1).map(k => {
+    const x = AR.tierOf(L.tiers, tree, k), at = un.get(k), state = at ? 'done' : k === cur ? 'cur' : 'next';
+    const sub = at ? t('ar.st.done', { ago: ago(at) }) : k === cur ? t('ar.st.cur', { p: pct3(st.last.pct) }) : t('ar.st.next');
+    return `<li class="tk-ar ${state}"><span class="tk-an">T${k}</span><span class="tk-as"><b>${esc(sub)}</b>${x ? `<small>${esc(x.who)} · ${esc(ago(x.at))}</small>` : ''}</span>
+      <span class="tk-ac">${x ? AR.chips(x.techs, fac, 14) : `<em>${te('ar.notSet')}</em>`}</span>
+      <button type="button" class="icon-btn" data-tke="${tree}:${k}" title="${te(x ? 'ar.edit' : 'ar.fill')}" aria-label="${te(x ? 'ar.edit' : 'ar.fill')} · ${esc(tierName(tree, k))}">${x ? I.pencil : I.plus}</button></li>`;
+  }).join('');
+  return `<article class="tk-at t-${tree}"><header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>${cur ? `<span class="ttier" title="${te('tech.cur')}">T${cur}</span>` : ''}</header>
+    <ol class="tk-al">${rows}</ol></article>`;
+}
+function tkDraw() {
+  const box = $('#tkbox'); if (!box || S.page !== 'admin') return;
+  if (box.contains(document.activeElement) && document.activeElement.matches('[data-tke]')) { const k = document.activeElement.dataset.tke; box.innerHTML = tkHTML(); const b = $(`[data-tke="${k}"]`, box); if (b) b.focus(); }
+  else box.innerHTML = tkHTML();
+}
+function tkBind() {
+  const box = $('#tkbox'); if (!box) return;
+  box.onclick = e => { const b = e.target.closest('[data-tke]'); if (b) { const [tree, k] = b.dataset.tke.split(':'); tierEdit(tree, +k); } };
 }
 
 // l'API ne donne plus les adresses e-mail : chaque utilisateur est désigné par un identifiant opaque

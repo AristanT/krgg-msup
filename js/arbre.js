@@ -1,0 +1,236 @@
+// Arbre tech de la guerre : ce que débloque chaque tier (Scanner tech, Stockpile all, page Admin).
+// Catalogue des techs : data/tech.json et img/tech.png, tirés des fichiers du jeu par outils/extraire_tech.py (propriété TechID des objets,
+// véhicules et structures ; noms et icônes des objets absents des stockpiles). L'ordre des techs dans l'arbre change à chaque guerre
+// (envoyé par le serveur du jeu) : le membre qui enregistre un relevé d'un tier encore vide dit ce qu'il débloque (cases grisées,
+// clic = mise en avant, Valider) ; les admins corrigent ou renseignent tous les tiers (page Admin). Seules les techs de la faction du régiment.
+// Déblocage d'un tier : premier relevé d'un tier plus haut du même arbre, ou relevé à carré plein (99 %).
+// Stockpile all : « Bientôt » quand le tier en cours passe 50 % ou finit dans moins de 12 h (fin estimée) ;
+// une fois débloqué, ses objets sont mis en avant 30 h dans les inventaires, même à 0 (à crafter).
+import { t, lang, locale, dur } from './i18n.js';
+import * as SK from './stock.js';
+import { FULL } from './tech.js';
+
+export const TREES = ['armes', 'vehicules'];
+export const TREE_IMG = { armes: 'img/tech-armes.png', vehicules: 'img/stock-cat/Vehicles.png' };   // icônes des onglets de l'arbre tech du jeu
+export const SOON_PCT = 50, SOON_H = 12, FRESH_H = 30;
+export const AHEAD = 3;       // le jeu montre 3 tiers d'avance : la page Admin propose de les renseigner
+const MAX_PICK = 40;          // techs au plus par tier (comme le script)
+const GROUPS = [...SK.CATS, 'none'];   // catégories des stockpiles, puis les techs hors stockpile (construites sur place, grands navires…)
+const SV = {
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  hammer: '<svg viewBox="0 0 24 24"><path d="m4 20 9.5-9.5"/><path d="M12 6.5 15.5 3 21 8.5 17.5 12z"/></svg>',
+  all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
+};
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const te = (k, v) => esc(t(k, v));
+const li = () => ({ en: 0, fr: 1, zh: 2 })[lang()] ?? 0;
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const $ = (s, el = document) => el.querySelector(s);
+let ctx = null;   // fonctions de l'app : toast, bindTips
+export function init(c) { ctx = c; }
+export const tierName = (tree, k) => `T${k} · ${t('tech.tr.' + tree)}`;
+
+/* ---------- catalogue ---------- */
+let CAT = null, CP = null;
+export function load() {
+  if (!CP) CP = Promise.all([fetch('data/tech.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }), SK.catalog()])
+    .then(([d, sc]) => { CAT = build(d, sc); return CAT; })
+    .catch(e => { CP = null; throw e; });
+  return CP;
+}
+export const ready = () => !!CAT;
+function build(d, sc) {
+  const byCode = new Map();   // code -> objet du catalogue des stockpiles : la 1re variante (véhicules : hors caisse ; armes : en caisse)
+  for (const o of sc.list) if (!byCode.has(o.code)) byCode.set(o.code, o);
+  const techs = new Map(), noms = d.noms || {}, icos = d.icones || {};
+  let k = 0;
+  for (const [id, x] of Object.entries(d.techs || {})) {
+    const sp = !!x.n;   // tech sans objet propre (installations tier 2 et 3…) : jamais à crafter
+    for (const f of ['W', 'C']) {
+      const v = x[f]; if (!v) continue;
+      const rep = v.c ? byCode.get(v.c) : null;
+      const n = x.n || (rep ? rep.n : noms[v.c]) || [v.c || id, v.c || id, v.c || id];
+      const ico = rep ? { s: rep } : x.i !== undefined ? { i: x.i } : v.c && icos[v.c] !== undefined ? { i: icos[v.c] } : null;
+      // objets des stockpiles qu'elle débloque (mis en avant dans Stockpile all) ; clé du catalogue : en caisse pour les armes
+      const keys = sp ? [] : [...new Set((v.o || []).map(c => byCode.get(c)).filter(Boolean).map(o => o.key))];
+      techs.set(f + ':' + id, { id, tree: x.a === 'vehicules' ? 'vehicules' : 'armes', fac: f, code: v.c, items: v.o || [], keys, n, ico, sp,
+        g: !sp && rep && GROUPS.includes(rep.cat) ? rep.cat : 'none', ord: rep ? rep.ord : 1e5 + (k++) });
+    }
+  }
+  return { techs, byCode, noms, cols: d.colonnes || 16, jeu: d.jeu };
+}
+// tech pour une faction (sinon celle de l'autre faction : faction changée en cours de guerre)
+export function tech(id, fac) { return CAT ? CAT.techs.get(fac + ':' + id) || CAT.techs.get((fac === 'C' ? 'W' : 'C') + ':' + id) || null : null; }
+export const name = e => (e ? e.n[li()] || e.n[0] : '?');
+const itemName = c => { const o = CAT.byCode.get(c), n = o ? o.n : CAT.noms[c]; return n ? n[li()] || n[0] : c; };
+const groupLabel = g => (g === 'none' ? t('ar.g.none') : SK.catLabel(g));
+const groupIcon = g => (g === 'none' ? `<i class="tk-gi" aria-hidden="true">${SV.hammer}</i>` : SK.catIcon(g));
+export function icon(e, cls = '') {
+  if (e && e.ico && e.ico.s) return SK.itemIcon(e.ico.s, cls);
+  if (e && e.ico && e.ico.i !== undefined) { const i = e.ico.i, n = CAT.cols; return `<span class="sk-i tk-x ${cls}" style="--c:${i % n};--r:${Math.floor(i / n)};--n:${n}" aria-hidden="true"></span>`; }
+  return `<span class="sk-i none ${cls}" aria-hidden="true"></span>`;
+}
+// détail d'une tech (info-bulle) : catégorie, pas de craft, ce qu'elle débloque d'autre
+export function detail(e) {
+  const others = e.items.filter(c => c !== e.code).map(itemName);
+  return [groupLabel(e.g) + (e.sp || !e.keys.length ? ' · ' + t('ar.noCraft') : ''), others.length ? t('ar.also', { l: others.join(', ') }) : ''].filter(Boolean).join('\n');
+}
+// techs d'une faction (et d'un arbre), rangées par catégorie puis dans l'ordre du catalogue des stockpiles
+export function list(fac, tree) {
+  if (!CAT) return [];
+  return [...CAT.techs.values()].filter(e => e.fac === fac && (!tree || e.tree === tree))
+    .sort((a, b) => GROUPS.indexOf(a.g) - GROUPS.indexOf(b.g) || a.ord - b.ord || name(a).localeCompare(name(b), locale()));
+}
+// techs d'un tier en petites cases (nom au survol) ; max : au-delà, « +N »
+export function chips(ids, fac, max = 99) {
+  const L = (ids || []).map(id => tech(id, fac)).filter(Boolean), shown = L.slice(0, max), more = L.length - shown.length;
+  return `<span class="tk-chips">${shown.map(e => `<span class="tk-c${e.sp || !e.keys.length ? ' nc' : ''}" tabindex="0" data-tv="${esc(name(e))}" data-tip="${esc(detail(e))}" aria-label="${esc(name(e))}">${icon(e)}</span>`).join('')}${more > 0 ? `<span class="tk-more">+${more}</span>` : ''}</span>`;
+}
+
+/* ---------- état de l'arbre d'après les relevés ---------- */
+// tier en cours (le plus haut relevé), dernier relevé, vitesse et fin estimée sur ce tier, dernier relevé de chaque tier
+export function treeState(rows, tree) {
+  const R = rows.filter(x => x.tree === tree).sort((a, b) => a.at - b.at);
+  if (!R.length) return null;
+  const cur = Math.max(...R.map(x => x.tier)), C = R.filter(x => x.tier === cur), last = C[C.length - 1];
+  // vitesse : pente (moindres carrés) des relevés du tier en cours sur ses 48 dernières heures, s'ils couvrent au moins 30 min
+  const P = C.filter(x => x.at >= last.at - 48 * 36e5);
+  let rate = null;
+  if (P.length >= 2 && last.at - P[0].at >= 30 * 6e4) {
+    const xs = P.map(x => (x.at - P[0].at) / 36e5), mx = xs.reduce((s, v) => s + v, 0) / xs.length, my = P.reduce((s, x) => s + x.pct, 0) / P.length;
+    let nu = 0, de = 0;
+    P.forEach((x, i) => { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) ** 2; });
+    rate = de ? Math.max(0, nu / de) : 0;
+  }
+  const eta = rate > 0.01 && last.pct < FULL ? last.at + (FULL - last.pct) / rate * 36e5 : 0;
+  const tiers = Array.from({ length: cur }, (_, i) => { const L = R.filter(x => x.tier === i + 1); return { k: i + 1, last: L.length ? L[L.length - 1] : null, done: i + 1 < cur }; });
+  return { cur, last, rate, eta, tiers };
+}
+// déblocage de chaque tier : premier relevé d'un tier plus haut du même arbre, ou relevé à carré plein ; Map tier -> heure
+export function unlocks(rows, tree) {
+  const R = rows.filter(x => x.tree === tree).sort((a, b) => a.at - b.at), out = new Map();
+  if (!R.length) return out;
+  const cur = Math.max(...R.map(x => x.tier));
+  for (let k = 1; k <= cur; k++) {
+    const up = R.find(x => x.tier > k), full = R.find(x => x.tier === k && x.pct >= FULL - 0.01);
+    const at = Math.min(up ? up.at : Infinity, full ? full.at : Infinity);
+    if (at < Infinity) out.set(k, at);
+  }
+  return out;
+}
+export const tierOf = (tiers, tree, k) => (tiers || []).find(x => x.tree === tree && x.tier === k) || null;
+function pack(ids, fac) {
+  const L = (ids || []).map(id => tech(id, fac)).filter(Boolean);
+  return { techs: L, keys: [...new Set(L.flatMap(e => e.keys))], defined: !!(ids && ids.length) };
+}
+// objets des stockpiles que débloquent ces techs (à crafter)
+export const crafts = (ids, fac) => pack(ids, fac).keys;
+// Stockpile all : tiers bientôt débloqués (tier en cours au-delà de 50 % ou fin estimée dans moins de 12 h)
+// et tiers débloqués depuis moins de 30 h (objets à crafter, mis en avant)
+export function news(rows, tiers, fac, T) {
+  const out = { soon: [], fresh: [] };
+  if (!CAT || !rows || !tiers) return out;
+  for (const tree of TREES) {
+    const st = treeState(rows, tree); if (!st) continue;
+    const un = unlocks(rows, tree), def = k => (tierOf(tiers, tree, k) || {}).techs;
+    if (!un.has(st.cur)) {
+      const left = st.eta ? (st.eta - T) / 36e5 : Infinity;
+      if (st.last.pct > SOON_PCT || left < SOON_H) out.soon.push({ tree, img: TREE_IMG[tree], tier: st.cur, pct: st.last.pct, eta: st.eta, left, ...pack(def(st.cur), fac) });
+    }
+    for (const [k, at] of un) if (T >= at && T - at < FRESH_H * 36e5) out.fresh.push({ tree, img: TREE_IMG[tree], tier: k, at, until: at + FRESH_H * 36e5, ...pack(def(k), fac) });
+  }
+  return out;
+}
+// techs déjà placées dans un tier de la guerre : id -> nom du tier (sauf le tier choisi)
+export function taken(tiers, tree, k) {
+  const m = new Map();
+  (tiers || []).forEach(x => { if (x.tree !== tree || x.tier !== k) x.techs.forEach(id => m.set(id, tierName(x.tree, x.tier))); });
+  return m;
+}
+
+/* ---------- fenêtre : techs d'un tier ----------
+   o : { tree, tier, fac, sel (ids déjà choisis), taken (id -> tier qui l'a déjà), admin (peut reprendre une tech placée, vider le tier),
+         mode : 'new' (après un relevé : « Plus tard »), 'fill' (tier vide), 'edit' (admin) }.
+   Résout avec la liste choisie (ids, dans l'ordre du clic), ou null si la fenêtre est fermée. */
+export function pick(o) {
+  return new Promise(resolve => {
+    const fac = o.fac === 'C' ? 'C' : 'W', all = list(fac), mine = all.filter(e => e.tree === o.tree);
+    const sel = (o.sel || []).filter(id => tech(id, fac)), tk = o.taken || new Map(), had = sel.length > 0;
+    const S = { cat: '', q: '' };
+    const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
+    const w = document.createElement('div');
+    w.className = 'modal';
+    w.innerHTML = `<div class="plate mbox sk-m td-b tk-m t-${o.tree}" role="dialog" aria-modal="true" aria-labelledby="tkmt"><div class="in">
+      <div class="sk-mh"><h3 id="tkmt"><span class="tk-mt"><img src="${TREE_IMG[o.tree]}" alt=""></span><span>${te('ar.pickT', { t: tierName(o.tree, o.tier) })}</span></h3>
+        <button type="button" class="icon-btn" data-x aria-label="${te('sk.close')}">${SV.close}</button></div>
+      <p class="note">${te(o.mode === 'edit' ? 'ar.pickNoteA' : 'ar.pickNote', { f: t('fac.' + fac) })}</p>
+      <section class="td-sel tk-sel"><h4>${te('ar.sel')} <small id="tkn"></small></h4><div id="tksel"></div></section>
+      <section class="td-pick"><div class="td-pt"><div class="sk-cats" id="tkc" role="group" aria-label="${te('sk.cats')}"></div>
+        <div class="sk-find">${SV.search}<input type="search" id="tkq" placeholder="${te('ar.find')}" aria-label="${te('ar.find')}" autocomplete="off" spellcheck="false"></div></div>
+        <div class="sk-grid td-g2 tk-g" id="tkg"></div></section>
+      <div class="macts td-bx">${o.mode === 'edit' && had ? `<button type="button" class="btn danger tk-clr" id="tkclr">${te('ar.clear')}</button>` : ''}
+        <button type="button" class="btn ghost" data-x>${te(o.mode === 'new' ? 'ar.later' : 'confirm.cancel')}</button>
+        <button type="button" class="btn brass" id="tkok">${SV.check}<span>${te(o.mode === 'edit' ? 'ar.save' : 'ar.ok')}</span></button></div></div></div>`;
+    document.body.appendChild(w);
+    if (ctx && ctx.bindTips) ctx.bindTips(w);
+    const done = v => { if (!w.isConnected) return; w.remove(); document.removeEventListener('keydown', key); const tp = document.getElementById('vtip'); if (tp) tp.hidden = true; resolve(v); };
+    const key = e => { const top = [...document.querySelectorAll('.modal')].pop() === w; if (e.key === 'Escape' && top) { e.stopImmediatePropagation(); done(null); } };
+    document.addEventListener('keydown', key);
+    const lock = id => tk.has(id) && !o.admin;   // un membre ne prend pas une tech déjà placée dans un autre tier
+    const drawSel = () => {
+      $('#tkn', w).textContent = sel.length ? `(${sel.length})` : '';
+      $('#tksel', w).innerHTML = sel.length ? `<ul class="td-ll">${sel.map(id => { const e = tech(id, fac);
+        return `<li><span class="td-lc tk-lc">${icon(e)}<span><b>${esc(name(e))}</b><small>${esc(groupLabel(e.g))}${e.tree !== o.tree ? ' · ' + te('tech.tr.' + e.tree) : ''}${tk.has(id) ? ' · ' + te('ar.moved', { t: tk.get(id) }) : ''}</small></span></span>
+          <button type="button" class="icon-btn" data-rm="${esc(id)}" aria-label="${te('ar.remove', { n: name(e) })}" title="${te('ar.remove', { n: name(e) })}">${SV.close}</button></li>`; }).join('')}</ul>`
+        : `<p class="empty">${te('ar.selNone')}</p>`;
+      const ok = $('#tkok', w); ok.disabled = !sel.length && o.mode !== 'edit';
+      if (o.mode === 'edit') ok.disabled = !sel.length && !had;
+    };
+    const draw = () => {
+      const f = fold(S.q).trim();
+      // recherche : aussi dans l'autre arbre (une tech peut changer d'arbre d'une guerre à l'autre)
+      const pool = f ? all.filter(e => e.n.some(n => fold(n).includes(f)) || e.items.some(c => fold(itemName(c)).includes(f))) : mine;
+      const cats = GROUPS.filter(g => pool.some(e => e.g === g)), cat = cats.includes(S.cat) ? S.cat : '';
+      $('#tkc', w).innerHTML = [['', SV.all, t('sk.cat.all')], ...cats.map(g => [g, groupIcon(g), groupLabel(g)])].map(([g, ic, label]) =>
+        `<button type="button" data-cat="${g}" class="${g === cat ? 'on' : ''}" aria-pressed="${g === cat}" aria-label="${esc(label)}" title="${esc(label)}">${ic}</button>`).join('')
+        + `<span class="sk-catn">${esc(cat ? groupLabel(cat) : t('sk.cat.all'))}</span>`;
+      const L = pool.filter(e => !cat || e.g === cat).sort((a, b) => (a.tree !== o.tree) - (b.tree !== o.tree) || GROUPS.indexOf(a.g) - GROUPS.indexOf(b.g) || a.ord - b.ord);
+      let g0 = null;
+      $('#tkg', w).innerHTML = L.map(e => {
+        const on = sel.includes(e.id), off = lock(e.id) && !on, hd = !cat && !f && e.g !== g0 ? `<p class="tk-gh">${groupIcon(e.g)}<span>${esc(groupLabel(e.g))}</span>${e.g === 'none' ? `<small>${te('ar.g.noneT')}</small>` : ''}</p>` : '';
+        g0 = e.g;
+        const tp = [detail(e), e.tree !== o.tree ? t('ar.other', { t: t('tech.tr.' + e.tree) }) : '', tk.has(e.id) ? t(o.admin ? 'ar.takenA' : 'ar.taken', { t: tk.get(e.id) }) : ''].filter(Boolean).join('\n');
+        return hd + `<button type="button" class="sk-s co-s td-it tk-it${on ? ' in' : ''}${off ? ' off' : ''}" data-tk="${esc(e.id)}" data-tv="${esc(name(e))}" data-tip="${esc(tp)}"
+          aria-pressed="${on}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc(name(e) + ' · ' + tp.split('\n').join(' · '))}">${icon(e)}
+          ${on ? `<i class="td-ck">${SV.check}</i>` : ''}${tk.has(e.id) ? `<i class="tk-tb">${esc(tk.get(e.id).split(' ·')[0])}</i>` : ''}${e.tree !== o.tree ? `<img class="tk-ot" src="${TREE_IMG[e.tree]}" alt="">` : ''}</button>`;
+      }).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
+    };
+    drawSel(); draw();
+    w.addEventListener('click', e => {
+      if (e.target.closest('[data-x]')) { done(null); return; }
+      const c = e.target.closest('[data-cat]'); if (c) { S.cat = c.dataset.cat; draw(); return; }
+      const r = e.target.closest('[data-rm]'); if (r) { sel.splice(sel.indexOf(r.dataset.rm), 1); drawSel(); draw(); return; }
+      const b = e.target.closest('[data-tk]');
+      if (b) {
+        const id = b.dataset.tk, i = sel.indexOf(id);
+        if (i >= 0) sel.splice(i, 1);
+        else if (lock(id)) { if (ctx) ctx.toast(t('ar.taken', { t: tk.get(id) })); return; }
+        else if (sel.length >= MAX_PICK) { if (ctx) ctx.toast(t('ar.max', { n: MAX_PICK }), 'err'); return; }
+        else sel.push(id);
+        drawSel(); draw();
+        const nb = $(`[data-tk="${CSS.escape(id)}"]`, w); if (nb) nb.focus();
+        return;
+      }
+      if (e.target.closest('#tkclr')) { done([]); return; }
+      if (e.target.closest('#tkok') && !$('#tkok', w).disabled) done(sel.slice());
+    });
+    const q = $('#tkq', w);
+    q.addEventListener('input', () => { S.q = q.value; draw(); });
+    if (matchMedia('(hover:hover)').matches) setTimeout(() => q.focus(), 0);   // pas sur téléphone : le clavier cacherait les cases
+  });
+}
+// pour les textes : « dans 5 h 20 » ou « imminent »
+export const leftText = left => (left <= 0 ? t('ar.kPast') : t('ar.kIn', { h: dur(left) }));

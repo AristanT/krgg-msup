@@ -27,7 +27,7 @@ const DC_SYNC = 30 * 6e4;                                   // profil Discord re
 const DC_SYNC_MAX = 2 * 36e5;                               // autres actions : profil relu seulement s'il date de plus de 2 h (le site n'attend pas Discord)
 const SESSION_DAYS = 30;
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
-/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech.
+/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
    dans le Sheet des stockpiles : visible au plus tard apres CACHE_TTL, ou tout de suite en lancant viderCache() depuis l'editeur. */
 const CACHE_TTL = 600;                                      // 10 min
@@ -44,6 +44,7 @@ const HEAD = {
   Config: ['cle', 'valeur'],
   Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par'],
   Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre'],
+  TechTiers: ['guerre', 'arbre', 'tier', 'techs', 'compte', 'pseudo', 'date'],
   Evenements: ['id', 'source', 'titre', 'description', 'type', 'debut', 'fin', 'lieu', 'salon', 'statut', 'interesses', 'image', 'lien', 'repetition',
     'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par']
 };
@@ -102,7 +103,7 @@ function onEdit() {
 // a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'FO', 'EV'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'TT', 'FO', 'EV'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -136,7 +137,7 @@ function route_(req) {
   if (String(a).indexOf('stock') === 0) return logiOr_(req, function () { return stock_(u, a, req); }); // stockpiles : roles verifies dans stock_
   if (String(a).indexOf('todo') === 0) return logiOr_(req, function () { return todo_(u, a, req); });   // todolists : tout membre voit et valide, les admins gerent
   if (String(a).indexOf('order') === 0) return logiOr_(req, function () { return order_(u, a, req); }); // commandes Facilities : tout membre commande, les admins traitent
-  if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages, tout membre enregistre
+  if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages et arbre de la guerre, tout membre enregistre
   if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
   if (a === 'botFocus') return botFocusGet_();                     // objets mis en avant : lus par tout membre (statistiques des stockpiles), modifies par les admins
   if (u.role !== 'admin') throw new Error('forbidden');
@@ -970,9 +971,9 @@ function warEnd_() {
   return locked_(function () {
     const w = war_();
     if (!w.active) throw new Error('war_inactive');
-    dirty_('L', 'TK', 'SK', 'TD');
+    dirty_('L', 'TK', 'TT', 'SK', 'TD');
     const ss = ss_();
-    ['Structures', 'Historique', 'Points', 'Tech'].forEach(function (n) {
+    ['Structures', 'Historique', 'Points', 'Tech', 'TechTiers'].forEach(function (n) {
       let name = 'Guerre ' + w.n + ' - ' + n;
       let k = 2;
       while (ss.getSheetByName(name)) name = 'Guerre ' + w.n + ' - ' + n + ' (' + (k++) + ')';
@@ -998,6 +999,7 @@ function tech_(u, a, req) {
     case 'techList': return techList_(u);
     case 'techSave': return techSave_(u, req);
     case 'techDelete': return techDelete_(u, req);
+    case 'techTier': return techTier_(u, req);
   }
   throw new Error('unknown_action');
 }
@@ -1019,11 +1021,12 @@ function techPub_(x, u) {
   };
 }
 
-// releves de la guerre en cours (onglet Tech en cache, cle TK)
+// releves de la guerre en cours (onglet Tech en cache, cle TK) et techs de chaque tier (onglet TechTiers, cle TT)
 function techList_(u) {
   const w = war_();
   const rows = cached_('TK', techRows_);
-  return { now: Date.now(), war: w, rows: rows.filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }) };
+  return { now: Date.now(), war: w, rows: rows.filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }),
+    tiers: techTiers_(u, cached_('TT', techTierRows_)) };
 }
 
 function techSave_(u, req) {
@@ -1054,6 +1057,80 @@ function techDelete_(u, req) {
     dirty_('TK');
     sheet_('Tech').deleteRow(x.row);
     return true;
+  });
+}
+
+/* ---------- Scanner tech : arbre de la guerre (ce que debloque chaque tier) ----------
+   Onglet TechTiers : une ligne par tier renseigne : guerre, arbre, tier, techs (identifiants ETechID du jeu separes par des virgules,
+   ex. UnlockATRPG ; noms et icones dans data/tech.json du site), qui et quand. L'ordre des techs dans l'arbre change a chaque guerre :
+   un membre renseigne un tier encore vide (le site le lui demande quand il enregistre un releve du tier en cours), un admin modifie tous
+   les tiers. Une tech n'est que dans un tier : celle qu'un admin place quitte les autres tiers ; un membre ne prend pas une tech deja placee.
+   Fin de guerre : copie dans « Guerre N - TechTiers », puis vide. Cache : cle TT. */
+const TECH_IDS = 40; // techs au plus par tier
+const TECH_ID_RE = /^Unlock[A-Za-z0-9_]{1,60}$/;
+
+function techTierRows_() {
+  return rows_('TechTiers').map(function (r, i) {
+    return {
+      row: i + 2, war: Number(r[0]) || 0, tree: String(r[1] || ''), tier: Number(r[2]) || 0,
+      techs: String(r[3] || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return TECH_ID_RE.test(x); }),
+      email: String(r[4] || '').toLowerCase(), pseudo: String(r[5] || ''), at: ms_(r[6])
+    };
+  }).filter(function (x) { return x.war && x.tier; });
+}
+
+// tiers renseignes de la guerre en cours ; mine : renseigne par ce membre
+function techTiers_(u, rows) {
+  const w = war_().n;
+  return rows.filter(function (x) { return x.war === w && x.techs.length; }).map(function (x) {
+    return { tree: x.tree, tier: x.tier, techs: x.techs, who: names_()[x.email] || x.pseudo || '?', at: x.at, mine: x.email === u.email };
+  });
+}
+
+// techs d'un tier : un membre renseigne un tier vide, un admin modifie tous les tiers (liste vide : tier vide) ; renvoie tous les tiers de la guerre
+function techTier_(u, req) {
+  const tree = String(req.tree || '');
+  if (TECH_TREES.indexOf(tree) < 0) throw new Error('invalid_text');
+  const tier = Math.round(num_(req.tier, 1, TECH_TIERS));
+  if (!Array.isArray(req.techs) || req.techs.length > TECH_IDS) throw new Error('invalid_text');
+  const ids = [];
+  req.techs.forEach(function (x) {
+    x = String(x || '');
+    if (!TECH_ID_RE.test(x)) throw new Error('invalid_text');
+    if (ids.indexOf(x) < 0) ids.push(x);
+  });
+  const admin = u.role === 'admin';
+  if (!admin && !ids.length) throw new Error('invalid_text');
+  return locked_(function () {
+    const w = war_().n;
+    const all = techTierRows_().filter(function (x) { return x.war === w; });
+    const cur = all.filter(function (x) { return x.tree === tree && x.tier === tier; });
+    const others = all.filter(function (x) { return !(x.tree === tree && x.tier === tier); });
+    if (!admin && cur.some(function (x) { return x.techs.length; })) throw new Error('tier_taken');
+    let keep = ids;
+    if (!admin) {
+      const used = {};
+      others.forEach(function (x) { x.techs.forEach(function (id) { used[id] = true; }); });
+      keep = ids.filter(function (id) { return !used[id]; });
+      if (!keep.length) throw new Error('tech_taken');
+    }
+    dirty_('TT');
+    const sh = sheet_('TechTiers'), del = [];
+    if (admin) others.forEach(function (x) {
+      const rest = x.techs.filter(function (id) { return keep.indexOf(id) < 0; });
+      if (rest.length === x.techs.length) return;
+      if (rest.length) sh.getRange(x.row, 4).setValue(rest.join(','));
+      else del.push(x.row);
+    });
+    if (cur.length) {
+      cur.slice(1).forEach(function (x) { del.push(x.row); }); // doublon (ligne ajoutee a la main) : la premiere garde le tier
+      if (keep.length) sh.getRange(cur[0].row, 4, 1, 4).setValues([[keep.join(','), u.email, safe_(u.pseudo), new Date()]]);
+      else del.push(cur[0].row);
+    } else if (keep.length) {
+      sh.appendRow([w, tree, tier, keep.join(','), u.email, safe_(u.pseudo), new Date()]);
+    }
+    del.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
+    return { tiers: techTiers_(u, techTierRows_()) };
   });
 }
 
@@ -3300,7 +3377,7 @@ function prefetch_(sid, a) {
   else if (a === 'stockList') fam.push('SK');
   else if (a === 'todoList' || a === 'todoStats') fam.push('TD');
   else if (a === 'orderList') fam.push('FO');
-  else if (a === 'techList') fam.push('TK');
+  else if (a === 'techList') fam.push('TK', 'TT');
   else if (a === 'eventList') fam.push('EV');
   const keys = ['dc_roles'];
   if (sid) keys.push('s_' + sid);

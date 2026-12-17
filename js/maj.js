@@ -2,6 +2,39 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-17',
+    fr: {
+      t: 'Arbre tech : ce que débloque chaque tier',
+      p: [
+        'Quand tu enregistres le relevé d’un nouveau tier dans le Scanner tech, l’outil te demande ce qu’il débloque : clique sur les techs grisées, puis Valider.',
+        'Le suivi par tier montre les techs du tier en cours et du dernier débloqué.',
+        'Stockpile all : une 6e case annonce le tier qui se débloque bientôt (plus de 50 % ou moins de 12 h), avec les objets à préparer.',
+        'Une fois le tier débloqué, ses objets sont mis en avant pendant 30 h dans le stock total, même à 0 : il faut les crafter.',
+        'Admins : tout l’arbre de la guerre se corrige depuis la page Admin.'
+      ]
+    },
+    en: {
+      t: 'Tech tree: what each tier unlocks',
+      p: [
+        'When you save a reading for a new tier in the tech scanner, the tool asks what it unlocks: click the greyed-out techs, then Confirm.',
+        'Progress by tier shows the techs of the current tier and of the last unlocked one.',
+        'Stockpile all: a 6th box announces the tier unlocking soon (over 50% or under 12 h), with the items to prepare.',
+        'Once the tier unlocks, its items are highlighted for 30 h in the total stock, even at 0: time to craft them.',
+        'Admins: the whole war tech tree can be fixed from the Admin page.'
+      ]
+    },
+    zh: {
+      t: '科技树：每个层级解锁的内容',
+      p: [
+        '在科技扫描中保存新层级的读数时，工具会询问它解锁了什么：点击灰色的科技，然后确认。',
+        '各层级进度会显示当前层级和上一个已解锁层级的科技。',
+        'Stockpile all：第 6 个方块会提示即将解锁的层级（超过 50% 或不到 12 小时），以及需要准备的物品。',
+        '层级解锁后，其物品会在总库存中高亮显示 30 小时，即使数量为 0：该制作了。',
+        '管理员：可以在管理页面修正本次战争的整个科技树。'
+      ]
+    }
+  },
+  {
     d: '2026-12-16',
     fr: {
       t: 'Train et flatbed : conteneurs pleins',

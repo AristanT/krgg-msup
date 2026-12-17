@@ -70,7 +70,9 @@ let WG = 0, PW = 0;          // saisies affichées avant la réponse du script :
 const queue = (id, fn) => { const pr = (QUEUE.get(id) || Promise.resolve()).catch(() => {}).then(fn); QUEUE.set(id, pr); pr.finally(() => { if (QUEUE.get(id) === pr) QUEUE.delete(id); }).catch(() => {}); return pr; };
 const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
 const HOPEN = new Set();     // page Liste : hexagones dont le choix du type est déplié (fermé par défaut)
-const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act }
+const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act, fresh }
+let NW = null;               // arbre tech (js/arbre.js, par l'app) : { soon : tiers bientôt débloqués, fresh : tiers débloqués depuis moins de 30 h }
+const FRESH = new Map();     // objets débloqués à crafter : clé -> { tree, tier, at, until }
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
 const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
 const PREF = Object.assign({ cat: '', empty: false, mat: 'Cloth', per: '7d' }, readPref());   // mat : code de l'objet suivi choisi
@@ -417,6 +419,8 @@ export function mount(el, route) {
   refresh();
 }
 export function unmount() { ui = null; PANELS.clear(); CHARTS.clear(); }
+// arbre tech changé (relevés, tiers renseignés, temps qui passe) : 6e case du haut et objets à crafter
+export function redraw() { if (ui && DATA) render(); }
 export function refresh(force = true) {
   return load(force).then(() => { if (ui) render(); if (ctx.onData) ctx.onData(); })
     .catch(x => { if (ui && !DATA) { const box = $('#sk', ui.el); if (box) box.innerHTML = `${ctx.demoBar()}<section class="box"><h3>${te('nav.stock')}</h3><p class="note">${esc(errText(x))}</p></section>`; } else if (ui) ctx.toast(errText(x), 'err'); });
@@ -427,6 +431,7 @@ export function tick() {
   $$('[data-ago]', ui.el).forEach(el => { el.textContent = ago(+el.dataset.ago); });
   $$('[data-fr]', ui.el).forEach(el => { const p = DATA.piles.find(x => x.id === el.dataset.fr); if (p) el.className = el.className.replace(/s-(green|orange|red)/, FCLS[fresh(p)]); });
   $$('[data-hundo]', ui.el).forEach(el => { if (+el.dataset.hundo < Date.now()) el.remove(); });
+  $$('[data-eta]', ui.el).forEach(el => { el.textContent = etaText(+el.dataset.eta); });
   // minuteurs des stockpiles réservés : page Refresh (ligne entière) et en-tête d'un stockpile (pastille)
   $$('[data-exp]', ui.el).forEach(el => {
     const p = DATA.piles.find(x => x.id === el.dataset.exp); if (!p) return;
@@ -442,6 +447,9 @@ function render() {
   const focus = document.activeElement && box.contains(document.activeElement) && document.activeElement.dataset.q;
   const keep = new Map([...PANELS].map(([id, P]) => [id, [P.q, P.only]]));
   PANELS.clear(); CHARTS.clear();
+  NW = ctx.techNews ? ctx.techNews() : null;
+  FRESH.clear();
+  if (NW) NW.fresh.forEach(x => x.keys.forEach(k => { if (!FRESH.has(k)) FRESH.set(k, x); }));
   const r = ui.route;
   if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
   if (r.view === 'liste') { box.innerHTML = pageRefresh(); return; }
@@ -476,13 +484,26 @@ function kpis(piles, goals) {
     const ok = goals.filter(g => stockIn(g.scope, g.key) >= g.n).length;
     out.push(kp(te('sk.kGoals'), goals.length ? `${nf(ok)}<small>/ ${nf(goals.length)}</small>` : '-', goals.length ? te('sk.kGoalsSub', { n: nf(goals.length - ok) }) : te('sk.kGoalsNone'), goals.length && ok < goals.length ? 'warn' : ''));
   }
+  if (NW && NW.soon.length) out.push(soonBox(NW.soon));
   return `<div class="kpis sk-kpis">${out.join('')}</div>`;
+}
+// 6e case : tier de l'arbre tech bientôt débloqué (plus de 50 % ou fin estimée dans moins de 12 h), avec les objets à préparer pour le craft
+const etaText = eta => { const h = (eta - now()) / 36e5; return h <= 0 ? t('ar.kPast') : dur(h); };
+function soonBox(L) {
+  const fac = DATA.war && DATA.war.faction === 'C' ? 'C' : 'W';
+  const its = [...new Set(L.flatMap(x => x.keys))].map(k => entry(k)).filter(o => !o.unknown && (!o.fac || o.fac === fac)), shown = its.slice(0, its.length > 4 ? 3 : 4);   // une seule ligne d'icônes
+  const none = L.some(x => !x.defined) ? 'ar.kNone' : 'ar.kNoCraft';
+  return `<a class="kp tk-kp" href="#/tech" title="${te('ar.kSoonT')}"><span>${te('ar.kSoon')}</span>
+    <b class="tk-kv">${L.map(x => `<i><img src="${esc(x.img)}" alt="">T${esc(x.tier)}</i>`).join('')}</b>
+    <div class="tk-ki">${its.length ? shown.map(o => `<span data-tv="${esc(nm(o))}" data-tip="${te('ar.kItem')}" tabindex="0">${icon(o)}</span>`).join('') + (its.length > shown.length ? `<i>+${its.length - shown.length}</i>` : '')
+      : `<em>${te(none)}</em>`}</div>
+    <em>${L.map(x => `<span class="tk-kl">${esc(t('tech.tr.' + x.tree))} ${esc(nf(x.pct))} %${x.eta ? ` · <span data-eta="${x.eta}">${esc(etaText(x.eta))}</span>` : ''}</span>`).join('')}</em></a>`;
 }
 
 function pageAll(piles) {
   const items = sum(piles), hexes = tree();
   return `${ctx.demoBar()}${kpis(piles, DATA.goals)}
-    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), where: true })}
+    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), where: true, fresh: true })}
     ${goalsBox(DATA.goals, '', te('sk.goals'), te('sk.goalsT'))}
     <section class="box sk-list"><h3>${te('sk.piles')}<small>${te('sk.pilesT')}</small></h3>
       ${hexes.length ? hexes.map(h => `<div class="sk-hex"><h4><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(h.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: h.n })}</small></h4>
@@ -496,7 +517,7 @@ function pageHex(piles) {
   const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
   const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
   return `${ctx.demoBar()}${crumbs()}${kpis(piles, gl)}
-    ${inv('hex', sum(piles), { title: roleTag(p0.role) + te('sk.hexTotal', { h: p0.hexName }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)) })}
+    ${inv('hex', sum(piles), { title: roleTag(p0.role) + te('sk.hexTotal', { h: p0.hexName }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)), fresh: true })}
     ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
       ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a><small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
@@ -694,13 +715,15 @@ function card(p) {
 }
 
 /* ---------- inventaire façon jeu ---------- */
-// opts : { title, sub, pile, goals (Map clé -> objectif), all (objets à 0), where (tooltips : où est l'objet) } ; grille remplie par grid(id)
+// opts : { title, sub, pile, goals (Map clé -> objectif), all (objets à 0), where (tooltips : où est l'objet),
+//          fresh (objets débloqués par l'arbre tech depuis moins de 30 h : mis en avant, même à 0) } ; grille remplie par grid(id)
 function inv(id, items, opts) {
   const goals = opts.goals && opts.goals.size ? opts.goals : null, p = opts.pile;
-  const keys = [...items.keys(), ...(goals ? goals.keys() : [])];
-  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k))) && (!g || entry(k).cat === g))).size;
+  const fresh = opts.fresh && FRESH.size ? FRESH : null;
+  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fresh ? fresh.keys() : [])];
+  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fresh && fresh.has(k))) && (!g || entry(k).cat === g))).size;
   const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : nb(g) > 0);
-  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1 });
+  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh });
   const cur = cats.includes(PREF.cat) ? PREF.cat : '';
   const headHTML = p ? `<header class="sk-ph">
       <span class="sk-bat big">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
@@ -713,7 +736,7 @@ function inv(id, items, opts) {
         ${p.note ? `<span class="sk-note">${esc(p.note)}</span>` : ''}</div></div>
       <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
         ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
-    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p></div></header>`;
+    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p>${fresh ? freshNote(fresh) : ''}</div></header>`;
   const cb = (g, inner) => { const label = g ? catLabel(g) : t('sk.cat.all'), on = g === cur;
     return `<button type="button" data-cat="${g}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(label)}" data-tv="${esc(label)}" data-tip="${te('sk.nItems', { n: nf(nb(g)) })}">${inner}</button>`; };
   return `<section class="sk-inv${p && p.role ? ' r-' + p.role : ''}" data-panel="${esc(id)}">${headHTML}
@@ -727,23 +750,32 @@ function panelKeys(P) {
   const keys = new Set(P.all ? CAT.list.map(o => o.key) : []);
   for (const [k, v] of P.items) if (v > 0) keys.add(k);
   if (P.goals) for (const k of P.goals.keys()) keys.add(k);
+  if (P.fresh) for (const k of P.fresh.keys()) keys.add(k);
   return [...keys];
 }
+// au-dessus de la grille : techs débloquées, objets à crafter et jusqu'à quand ils restent mis en avant
+function freshNote(F) {
+  const L = [...new Map([...F.values()].map(x => [x.tree + x.tier, x])).values()];
+  return `<p class="tk-note"><i class="tk-nb">${esc(L.map(x => 'T' + x.tier).join(' · '))}</i><span>${te(F.size > 1 ? 'ar.newNoteN' : 'ar.newNote1', { n: nf(F.size), t: L.map(x => tierLabel(x)).join(', '), d: fdate(Math.max(...L.map(x => x.until))) })}</span></p>`;
+}
+const tierLabel = x => `T${x.tier} · ${t('tech.tr.' + x.tree)}`;
 function grid(id) {
   const P = PANELS.get(id), el = ui && $('#grid-' + CSS.escape(id), ui.el);
   if (!P || !el) return;
   const q = fold(P.q).trim(), cat = P.cats.includes(PREF.cat) ? PREF.cat : '';
-  const keys = panelKeys(P).map(entry).filter(o => P.only ? o.key === P.only : (!cat || o.cat === cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => a.ord - b.ord);
+  const nw = o => !!(P.fresh && P.fresh.has(o.key));
+  const keys = panelKeys(P).map(entry).filter(o => P.only ? o.key === P.only : (!cat || o.cat === cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => nw(b) - nw(a) || a.ord - b.ord);
   const where = P.where ? byPile() : null;
   el.innerHTML = keys.length ? keys.map(o => {
     const v = P.items.get(o.key) || 0, goal = P.goals ? P.goals.get(o.key) || 0 : 0;
     const r = goal ? v / goal : 0, gc = goal ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
     const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + te('sk.units', { n: nf(v * o.q) }) : '') : nf(v);
     const tip = goal ? `${unit} · ${te('sk.goalOf', { n: nf(goal) })}` : unit;
-    const w = where && where.get(o.key);
+    const w = where && where.get(o.key), fr = P.fresh && P.fresh.get(o.key);
     const det = w ? w.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => `${p.townName} ${p.name} : ${nf(n)}`).join(' · ') : '';
-    return `<button type="button" class="sk-s${v ? '' : ' zero'} ${gc}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : ''))}" data-tv="${esc(tip)}" aria-label="${esc(nm(o) + ', ' + tip)}">
-      ${icon(o)}${o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
+    const nt = fr ? t('ar.newTip', { t: tierLabel(fr), ago: ago(fr.at) }) : '';
+    return `<button type="button" class="sk-s${v || fr ? '' : ' zero'} ${gc}${fr ? ' tnew' : ''}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : '') + (nt ? '\n' + nt : ''))}" data-tv="${esc(tip)}" aria-label="${esc(nm(o) + ', ' + tip + (nt ? ', ' + nt : ''))}">
+      ${icon(o)}${o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : ''}${fr ? `<i class="tk-nb">T${esc(fr.tier)}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
   }).join('') : `<p class="empty">${te(q ? 'sk.noMatch' : 'sk.emptyPile')}</p>`;
 }
 function byPile() {

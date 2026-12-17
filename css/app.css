@@ -1206,7 +1206,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .sk{display:grid;gap:18px;align-content:start}
 .sk>*{min-width:0}
 .sk .demo{margin:0}
-.sk-kpis{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))!important}
+.sk-kpis{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))!important}
 .kp.warn b{color:var(--accent-hi)}
 .kp.txt b{font-size:24px;line-height:1.2}
 .sk-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;color:var(--text3)}
@@ -2449,3 +2449,90 @@ small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2
 @media (max-width:900px){.tbacts .tbpill .btn.ic{min-width:0;width:40px;padding:0}}
 @media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}.cv-x{left:4px;bottom:4px;width:14px;height:14px}.cv-x svg{width:10px;height:10px}
   .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}}
+
+/* ---------- arbre de la guerre : ce que débloque chaque tier (js/arbre.js) ---------- */
+/* icônes du jeu hors stockpile (img/tech.png, même planche que img/stock.png) */
+.sk-i.tk-x{background-image:url(../img/tech.png)}
+/* petites cases des techs d'un tier (nom au survol) ; tech sans craft : plus discrète */
+.tk-chips{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.tk-c{display:grid;place-items:center;width:38px;height:38px;border-radius:9px;background:radial-gradient(circle at 50% 40%,#36302b,#272320 72%);box-shadow:inset 0 0 0 1px #3d3530;outline-offset:1px}
+.tk-c .sk-i{--s:30px}
+.tk-c.nc .sk-i{opacity:.55}
+.tk-more{font-size:12px;font-weight:700;color:var(--text3);padding:0 4px}
+/* suivi par tier (Scanner tech) : tier en cours et dernier débloqué */
+.tk-tc{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line2)}
+.tk-r{display:grid;gap:7px}
+.tk-rl{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--text3)}
+.tk-rl b{display:inline-grid;place-items:center;min-width:30px;height:22px;padding:0 7px;border-radius:999px;background:var(--tc);color:var(--ink);font:700 12px/1 var(--f-body)}
+.tk-r.done .tk-rl b{background:var(--panel3);color:var(--text2)}
+.tk-rl span{flex:1;min-width:0}
+.tk-rl .tk-ed{width:30px;height:30px;flex:none}
+.tk-rl .tk-ed svg{width:15px;height:15px}
+.tk-fill{flex:none;font-size:13px;font-weight:600;color:var(--tc)}
+.tk-none{margin:0;font-size:13px;font-style:italic;color:var(--text3)}
+.tk-cr{margin:0;font-size:12px;color:var(--accent-hi)}
+.note.tk-old{margin-top:6px;color:#ffd447}
+/* fenêtre de choix : cases grisées, clic = mise en avant (couleur de l'arbre) */
+.mbox.tk-m{width:min(960px,100%)}
+.tk-m .sk-mh h3{display:flex;align-items:center;gap:10px;min-width:0}
+.tk-mt{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;background:var(--panel3)}
+.tk-mt img{width:26px;height:26px}
+.tk-g{min-height:min(36vh,300px);align-content:start}
+.tk-g .tk-it .sk-i{opacity:.32;filter:grayscale(1);transition:opacity .12s}
+.tk-g .tk-it:hover .sk-i,.tk-g .tk-it:focus-visible .sk-i{opacity:.75}
+.tk-g .tk-it.in{background:radial-gradient(circle at 50% 40%,var(--tb),transparent 75%),#2b2622;box-shadow:inset 0 0 0 2px var(--tc)}
+.tk-g .tk-it.in .sk-i{opacity:1;filter:none}
+.tk-m .td-ck{background:var(--tc)}
+.tk-g .tk-it.off{cursor:not-allowed}
+.tk-g .tk-it.off .sk-i{opacity:.16}
+.tk-tb{position:absolute;left:4px;bottom:4px;padding:2px 5px;border-radius:6px;background:var(--panel3);color:var(--text2);font:700 10px/1 var(--f-body);font-style:normal}
+.tk-ot{position:absolute;left:5px;top:5px;width:16px;height:16px;opacity:.7}
+.tk-gh{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 2px 0;font-size:13px;font-weight:600;color:var(--text2)}
+.tk-gh:first-child{margin-top:0}
+.tk-gh .sk-ci,.tk-gh .tk-gi{width:18px;height:18px}
+.tk-gh small{font-weight:400;color:var(--text3)}
+.tk-gi{display:grid;place-items:center;font-style:normal}
+.tk-gi svg{width:22px;height:22px}
+.tk-gh .tk-gi svg{width:17px;height:17px}
+.tk-lc{cursor:default}
+.tk-lc:hover{background:none}
+/* Stockpile all : 6e case « Tech bientôt débloquée » */
+.kp.tk-kp{gap:7px;color:var(--text);text-decoration:none;background:linear-gradient(150deg,rgba(253,140,38,.16),transparent 62%),var(--panel)}
+.kp.tk-kp:hover{background:linear-gradient(150deg,rgba(253,140,38,.24),transparent 62%),var(--panel)}
+.kp b.tk-kv{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:24px}
+.tk-kv i{display:inline-flex;align-items:center;gap:4px;font-style:normal}
+.tk-kv img{width:20px;height:20px;flex:none}
+.tk-kl{display:block}
+.tk-ki{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.tk-ki>span{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:rgba(0,0,0,.25)}
+.tk-ki .sk-i{--s:23px}
+.tk-ki i{font-size:12px;font-weight:700;font-style:normal;color:var(--text3)}
+.tk-ki em{font-size:12px;font-style:normal;color:var(--text3)}
+/* objets débloqués depuis moins de 30 h : mis en avant (même à 0), pastille du tier */
+.sk-s.tnew{background:radial-gradient(circle at 50% 40%,rgba(253,140,38,.34),rgba(253,140,38,.08) 72%),#2b2420;box-shadow:inset 0 0 0 1px rgba(253,140,38,.45),inset 0 -10px 18px rgba(0,0,0,.25)}
+.tk-nb{position:absolute;left:5px;bottom:5px;padding:2px 5px;border-radius:6px;background:var(--accent);color:var(--ink);font:800 10px/1 var(--f-body);font-style:normal;letter-spacing:.02em}
+.tk-note{display:flex;align-items:center;gap:8px;margin:8px 0 0;font-size:13px;color:#f3e3d6}
+.tk-note .tk-nb{position:static;flex:none;padding:3px 7px;font-size:11px}
+/* page Admin : arbre de la guerre, un tier par ligne */
+.tk-adm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.tk-at{min-width:0;padding:16px 18px;border-radius:20px;background:linear-gradient(150deg,var(--tb),transparent 58%),var(--panel2)}
+.tk-at header{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.tk-at header img{width:40px;height:40px;padding:6px;border-radius:12px;background:var(--panel3);flex:none}
+.tk-at header div{flex:1;min-width:0}
+.tk-at header b{display:block;font:700 18px/1.15 var(--f-head)}
+.tk-at header small{display:block;font-size:12px;color:var(--text3)}
+.tk-al{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tk-ar{display:grid;grid-template-columns:44px minmax(110px,150px) minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 8px 8px 10px;border-radius:14px;background:rgba(0,0,0,.18)}
+.tk-an{display:inline-grid;place-items:center;height:26px;border-radius:999px;background:var(--panel3);color:var(--text2);font:700 13px/1 var(--f-body)}
+.tk-ar.cur .tk-an{background:var(--tc);color:var(--ink)}
+.tk-ar.next .tk-an{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--text3)}
+.tk-as{min-width:0;font-size:13px}
+.tk-as b{display:block;font-weight:600}
+.tk-as small{display:block;font-size:12px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-ac em{font-size:13px;color:var(--text3)}
+@media (max-width:1100px){.tk-adm{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){
+  .tk-ar{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"n s b" "c c c"}
+  .tk-an{grid-area:n}.tk-as{grid-area:s}.tk-ac{grid-area:c}.tk-ar>.icon-btn{grid-area:b}
+  .tk-c{width:34px;height:34px}.tk-c .sk-i{--s:27px}
+}

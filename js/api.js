@@ -485,11 +485,17 @@ function orderMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
-/* ---------- Démo : relevés du scanner tech (mêmes règles que le script : tout membre enregistre, chacun supprime les siens, un admin tous) ---------- */
+/* ---------- Démo : relevés du scanner tech (mêmes règles que le script : tout membre enregistre, chacun supprime les siens, un admin tous)
+   et arbre de la guerre (un membre renseigne un tier vide, un admin modifie tout ; une tech n'est que dans un tier) ---------- */
 const TECH_TREES = ['armes', 'vehicules'];
+// techs de démo (Wardens) : armes T3 débloqué il y a environ 26 h (objets à crafter), T4 en cours au-delà de 50 % (6e case de Stockpile all),
+// véhicules T3 en cours encore vide (fenêtre des techs au prochain relevé)
+const TECH_DEMO = [['armes', 1, ['UnlockSMG', 'UnlockBinoculars', 'UnlockGasMask'], 'Ari'], ['armes', 2, ['UnlockATRPG', 'UnlockSmokeGrenade', 'UnlockMGPillbox'], 'Mira'],
+  ['armes', 3, ['UnlockMortar', 'UnlockRifleLong', 'UnlockGateTier2', 'UnlockFacilityTier2'], 'Kaelen'], ['armes', 4, ['UnlockATRPGHeavy', 'UnlockEmplacedATGun', 'UnlockMGT'], 'Vosk'],
+  ['vehicules', 1, ['UnlockArmoredCar', 'UnlockMotorcycle'], 'Hadley'], ['vehicules', 2, ['UnlockHalfTrack', 'UnlockFieldMG'], 'Dunmore']];
 function techSeed() {
-  if (M.tech && M.tech.v === 1) return M.tech;
-  const now = Date.now(), H = 36e5, R = rng(91), X = M.tech = { v: 1, rows: [] };
+  if (M.tech && M.tech.v === 2) return M.tech;
+  const now = Date.now(), H = 36e5, R = rng(91), X = M.tech = { v: 2, rows: [], tiers: [] };
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
   // [arbre, tier, début et fin du tier en heures avant maintenant (fin 0 : en cours, arrêté au pourcentage donné), relevés]
   [['armes', 1, 140, 104, 4], ['armes', 2, 104, 70, 5], ['armes', 3, 70, 30, 6], ['armes', 4, 30, 0, 6, 61],
@@ -502,13 +508,34 @@ function techSeed() {
     }
   });
   X.rows.sort((x, y) => x.at - y.at);
+  TECH_DEMO.forEach(([tree, tier, techs, who]) => {
+    const first = X.rows.find(x => x.tree === tree && x.tier === tier);
+    X.tiers.push({ war: M.war.n, tree, tier, techs, email: who.toLowerCase() + '@example.com', pseudo: who, at: first ? first.at + 6e5 : now });
+  });
   return X;
 }
+const tierPub = x => ({ tree: x.tree, tier: x.tier, techs: x.techs, who: x.pseudo, at: x.at, mine: x.email === me().email });
+const tiersOut = X => X.tiers.filter(x => x.war === M.war.n && x.techs.length).map(tierPub);
 const techPub = x => ({ id: x.id, at: x.at, who: x.pseudo, tree: x.tree, tier: x.tier, pct: x.pct, done: x.done, total: x.total, mine: x.email === me().email });
 function techMock(a, p, now) {
   const X = techSeed();
   switch (a) {
-    case 'techList': return { now, war: M.war, rows: X.rows.filter(x => x.war === M.war.n).map(techPub) };
+    case 'techList': return { now, war: M.war, rows: X.rows.filter(x => x.war === M.war.n).map(techPub), tiers: tiersOut(X) };
+    case 'techTier': {
+      if (!TECH_TREES.includes(p.tree) || !Array.isArray(p.techs) || p.techs.length > 40) throw new ApiError('invalid_text');
+      const tier = Math.round(num(p.tier, 1, 30)), ids = [];
+      p.techs.forEach(x => { x = String(x || ''); if (!/^Unlock[A-Za-z0-9_]{1,60}$/.test(x)) throw new ApiError('invalid_text'); if (!ids.includes(x)) ids.push(x); });
+      if (!admin() && !ids.length) throw new ApiError('invalid_text');
+      const mine = X.tiers.filter(x => x.war === M.war.n), cur = mine.find(x => x.tree === p.tree && x.tier === tier);
+      const others = mine.filter(x => x !== cur);
+      if (!admin() && cur && cur.techs.length) throw new ApiError('tier_taken');
+      let keep = ids;
+      if (!admin()) { const used = new Set(others.flatMap(x => x.techs)); keep = ids.filter(id => !used.has(id)); if (!keep.length) throw new ApiError('tech_taken'); }
+      else others.forEach(x => { x.techs = x.techs.filter(id => !keep.includes(id)); });
+      X.tiers = X.tiers.filter(x => x !== cur && x.techs.length);
+      if (keep.length) X.tiers.push({ war: M.war.n, tree: p.tree, tier, techs: keep, email: me().email, pseudo: me().pseudo, at: now });
+      return { tiers: tiersOut(X) };
+    }
     case 'techSave': {
       if (!TECH_TREES.includes(p.tree)) throw new ApiError('invalid_text');
       const tier = Math.round(num(p.tier, 1, 30)), pct = Math.round(num(p.pct, 0, 100) * 1000) / 1000;
@@ -703,7 +730,7 @@ async function mock(a, p) {
       if (M.stock) { M.stock.piles = []; M.stock.journal = []; M.stock.hexes = []; } // stockpiles archivés puis vidés, objectifs gardés
       if (M.todo) { M.todo.lists = []; M.todo.vals = []; }        // todolists archivées puis vidées
       if (M.orders) M.orders.list = [];                           // commandes Facilities archivées puis vidées
-      if (M.tech) M.tech.rows = [];                               // relevés tech archivés puis vidés
+      if (M.tech) { M.tech.rows = []; M.tech.tiers = []; }        // relevés tech et arbre de la guerre archivés puis vidés
       break;
     }
     default: throw new ApiError('unknown_action');
