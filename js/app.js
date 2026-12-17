@@ -37,6 +37,8 @@ const S = {
   bk: null, stock: { view: '', hex: '', town: '' }, navHex: '',
   // menu : groupe ouvert (un seul à la fois, gardé dans le navigateur ; Logistique la 1re fois), route déjà marquée
   navG: localStorage.getItem('krgg.navg') ?? 'logi', navR: '', lgDoc: false,
+  // menu Logistique rangé par chacun : réglage (krgg.navlogi), rangement en cours (engrenage), « Voir plus » ouvert, glisser en cours
+  navPref: load('krgg.navlogi', {}), navEdit: false, navMore: false, navDrag: null, navLater: false, navNoClick: 0,
   // listV : version de la liste reçue (le script répond « same » si rien n'a changé) ; apiV : 2 = script avec cache ;
   // pend : saisies en cours d'envoi ; wgen : compteur d'écritures (une synchro partie avant une écriture est ignorée)
   listV: '', apiV: 1, primed: null, pend: 0, wgen: 0, again: false, meAt: 0, meBusy: false
@@ -100,7 +102,11 @@ const I = {
   rfr: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 5v4h4M4 13a8 8 0 0 0 14.6 4.5M20 19v-4h-4"/></svg>',
   dot: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"/></svg>',
   todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>',
-  merge: '<svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg>'
+  merge: '<svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg>',
+  // menu Logistique : engrenage (ranger le menu), poignée à 6 points (glisser), « Voir plus » (3 points)
+  gear: '<svg viewBox="0 0 24 24"><path d="M10.39 5.29L10.71 2.79L13.29 2.79L13.61 5.29A6.9 6.9 0 0 1 15.61 6.12L17.6 4.57L19.43 6.4L17.88 8.39A6.9 6.9 0 0 1 18.71 10.39L21.21 10.71L21.21 13.29L18.71 13.61A6.9 6.9 0 0 1 17.88 15.61L19.43 17.6L17.6 19.43L15.61 17.88A6.9 6.9 0 0 1 13.61 18.71L13.29 21.21L10.71 21.21L10.39 18.71A6.9 6.9 0 0 1 8.39 17.88L6.4 19.43L4.57 17.6L6.12 15.61A6.9 6.9 0 0 1 5.29 13.61L2.79 13.29L2.79 10.71L5.29 10.39A6.9 6.9 0 0 1 6.12 8.39L4.57 6.4L6.4 4.57L8.39 6.12A6.9 6.9 0 0 1 10.39 5.29z"/><circle cx="12" cy="12" r="3"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>'
 };
 const LOGO = '<svg viewBox="0 0 32 28"><path d="M8.5 1.5h15L31 14l-7.5 12.5h-15L1 14z"/><path d="M11.5 7h9l4.3 7-4.3 7h-9L7.2 14z" stroke-width="1.2"/></svg>';
 const EMBLEM = '<img class="emblem" src="img/krgg-logo-512.webp" alt="KRGG" width="170" height="170">';
@@ -454,15 +460,16 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset();
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.navEdit = false; S.navMore = false; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset();
   gate();
 }
 
 /* ---------- coque et navigation ---------- */
 // lien du menu ; r : route qu'il ouvre (sert à le marquer actif)
 const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}" data-p="${p}" data-r="${esc(r)}" class="${cls}" title="${te(k)}">${I[p]}<span>${te(k)}</span></a>`;
-// catégorie du menu : titre qui ouvre ou ferme le groupe (fermé : total des pastilles de ses outils) ; sans outil : pas affichée
-const navGrp = (g, body) => body ? `<div class="grp${S.navG === g ? '' : ' closed'}" data-g="${g}"><button class="gh" data-g="${g}" aria-expanded="${S.navG === g}">${I['g' + g]}<span>${te('nav.g.' + g)}</span><em class="ncount gbad" hidden></em><i class="gchev">${I.chev}</i></button><div class="gb">${body}</div></div>` : '';
+// catégorie du menu : titre qui ouvre ou ferme le groupe (fermé : total des pastilles de ses outils) ; sans outil : pas affichée ;
+// set : bouton posé sur la ligne du titre, visible groupe ouvert (engrenage de Logistique)
+const navGrp = (g, body, set = '') => body ? `<div class="grp${S.navG === g ? '' : ' closed'}${set ? ' hs' : ''}${set && S.navEdit ? ' ed' : ''}" data-g="${g}"><button class="gh" data-g="${g}" aria-expanded="${S.navG === g}">${I['g' + g]}<span>${te('nav.g.' + g)}</span><em class="ncount gbad" hidden></em><i class="gchev">${I.chev}</i></button>${set}<div class="gb">${body}</div></div>` : '';
 // outil pas encore créé : grisé, « Bientôt » sous son nom, sans lien
 const navSoon = (ic, k) => `<a class="soon" aria-disabled="true" title="${te('nav.soonT', { t: t(k) })}">${I[ic]}<span class="sn">${te(k)}<small>${te('nav.soon')}</small></span></a>`;
 function shell() {
@@ -474,9 +481,7 @@ function shell() {
   // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
   const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events')
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
-    + navGrp('logi', `<div class="nrow"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`
-      + (stockOn() ? `<div class="ngrp" id="ngstock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span></div><div class="nsub" id="nstock"></div></div>` : '')
-      + navLink('costs', 'nav.costs') + navLink('tech', 'nav.tech'))
+    + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
     + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
@@ -519,31 +524,216 @@ function shell() {
     document.addEventListener('click', e => { if (!e.target.closest('.lgsel')) langPop(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') langPop(false); });
   }
-  if ($('#nstock')) $('#nstock').addEventListener('click', e => {
-    const b = e.target.closest('[data-hx]'); if (!b) return;
-    e.preventDefault();
-    const s = b.dataset.hx; S.navHex = S.navHex === s ? '' : s; stockNav();
-  });
+  // Logistique : engrenage (rangement), villes d'un hexagone, « Voir plus », cases à cocher, glisser (souris : toute la ligne ; doigt : la poignée)
+  $('#nset').addEventListener('click', () => navEditSet(!S.navEdit));
+  $('.grp[data-g="logi"] .gb').addEventListener('click', navClick);
+  const nv = $('.nav');
+  nv.addEventListener('pointerdown', navDown);
+  nv.addEventListener('dragstart', e => { if (S.navEdit) e.preventDefault(); });   // pas de glisser natif des liens pendant le rangement
+  nv.addEventListener('keydown', navKey);
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
   warChip(); syncLabel(); stockNav(); todoNav(); orderNav();
 }
+/* ---------- menu Logistique rangé par chacun (engrenage sur la ligne Logistique, groupe ouvert) ----------
+   Réglage gardé dans le navigateur (krgg.navlogi) : top = ordre des outils (todo, stock, costs, tech) ; sk = ordre du sous-menu
+   Stockpile all (liste, stats, h:<hexagone>) ; hide = hexagones décochés, rangés dans « Voir plus » en bas de Logistique.
+   Jamais réglé : ordre par défaut, hexagones par type (Front > Midline > Backline > Zone de farm > aucun type), puis par nom. */
+const NAVK = 'krgg.navlogi';
+const ROLE_RANK = { front: 0, mid: 1, back: 2, farm: 3 };
+const LOGI_TOP = () => ['todo', ...(stockOn() ? ['stock'] : []), 'costs', 'tech'];
+const NF = ['', ' f1', ' f2'];   // pastille de fraîcheur : aucune, orange (saisie de plus de 12 h), rouge (plus de 24 h)
+function navPref() {
+  const p = S.navPref || {}, a = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+  return { top: a(p.top), sk: a(p.sk), hide: a(p.hide) };
+}
+function navKeep(p) {
+  S.navPref = p;
+  try { if (p.top.length || p.sk.length || p.hide.length) localStorage.setItem(NAVK, JSON.stringify(p)); else localStorage.removeItem(NAVK); }
+  catch (e) { /* stockage refusé : seulement pour cette visite */ }
+}
+// ordre gardé (sans les entrées disparues) ; une entrée nouvelle (nouvel hexagone) se place après sa voisine de l'ordre par défaut
+function arrange(def, saved) {
+  if (!saved.length) return def.slice();
+  const have = new Set(def), out = [...new Set(saved.filter(k => have.has(k)))];
+  def.forEach((k, i) => {
+    if (out.includes(k)) return;
+    let j = -1;
+    for (let p = i - 1; p >= 0 && j < 0; p--) j = out.indexOf(def[p]);
+    out.splice(j + 1, 0, k);
+  });
+  return out;
+}
+// poignée d'une ligne (visible pendant le rangement) : glisser, ou flèches haut et bas au clavier
+const grip = name => `<button type="button" class="ngrip" title="${te('nav.moveT')}" aria-label="${te('nav.move', { t: name })}">${I.grip}</button>`;
+// corps du groupe Logistique : aide du rangement, outils dans l'ordre choisi, « Voir plus », boutons Par défaut et Terminé
+function logiHTML() {
+  const U = {
+    todo: `<div class="nrow nit" data-k="todo"><a href="#/todo" data-p="todo" data-r="todo" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.todo'))}</div>`,
+    stock: `<div class="ngrp nit" id="ngstock" data-k="stock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.stock'))}</div><div class="nsub" id="nstock"></div></div>`,
+    costs: `<div class="nrow nit" data-k="costs">${navLink('costs', 'nav.costs')}${grip(t('nav.costs'))}</div>`,
+    tech: `<div class="nrow nit" data-k="tech">${navLink('tech', 'nav.tech')}${grip(t('nav.tech'))}</div>`
+  };
+  return `<p class="nedh">${te('nav.setHint')}</p>` + arrange(LOGI_TOP(), navPref().top).map(k => U[k]).join('')
+    + `<div class="nmore" id="nmore"></div><div class="nedf"><button type="button" class="nedb" data-ned="reset" title="${te('nav.setResetT')}">${I.undo}<span>${te('nav.setReset')}</span></button>`
+    + `<button type="button" class="nedb on" data-ned="done">${I.check}<span>${te('nav.setDone')}</span></button></div>`;
+}
+// un hexagone du sous-menu Stockpile all (icône de son type) ; ed : rangement (case à cocher et poignée, villes repliées) ; off : décoché
+function hexNav(h, ed, off) {
+  const open = !ed && S.navHex === h.slug, k = 'h:' + h.slug;
+  const tip = h.role ? h.name + ' · ' + t('sk.role.' + h.role) : h.name;
+  return `<div class="nhex nit${open ? ' open' : ''}${off ? ' off' : ''}" data-k="${esc(k)}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild${h.role ? ' r-' + h.role : ''}" title="${esc(tip)}">${h.role ? SK.roleSvg(h.role) : I.hexs}<span>${esc(h.name)}</span><i class="nf${NF[h.f]}"></i></a>`
+    + (ed ? `<button type="button" class="nchk" data-hk="${esc(k)}" role="checkbox" aria-checked="${!off}" title="${te(off ? 'nav.showT' : 'nav.hideT', { h: h.name })}" aria-label="${te('nav.showL', { h: h.name })}">${I.check}</button>${grip(h.name)}`
+      : `<button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button>`)
+    + `</div>${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${NF[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
+}
 // sous-menu Stockpile all : liste (refresh ; pastille : stockpiles réservés à rafraîchir d'urgence), statistiques, hexagones (type de l'hexagone),
-// villes de l'hexagone ouvert (pastille si une saisie est périmée)
+// villes de l'hexagone ouvert (pastille si une saisie est périmée) ; hexagones décochés : « Voir plus » (pire pastille de fraîcheur sur la ligne)
 function stockNav() {
   const box = $('#nstock'); if (!box) return;
-  const F = ['', ' f1', ' f2'];
-  box.innerHTML = `<a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="nchild" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>`
-    + `<a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>` + SK.tree().map(h => {
-    const open = S.navHex === h.slug;
-    // hexagone typé : l'icône du type (couleur du type) à la place de l'hexagone
-    const tip = h.role ? h.name + ' · ' + t('sk.role.' + h.role) : h.name;
-    return `<div class="nhex${open ? ' open' : ''}"><div class="nrow"><a href="#/stock/${esc(h.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}" class="nchild${h.role ? ' r-' + h.role : ''}" title="${esc(tip)}">${h.role ? SK.roleSvg(h.role) : I.hexs}<span>${esc(h.name)}</span><i class="nf${F[h.f]}"></i></a>
-      <button class="ntog" data-hx="${esc(h.slug)}" aria-expanded="${open}" aria-label="${te(open ? 'sk.navClose' : 'sk.navOpen', { h: h.name })}">${I.chev}</button></div>
-      ${open ? `<div class="nsub2">${h.towns.map(tw => `<a href="#/stock/${esc(h.slug)}/${esc(tw.slug)}" data-p="stock" data-r="stock/${esc(h.slug)}/${esc(tw.slug)}" class="nchild2" title="${esc(tw.name)}">${I.dot}<span>${esc(tw.name)}</span><i class="nf${F[tw.f]}"></i></a>`).join('')}</div>` : ''}</div>`;
-  }).join('');
+  if (S.navDrag) { S.navLater = true; return; }   // glisser en cours : redessiné au lâcher
+  const ed = S.navEdit, pref = navPref(), hid = new Set(pref.hide), rank = r => ROLE_RANK[r] ?? 4;
+  const hx = SK.tree().map((h, i) => ({ h, i })).sort((a, b) => rank(a.h.role) - rank(b.h.role) || a.i - b.i).map(x => x.h);
+  const U = {
+    liste: `<div class="nrow nit" data-k="liste"><a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="nchild" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>${grip(t('sk.rf.nav'))}</div>`,
+    stats: `<div class="nrow nit" data-k="stats"><a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="nchild" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>${grip(t('sk.stats'))}</div>`
+  };
+  hx.forEach(h => { U['h:' + h.slug] = hexNav(h, ed, ed && hid.has('h:' + h.slug)); });   // décoché : grisé pendant le rangement seulement
+  const order = arrange(['liste', 'stats', ...hx.map(h => 'h:' + h.slug)], pref.sk);
+  box.innerHTML = order.filter(k => ed || !hid.has(k)).map(k => U[k]).join('');
+  const more = $('#nmore');
+  if (more) {
+    const hk = ed ? [] : order.filter(k => hid.has(k)), f = Math.max(0, ...hx.filter(h => hid.has('h:' + h.slug)).map(h => h.f)), open = S.navMore;
+    more.innerHTML = hk.length ? `<div class="nrow"><button type="button" class="nmb${open ? ' open' : ''}" id="nmb" aria-expanded="${open}" title="${te(hk.length > 1 ? 'nav.moreT' : 'nav.moreT1', { n: hk.length })}">${I.more}<span>${te(open ? 'nav.less' : 'nav.more')}</span><em class="nmc">${hk.length}</em><i class="nf${NF[f]}"></i><i class="gchev">${I.chev}</i></button></div>`
+      + (open ? `<div class="nsub nmsub">${hk.map(k => U[k]).join('')}</div>` : '') : '';
+  }
   refreshNav();
   markNav();
+}
+// hexagone décoché ? (ouvert depuis l'accueil, la Liste… : « Voir plus » s'ouvre pour le montrer)
+const navHidden = slug => !!slug && navPref().hide.includes('h:' + slug);
+function navClick(e) {
+  const x = e.target;
+  if (S.navEdit) {
+    const c = x.closest('.nchk');
+    if (c) { e.preventDefault(); if (Date.now() >= S.navNoClick) navHide(c.dataset.hk); return; }
+    const b = x.closest('[data-ned]');
+    if (b) { if (b.dataset.ned === 'reset') navReset(); else { navEditSet(false); $('#nset').focus(); } return; }
+    if (x.closest('a')) e.preventDefault();   // pendant le rangement, les liens ne s'ouvrent pas
+    return;
+  }
+  const h = x.closest('[data-hx]');
+  if (h) { e.preventDefault(); const s = h.dataset.hx; S.navHex = S.navHex === s ? '' : s; stockNav(); return; }
+  if (x.closest('#nmb')) { S.navMore = !S.navMore; stockNav(); }
+}
+// rangement du menu Logistique (engrenage) : poignées, cases à cocher des hexagones, tous les hexagones dans la liste, Par défaut et Terminé
+function navEditSet(on) {
+  on = !!on; if (S.navEdit === on) return;
+  S.navEdit = on;
+  const g = $('.grp[data-g="logi"]');
+  if (g) g.classList.toggle('ed', on);
+  const b = $('#nset'); if (b) b.setAttribute('aria-pressed', on);
+  stockNav();
+}
+function navHide(k) {
+  const p = navPref(), s = new Set(p.hide);
+  if (s.has(k)) s.delete(k); else s.add(k);
+  navKeep({ ...p, hide: [...s] });
+  stockNav();
+  const c = $$('.nchk').find(x => x.dataset.hk === k); if (c) c.focus();
+}
+function navReset() {
+  navKeep({ top: [], sk: [], hide: [] });
+  const gb = $('.grp[data-g="logi"] .gb'), m = $('#nmore');
+  if (gb && m) LOGI_TOP().forEach(k => { const u = navUnits(gb).find(x => x.dataset.k === k); if (u) gb.insertBefore(u, m); });
+  stockNav();
+  toast(t('nav.setResetDone'));
+}
+const navUnits = box => [...box.children].filter(x => x.classList.contains('nit'));
+// ordre d'une liste après un déplacement : outils (top) ou sous-menu Stockpile all (sk)
+function navStore(box) {
+  const ks = navUnits(box).map(x => x.dataset.k), p = navPref();
+  navKeep(box.id === 'nstock' ? { ...p, sk: ks } : { ...p, top: ks });
+}
+// glisser : la ligne suit le pointeur, les autres s'écartent ; elle se place avant la 1re ligne dont le milieu de la ligne de titre est sous le pointeur ;
+// le menu défile tout seul près de ses bords
+function navDown(e) {
+  if (!S.navEdit || S.navDrag || e.button !== 0) return;
+  const g = e.target.closest('.grp.ed');
+  if (!g || e.target.closest('.nchk, .nedf, .nedh, .nmore')) return;
+  const hd = e.target.closest('.ngrip');
+  if (e.pointerType !== 'mouse' && !hd) return;   // au doigt : seulement par la poignée (le reste fait défiler le menu)
+  const row = e.target.closest('.nrow'), u = row && row.closest('.nit');
+  if (!u || !g.contains(u) || (row !== u && row.parentElement !== u)) return;
+  S.navDrag = { u, box: u.parentElement, id: e.pointerId, y0: e.clientY, y: e.clientY, on: false };
+  try { (hd || row).setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà relâché */ }
+  addEventListener('pointermove', navMove, { passive: false });
+  addEventListener('pointerup', navUp);
+  addEventListener('pointercancel', navUp);
+}
+function navMove(e) {
+  const d = S.navDrag; if (!d || e.pointerId !== d.id) return;
+  d.y = e.clientY;
+  if (!d.on) {
+    if (Math.abs(d.y - d.y0) < 5) return;
+    d.on = true; d.sc = $('.rail'); d.g = d.u.closest('.grp');
+    d.off = d.y0 - d.u.getBoundingClientRect().top;
+    d.u.classList.add('drag'); document.body.classList.add('ndrag');
+    const tick = () => {   // défilement près des bords du menu, tant que la liste n'est pas entièrement visible de ce côté
+      if (S.navDrag !== d) return;
+      const r = d.sc.getBoundingClientRect(), z = 44, all = navUnits(d.box), a = all[0].getBoundingClientRect(), b = all[all.length - 1].getBoundingClientRect();
+      let v = d.y < r.top + z ? -Math.ceil((r.top + z - d.y) / 5) : d.y > r.bottom - z ? Math.ceil((d.y - r.bottom + z) / 5) : 0;
+      if ((v < 0 && a.top >= r.top + 8) || (v > 0 && b.bottom <= r.bottom - 8)) v = 0;
+      if (v) { const s0 = d.sc.scrollTop; d.sc.scrollTop += v; if (d.sc.scrollTop !== s0) navPlace(d); }
+      d.raf = requestAnimationFrame(tick);
+    };
+    d.raf = requestAnimationFrame(tick);
+  }
+  e.preventDefault();
+  navPlace(d);
+}
+function navPlace(d) {
+  const gt = d.g.getBoundingClientRect().top, top = el => gt + el.offsetTop;   // position sans les animations en cours
+  const head = el => el.classList.contains('nrow') ? el.offsetHeight : el.firstElementChild.offsetHeight;
+  const sib = navUnits(d.box).filter(x => x !== d.u);
+  if (sib.length) {
+    const before = sib.find(s => d.y < top(s) + head(s) / 2) || null, all = navUnits(d.box), next = all[all.indexOf(d.u) + 1] || null;
+    if (before !== next) {
+      const old = new Map(sib.map(s => [s, top(s)]));
+      if (before) before.before(d.u); else sib[sib.length - 1].after(d.u);
+      sib.forEach(s => { const dy = old.get(s) - top(s); if (dy) s.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 150, easing: 'ease-out' }); });
+    }
+  }
+  // la ligne saisie suit le pointeur sans sortir de sa liste
+  const all = navUnits(d.box), lo = top(all[0]), hi = top(all[all.length - 1]) + all[all.length - 1].offsetHeight - d.u.offsetHeight;
+  d.u.style.transform = `translateY(${Math.min(hi, Math.max(lo, d.y - d.off)) - top(d.u)}px)`;
+}
+function navUp(e) {
+  const d = S.navDrag; if (!d || e.pointerId !== d.id) return;
+  removeEventListener('pointermove', navMove); removeEventListener('pointerup', navUp); removeEventListener('pointercancel', navUp);
+  S.navDrag = null;
+  if (d.on) {
+    cancelAnimationFrame(d.raf);
+    const tf = d.u.style.transform;
+    d.u.style.transform = ''; d.u.classList.remove('drag'); document.body.classList.remove('ndrag');
+    if (tf) d.u.animate([{ transform: tf }, { transform: 'translateY(0)' }], { duration: 140, easing: 'ease-out' });
+    S.navNoClick = Date.now() + 300;   // le clic qui suit le lâcher ne coche ni ne décoche rien
+    navStore(d.box);
+  }
+  if (S.navLater) { S.navLater = false; stockNav(); }
+}
+// clavier : flèches haut et bas sur une poignée (déplace la ligne d'un cran), Échap termine le rangement
+function navKey(e) {
+  if (!S.navEdit) return;
+  if (e.key === 'Escape') { navEditSet(false); $('#nset').focus(); return; }
+  const hd = e.target.closest('.ngrip');
+  if (!hd || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const u = hd.closest('.nit'), all = navUnits(u.parentElement), j = all.indexOf(u) + (e.key === 'ArrowUp' ? -1 : 1);
+  if (j < 0 || j >= all.length) return;
+  if (e.key === 'ArrowUp') all[j].before(u); else all[j].after(u);
+  navStore(u.parentElement);
+  hd.focus();
 }
 function refreshNav() {
   const el = $('#nrefresh'); if (!el) return;
@@ -565,6 +755,7 @@ function markNav() {
 // groupe ouvert du menu ('' : tous fermés), gardé dans le navigateur
 function setGrp(g) {
   S.navG = g;
+  if (g !== 'logi') navEditSet(false);   // Logistique refermé : fin du rangement
   try { localStorage.setItem('krgg.navg', g); } catch (e) { /* stockage refusé : seulement pour cette visite */ }
   $$('.nav .grp').forEach(x => { const o = x.dataset.g === g; x.classList.toggle('closed', !o); $('.gh', x).setAttribute('aria-expanded', o); });
   grpBadges();
@@ -615,6 +806,7 @@ function stockData() {
 }
 function toggleRail(v) {
   S.rail = v === undefined ? !S.rail : v;
+  if (!S.rail) navEditSet(false);   // menu replié ou fermé : fin du rangement
   if (!phone()) localStorage.setItem('krgg.rail', S.rail ? '1' : '0');
   const sh = $('.shell'); if (!sh) return;
   sh.classList.toggle('open', S.rail);
@@ -653,6 +845,7 @@ function route() {
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
+  if (navHidden(S.stock.hex) && !S.navMore && !S.navEdit) { S.navMore = true; stockNav(); }   // hexagone décoché : « Voir plus » ouvert
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs();

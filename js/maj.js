@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-17',
     fr: {
+      t: 'Menu Logistique à ton goût',
+      p: [
+        'Les hexagones de Stockpile all sont rangés par type : Front, Midline, Backline, Zone de farm, puis ceux sans type.',
+        'Nouvel engrenage sur la ligne Logistique (menu ouvert) : fais glisser les sous-menus pour les ranger comme tu veux.',
+        'Décoche un hexagone pour le ranger dans « Voir plus », en bas de Logistique : un clic suffit pour l’afficher.',
+        '« Par défaut » remet l’ordre de départ. Ton réglage est gardé sur ce navigateur.'
+      ]
+    },
+    en: {
+      t: 'Logistics menu your way',
+      p: [
+        'Stockpile all hexes are sorted by type: Front, Midline, Backline, Farm zone, then those without a type.',
+        'New gear on the Logistics line (menu open): drag the submenus to arrange them as you like.',
+        'Untick a hex to tuck it into “Show more”, at the bottom of Logistics: one click shows it.',
+        '“Default” restores the original order. Your setup is kept on this browser.'
+      ]
+    },
+    zh: {
+      t: '按你的方式整理后勤菜单',
+      p: [
+        'Stockpile all 的区域按类型排列：前线、中线、后方、采集区，然后是无类型的区域。',
+        '后勤一栏（菜单展开时）新增齿轮按钮：拖动子菜单，按你的喜好排列。',
+        '取消勾选某个区域，它会收进后勤底部的“查看更多”：点一下即可显示。',
+        '“恢复默认”可还原最初的顺序。你的设置保存在当前浏览器中。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-17',
+    fr: {
       t: 'Arbre tech : ce que débloque chaque tier',
       p: [
         'Quand tu enregistres le relevé d’un nouveau tier dans le Scanner tech, l’outil te demande ce qu’il débloque : clique sur les techs grisées, puis Valider.',
