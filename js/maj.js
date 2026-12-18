@@ -9,7 +9,6 @@ export const MAJ = [
         'Todolist, Stockpile all et Commande Facilities ne sont plus en bêta : l’étiquette « Bêta » disparaît du menu et du titre des pages.',
         'En haut de Stockpile all, la case « Tech en cours » est toujours là : tier en recherche de chaque arbre, ses objets, avancement et fin estimée.',
         'P.KIT : l’objet qu’on peut déjà crafter avec un kit prototype passe en violet, avec une pastille qui clignote, dès le début de la tech.',
-        'Les autres objets du tier arrivent en tête du stock une fois la tech débloquée, comme avant.',
         'Les admins choisissent le P.KIT de chaque tier dans l’arbre tech (bouton P.KIT sur la tech à gauche du trait).',
         'Page Liste : sous le minuteur de chaque stockpile, l’heure de mise à jour de son contenu (caisse jaune après 12 h, rouge après 24 h).'
       ]
@@ -20,7 +19,6 @@ export const MAJ = [
         'To-do lists, All stockpiles and Facility orders are out of beta: the “Beta” label is gone from the menu and page titles.',
         'At the top of Stockpile all, the “Tech in progress” box is always there: the tier being researched in each tree, its items, progress and estimated end.',
         'P.KIT: the item that can already be crafted with a prototype kit turns violet, with a blinking dot, as soon as the tech starts.',
-        'The other items of the tier move to the top of the stock once the tech is unlocked, as before.',
         'Admins pick each tier’s P.KIT in the tech tree (P.KIT button on the tech left of the divider).',
         'List page: under each stockpile’s timer, when its contents were last updated (the crate turns yellow after 12 h, red after 24 h).'
       ]
@@ -31,7 +29,6 @@ export const MAJ = [
         '待办清单、全部仓库和设施订单已结束测试：菜单和页面标题中不再显示“测试版”标签。',
         'Stockpile all 顶部的“研发中”方框会一直显示：每棵科技树正在研发的层级、其物品、进度和预计完成时间。',
         'P.KIT：已经可以用原型套件制作的物品从研发一开始就显示为紫色，并带有闪烁的圆点。',
-        '该层级的其他物品在科技解锁后出现在库存顶部，与以前一样。',
         '管理员在科技树中为每个层级选择 P.KIT（分隔线左侧科技上的 P.KIT 按钮）。',
         '列表页面：每个仓库的倒计时下方显示其内容的最近更新时间（超过 12 小时箱子变黄，超过 24 小时变红）。'
       ]
