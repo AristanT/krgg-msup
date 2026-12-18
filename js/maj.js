@@ -4,8 +4,9 @@ export const MAJ = [
   {
     d: '2026-12-18',
     fr: {
-      t: 'Tech en cours, P.KIT et page Liste',
+      t: 'Fin de la bêta, tech en cours, P.KIT et page Liste',
       p: [
+        'Todolist, Stockpile all et Commande Facilities ne sont plus en bêta : l’étiquette « Bêta » disparaît du menu et du titre des pages.',
         'En haut de Stockpile all, la case « Tech en cours » est toujours là : tier en recherche de chaque arbre, ses objets, avancement et fin estimée.',
         'P.KIT : l’objet qu’on peut déjà crafter avec un kit prototype passe en violet, avec une pastille qui clignote, dès le début de la tech.',
         'Les autres objets du tier arrivent en tête du stock une fois la tech débloquée, comme avant.',
@@ -14,8 +15,9 @@ export const MAJ = [
       ]
     },
     en: {
-      t: 'Tech in progress, P.KIT and List page',
+      t: 'End of beta, tech in progress, P.KIT and List page',
       p: [
+        'To-do lists, All stockpiles and Facility orders are out of beta: the “Beta” label is gone from the menu and page titles.',
         'At the top of Stockpile all, the “Tech in progress” box is always there: the tier being researched in each tree, its items, progress and estimated end.',
         'P.KIT: the item that can already be crafted with a prototype kit turns violet, with a blinking dot, as soon as the tech starts.',
         'The other items of the tier move to the top of the stock once the tech is unlocked, as before.',
@@ -24,8 +26,9 @@ export const MAJ = [
       ]
     },
     zh: {
-      t: '研发中的科技、P.KIT 与列表页面',
+      t: '结束测试、研发中的科技、P.KIT 与列表页面',
       p: [
+        '待办清单、全部仓库和设施订单已结束测试：菜单和页面标题中不再显示“测试版”标签。',
         'Stockpile all 顶部的“研发中”方框会一直显示：每棵科技树正在研发的层级、其物品、进度和预计完成时间。',
         'P.KIT：已经可以用原型套件制作的物品从研发一开始就显示为紫色，并带有闪烁的圆点。',
         '该层级的其他物品在科技解锁后出现在库存顶部，与以前一样。',

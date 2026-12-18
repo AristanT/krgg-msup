@@ -1202,7 +1202,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .shell:not(.open) .ngrp.keep .nsub{display:flex;align-items:center}
 .shell:not(.open) .nav a.nchild{width:40px;height:36px;padding:0}
 
-/* ---------- Stockpile all (bêta) ---------- */
+/* ---------- Stockpile all ---------- */
 .sk{display:grid;gap:18px;align-content:start}
 .sk>*{min-width:0}
 .sk .demo{margin:0}
@@ -2150,7 +2150,6 @@ small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2
 .ngrip:hover{background:var(--panel3);color:var(--text)}
 .grp.ed .ngrip{display:grid}
 .grp.ed .gb .nit .nf{display:none}   /* pendant le rangement : place pour les noms */
-.grp.ed .nbeta{display:none}
 .grp.ed .gb{-webkit-user-select:none;user-select:none}
 .grp.ed .gb .nit a{cursor:grab}
 .grp.ed .gb .nit a:hover{background:none}

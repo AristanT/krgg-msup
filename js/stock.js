@@ -1,4 +1,4 @@
-// Stockpiles (bêta, tous les membres validés ; suppression, objectifs et export : admins) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques,
+// Stockpiles (tous les membres validés ; suppression, objectifs et export : admins) : exports du jeu collés, inventaire façon jeu, objectifs par lieu, statistiques,
 // refresh des stockpiles réservés (minuteur avant expiration) et type de chaque hexagone.
 // Catalogue : data/stock.json, img/stock.png et img/stock-cat/, extraits des fichiers du jeu par outils/extraire_stock.py.
 import { t, lang, locale, dur } from './i18n.js';

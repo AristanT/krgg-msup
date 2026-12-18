@@ -23,7 +23,7 @@ const ROUTES = { accueil: 'home', evenements: 'events', carte: 'map', intel: 'in
 const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin' };
 const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin' };
 const PAGES = ['home', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin'];
-// Stockpile all : bêta ouverte à tous les membres validés (comme STOCK_ROLES dans Code.gs)
+// Stockpile all : ouvert à tous les membres validés (comme STOCK_ROLES dans Code.gs)
 const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -476,13 +476,13 @@ function shell() {
   if (phone()) S.rail = false;
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
   // menu rangé par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
-  // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (bêta ; Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
-  // Facilities : Commande Facilities (bêta ; pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
+  // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
+  // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
   // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
   const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events')
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
-    + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a><span class="nbeta">${te('sk.beta')}</span></div>`)
+    + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
@@ -506,7 +506,7 @@ function shell() {
     <main class="main">
       <header class="topbar">
         <button class="icon-btn tb-burger" id="burger2" aria-label="${te('menu.open')}">${I.burger}</button>
-        <h1 id="ptitle"></h1><span class="tbeta" id="pbeta" hidden>${te('sk.beta')}</span><span class="war-chip" id="warchip"></span>
+        <h1 id="ptitle"></h1><span class="tbeta" id="pbeta" hidden>${te('it.alpha')}</span><span class="war-chip" id="warchip"></span>
         ${searchHTML()}
         <span class="tbacts" id="tbacts"></span>
         <span class="sync" id="sync"></span>
@@ -580,11 +580,11 @@ const grip = name => `<button type="button" class="ngrip" title="${te('nav.moveT
 // une ligne du groupe Logistique ; ins : dans le sous-menu Stockpile all (décalée d'un cran)
 function logiUnit(k, ins, L, ed, hid) {
   const c = ins ? 'nchild' : '';
-  if (k === 'todo') return `<div class="nrow nit" data-k="todo"><a href="#/todo" data-p="todo" data-r="todo" class="${c}" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a><span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.todo'))}</div>`;
+  if (k === 'todo') return `<div class="nrow nit" data-k="todo"><a href="#/todo" data-p="todo" data-r="todo" class="${c}" title="${te('nav.todo')}">${I.todo}<span>${te('nav.todo')}</span><em class="ncount" id="ntodo" hidden></em></a>${grip(t('nav.todo'))}</div>`;
   if (k === 'costs' || k === 'tech') return `<div class="nrow nit" data-k="${k}">${navLink(k, 'nav.' + k, k, c)}${grip(t('nav.' + k))}</div>`;
   if (k === 'liste') return `<div class="nrow nit" data-k="liste"><a href="#/stock/liste" data-p="stock" data-r="stock/liste" class="${c}" title="${te('sk.rf.title')}">${I.rfr}<span>${te('sk.rf.nav')}</span><em class="ncount urg" id="nrefresh" hidden></em></a>${grip(t('sk.rf.nav'))}</div>`;
   if (k === 'stats') return `<div class="nrow nit" data-k="stats"><a href="#/stock/stats" data-p="stock" data-r="stock/stats" class="${c}" title="${te('sk.stats')}">${I.stats}<span>${te('sk.stats')}</span></a>${grip(t('sk.stats'))}</div>`;
-  if (k === 'stock') return `<div class="ngrp nit" id="ngstock" data-k="stock"><div class="nrow">${navLink('stock', 'nav.stock')}<span class="nbeta">${te('sk.beta')}</span>${grip(t('nav.stock'))}</div>`
+  if (k === 'stock') return `<div class="ngrp nit" id="ngstock" data-k="stock"><div class="nrow">${navLink('stock', 'nav.stock')}${grip(t('nav.stock'))}</div>`
     + `<div class="nsub" id="nstock">${L.sk.filter(x => ed || !hid.has(x)).map(x => logiUnit(x, true, L, ed, hid)).join('')}</div></div>`;
   const h = L.hx.get(k);
   return h ? hexNav(h, ed, ed && hid.has(k), ins) : '';   // décoché : grisé pendant le rangement seulement
@@ -904,8 +904,8 @@ function route() {
   markNav();
   const title = page === 'stock' ? SK.title(S.stock) : t(TITLE[page]);
   $('#ptitle').textContent = title;
-  $('#pbeta').hidden = !['stock', 'todo', 'intel', 'order'].includes(page);   // outils en bêta (Intel : alpha)
-  $('#pbeta').textContent = t(page === 'intel' ? 'it.alpha' : 'sk.beta');
+  $('#pbeta').hidden = page !== 'intel';   // pastille Alpha d'Intel (Todolist, Stockpile all et Commande Facilities : sortis de bêta le 18/12/2026)
+  $('#pbeta').textContent = t('it.alpha');
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
   ({ home: pageHome, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin })[page]();
@@ -920,7 +920,7 @@ function pageStock() { newsSig = newsKey(techNews()); SK.mount($('#view'), S.sto
 function pageTodo() { TD.mount($('#view'), S.query.l); }
 // Intel (alpha, tous les membres validés) : toute la page est dans js/intel.js
 function pageIntel() { IN.mount($('#view')); }
-// Commande Facilities (bêta, tous les membres validés ; les admins traitent) : toute la page est dans js/commandes.js
+// Commande Facilities (tous les membres validés ; les admins traitent) : toute la page est dans js/commandes.js
 function pageOrder() { CM.mount($('#view')); }
 // Évènements (tous les membres validés : Discord + ajoutés sur le site) : toute la page est dans js/events.js
 function pageEvents() { EV.mount($('#view'), S.query); }
