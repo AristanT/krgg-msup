@@ -18,7 +18,7 @@ const tick = (dt = 60000) => { clock.add(dt); if (clock.get() - lastFresh > 36e5
 const fail = m => { BAD++; console.log('✗ ' + m); };
 const pass = () => { OK++; };
 
-// action commune : A et B, réponses comparées (« tiers » de techList retiré de B, vérifié à part)
+// action commune : A et B, réponses comparées (« tiers » et « pk » de techList retirés de B, vérifiés à part)
 function step(name, user, action, payload = {}, { expect, dt } = {}) {
   tick(dt);
   const req = { action, session: sid(user), ...payload }, seed = ++SEED;
@@ -27,7 +27,7 @@ function step(name, user, action, payload = {}, { expect, dt } = {}) {
   let bb = b;
   if (action === 'techList' && b.ok) {
     if (!Array.isArray(b.data.tiers)) fail(name + ' : B sans tiers');
-    bb = { ...b, data: { ...b.data } }; delete bb.data.tiers;
+    bb = { ...b, data: { ...b.data } }; delete bb.data.tiers; delete bb.data.pk;   // pk : P.KIT (18/12/2026, banc proto.mjs)
   }
   const d = diff(a, bb);
   if (d.length) fail(`${name} (A/B)\n   ` + d.slice(0, 8).join('\n   ')); else pass();

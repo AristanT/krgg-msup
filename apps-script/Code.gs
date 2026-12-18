@@ -44,7 +44,7 @@ const HEAD = {
   Config: ['cle', 'valeur'],
   Points: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'couleur', 'cle_api', 'reserve', 'cree_le', 'cree_par'],
   Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre'],
-  TechTiers: ['guerre', 'arbre', 'tier', 'techs', 'compte', 'pseudo', 'date'],
+  TechTiers: ['guerre', 'arbre', 'tier', 'techs', 'compte', 'pseudo', 'date', 'proto'],
   Evenements: ['id', 'source', 'titre', 'description', 'type', 'debut', 'fin', 'lieu', 'salon', 'statut', 'interesses', 'image', 'lien', 'repetition',
     'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par']
 };
@@ -1026,7 +1026,7 @@ function techList_(u) {
   const w = war_();
   const rows = cached_('TK', techRows_);
   return { now: Date.now(), war: w, rows: rows.filter(function (x) { return x.war === w.n; }).map(function (x) { return techPub_(x, u); }),
-    tiers: techTiers_(u, cached_('TT', techTierRows_)) };
+    tiers: techTiers_(u, cached_('TT', techTierRows_)), pk: true };
 }
 
 function techSave_(u, req) {
@@ -1062,9 +1062,11 @@ function techDelete_(u, req) {
 
 /* ---------- Scanner tech : arbre de la guerre (ce que debloque chaque tier) ----------
    Onglet TechTiers : une ligne par tier renseigne : guerre, arbre, tier, techs (identifiants ETechID du jeu separes par des virgules,
-   ex. UnlockATRPG ; noms et icones dans data/tech.json du site), qui et quand. L'ordre des techs dans l'arbre change a chaque guerre :
+   ex. UnlockATRPG ; noms et icones dans data/tech.json du site), qui et quand, proto (P.KIT : la tech a gauche du trait dans le jeu,
+   craftable avec un kit prototype pendant la recherche ; une des techs du tier, ou vide). L'ordre des techs dans l'arbre change a chaque guerre :
    un membre renseigne un tier encore vide (le site le lui demande quand il enregistre un releve du tier en cours), un admin modifie tous
    les tiers. Une tech n'est que dans un tier : celle qu'un admin place quitte les autres tiers ; un membre ne prend pas une tech deja placee.
+   Proto : choisi par un admin (page Admin du site) ; garde tant qu'il reste dans le tier quand il n'est pas envoye (ancien site, membre).
    Fin de guerre : copie dans « Guerre N - TechTiers », puis vide. Cache : cle TT. */
 const TECH_IDS = 40; // techs au plus par tier
 const TECH_ID_RE = /^Unlock[A-Za-z0-9_]{1,60}$/;
@@ -1074,20 +1076,24 @@ function techTierRows_() {
     return {
       row: i + 2, war: Number(r[0]) || 0, tree: String(r[1] || ''), tier: Number(r[2]) || 0,
       techs: String(r[3] || '').split(',').map(function (x) { return x.trim(); }).filter(function (x) { return TECH_ID_RE.test(x); }),
-      email: String(r[4] || '').toLowerCase(), pseudo: String(r[5] || ''), at: ms_(r[6])
+      email: String(r[4] || '').toLowerCase(), pseudo: String(r[5] || ''), at: ms_(r[6]), proto: String(r[7] || '').trim()
     };
-  }).filter(function (x) { return x.war && x.tier; });
+  }).filter(function (x) { return x.war && x.tier; }).map(function (x) {
+    if (x.techs.indexOf(x.proto) < 0) x.proto = ''; // proto : une des techs du tier
+    return x;
+  });
 }
 
 // tiers renseignes de la guerre en cours ; mine : renseigne par ce membre
 function techTiers_(u, rows) {
   const w = war_().n;
   return rows.filter(function (x) { return x.war === w && x.techs.length; }).map(function (x) {
-    return { tree: x.tree, tier: x.tier, techs: x.techs, who: names_()[x.email] || x.pseudo || '?', at: x.at, mine: x.email === u.email };
+    return { tree: x.tree, tier: x.tier, techs: x.techs, proto: x.proto, who: names_()[x.email] || x.pseudo || '?', at: x.at, mine: x.email === u.email };
   });
 }
 
 // techs d'un tier : un membre renseigne un tier vide, un admin modifie tous les tiers (liste vide : tier vide) ; renvoie tous les tiers de la guerre
+// proto (facultatif) : une des techs envoyees, ou '' pour aucun ; absent : celui du tier est garde s'il y reste
 function techTier_(u, req) {
   const tree = String(req.tree || '');
   if (TECH_TREES.indexOf(tree) < 0) throw new Error('invalid_text');
@@ -1101,6 +1107,9 @@ function techTier_(u, req) {
   });
   const admin = u.role === 'admin';
   if (!admin && !ids.length) throw new Error('invalid_text');
+  const sent = req.proto !== undefined && req.proto !== null;
+  const proto = sent ? String(req.proto) : '';
+  if (proto && (!TECH_ID_RE.test(proto) || ids.indexOf(proto) < 0)) throw new Error('invalid_text');
   return locked_(function () {
     const w = war_().n;
     const all = techTierRows_().filter(function (x) { return x.war === w; });
@@ -1114,23 +1123,26 @@ function techTier_(u, req) {
       keep = ids.filter(function (id) { return !used[id]; });
       if (!keep.length) throw new Error('tech_taken');
     }
+    const pk = sent ? (keep.indexOf(proto) < 0 ? '' : proto) : (cur.length && keep.indexOf(cur[0].proto) >= 0 ? cur[0].proto : '');
     dirty_('TT');
     const sh = sheet_('TechTiers'), del = [];
     if (admin) others.forEach(function (x) {
       const rest = x.techs.filter(function (id) { return keep.indexOf(id) < 0; });
       if (rest.length === x.techs.length) return;
-      if (rest.length) sh.getRange(x.row, 4).setValue(rest.join(','));
-      else del.push(x.row);
+      if (rest.length) {
+        sh.getRange(x.row, 4).setValue(rest.join(','));
+        if (x.proto && rest.indexOf(x.proto) < 0) sh.getRange(x.row, 8).setValue(''); // son proto est parti avec la tech
+      } else del.push(x.row);
     });
     if (cur.length) {
       cur.slice(1).forEach(function (x) { del.push(x.row); }); // doublon (ligne ajoutee a la main) : la premiere garde le tier
-      if (keep.length) sh.getRange(cur[0].row, 4, 1, 4).setValues([[keep.join(','), u.email, safe_(u.pseudo), new Date()]]);
+      if (keep.length) sh.getRange(cur[0].row, 4, 1, 5).setValues([[keep.join(','), u.email, safe_(u.pseudo), new Date(), pk]]);
       else del.push(cur[0].row);
     } else if (keep.length) {
-      sh.appendRow([w, tree, tier, keep.join(','), u.email, safe_(u.pseudo), new Date()]);
+      sh.appendRow([w, tree, tier, keep.join(','), u.email, safe_(u.pseudo), new Date(), pk]);
     }
     del.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
-    return { tiers: techTiers_(u, techTierRows_()) };
+    return { tiers: techTiers_(u, techTierRows_()), pk: true };
   });
 }
 

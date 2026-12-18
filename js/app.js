@@ -2259,7 +2259,8 @@ const { TREES, TREE_IMG, tierName } = AR;   // arbres, icônes de leurs onglets 
 const TIERS = 15;    // tiers proposés à l'enregistrement : T1 à T15 (le script en accepte jusqu'à 30)
 const TL_SHOW = 8;   // relevés affichés avant « Voir les N relevés »
 // tiers : techs de chaque tier de la guerre (arbre de la guerre, js/arbre.js) ; null : script pas à jour
-function techLogEmpty() { return { rows: null, tiers: null, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }
+// pk : le script garde le proto de chaque tier (P.KIT, 18/12/2026) ; false : script d'avant, bouton P.KIT caché
+function techLogEmpty() { return { rows: null, tiers: null, pk: false, at: 0, err: '', busy: null, all: false, tree: load('krgg.techView', ''), fresh: '' }; }
 const techPage = () => S.page === 'tech' || S.page === 'stock' || S.page === 'admin';
 // relevés de la guerre en cours ; relus au plus une fois par minute, sauf force
 function techLogLoad(force = false) {
@@ -2269,8 +2270,8 @@ function techLogLoad(force = false) {
   L.busy = call('techList').then(d => {
     if (L.pend) return L.rows;   // un relevé ou un tier part ou est supprimé : la liste locale est plus récente
     L.rows = (d.rows || []).filter(x => TREES.includes(x.tree)); L.at = Date.now(); L.err = '';
-    L.tiers = Array.isArray(d.tiers) ? d.tiers.filter(x => TREES.includes(x.tree)) : null;
-    snap.set('tk', { rows: L.rows, tiers: L.tiers });
+    L.tiers = Array.isArray(d.tiers) ? d.tiers.filter(x => TREES.includes(x.tree)) : null; L.pk = d.pk === true;
+    snap.set('tk', { rows: L.rows, tiers: L.tiers, pk: L.pk });
     return L.rows;
   }).catch(x => { L.err = errText(x); throw x; }).finally(() => { L.busy = null; techChanged(); });
   return L.busy;
@@ -2279,7 +2280,7 @@ function techLogLoad(force = false) {
 function techPrime() {
   const L = S.techLog, o = snap.get('tk');
   if (L.rows || !o || !o.d || !Array.isArray(o.d.rows)) return;
-  L.rows = o.d.rows; L.tiers = Array.isArray(o.d.tiers) ? o.d.tiers : null; L.at = 0;
+  L.rows = o.d.rows; L.tiers = Array.isArray(o.d.tiers) ? o.d.tiers : null; L.pk = o.d.pk === true; L.at = 0;
 }
 // relevés ou tiers changés : Scanner tech, Stockpile all, page Admin
 function techChanged() { drawTechLog(); stockNews(); tkDraw(); }
@@ -2287,7 +2288,7 @@ function techChanged() { drawTechLog(); stockNews(); tkDraw(); }
 function techWarm() { AR.load().then(() => { stockNews(); return techLogLoad(); }).catch(() => {}); }
 function techNews() { const L = S.techLog; return AR.ready() && L.rows && L.tiers ? AR.news(L.rows, L.tiers, S.war.faction || 'W', now()) : null; }
 let newsSig = '';
-const newsKey = n => (n ? JSON.stringify([n.soon.map(x => [x.tree, x.tier, Math.floor(x.pct), x.keys, x.defined, x.eta > 0]), n.fresh.map(x => [x.tree, x.tier, x.keys])]) : '');
+const newsKey = n => (n ? JSON.stringify([n.cur.map(x => [x.tree, x.tier, Math.floor(x.pct), x.read, x.keys, x.defined, x.eta > 0, x.proto, x.pkeys]), n.fresh.map(x => [x.tree, x.tier, x.keys])]) : '');
 function stockNews() {
   if (S.page !== 'stock') return;
   const sig = newsKey(techNews());
@@ -2323,7 +2324,7 @@ function drawTechLog(force = false) {
   if (!TREES.includes(L.tree)) L.tree = '';
   const sa = [lang(), rows ? rows.map(x => x.id).join() : '-', L.err, L.all, L.fresh, isAdmin()].join('|');
   if (a.dataset.sig !== sa && !held(a)) { a.dataset.sig = sa; a.innerHTML = techListHTML(); }
-  const tv = (L.tiers ? L.tiers.map(x => x.tree + x.tier + ':' + x.techs.join()).join('|') : '-') + (AR.ready() ? '+' : '');
+  const tv = (L.tiers ? L.tiers.map(x => x.tree + x.tier + ':' + x.techs.join() + ':' + AR.protoOf(x)).join('|') : '-') + (AR.ready() ? '+' : '');
   const has = !!(rows && rows.length), sb = [sa, L.tree, Math.floor(now() / 6e4), tv, S.war.faction].join('|');
   b.hidden = !has;
   if (has && b.dataset.sig !== sb && !held(b)) { b.dataset.sig = sb; b.innerHTML = techTrackHTML(); }
@@ -2376,7 +2377,7 @@ function treeTechs(st, tree) {
     const btn = x ? (admin ? `<button type="button" class="icon-btn tk-ed" data-tke="${tree}:${k}" title="${te('ar.edit')}" aria-label="${te('ar.edit')} · ${esc(tierName(tree, k))}">${I.pencil}</button>` : '')
       : `<button type="button" class="link tk-fill" data-tke="${tree}:${k}">${te('ar.fill')}</button>`;
     return `<div class="tk-r${at ? ' done' : ''}"><p class="tk-rl"><b>T${k}</b><span>${esc(lab)}</span>${btn}</p>
-      ${x ? AR.chips(x.techs, fac, 10) : `<p class="tk-none">${te('ar.notSet')}</p>`}
+      ${x ? AR.chips(x.techs, fac, 10, AR.protoOf(x)) : `<p class="tk-none">${te('ar.notSet')}</p>`}
       ${x && fresh && AR.crafts(x.techs, fac).length ? `<p class="tk-cr">${te('ar.craftUntil', { d: fdate(at + AR.FRESH_H * 36e5) })}</p>` : ''}</div>`;
   };
   return `<div class="tk-tc">${row(st.cur)}${st.cur > 1 ? row(st.cur - 1) : ''}</div>`;
@@ -2486,36 +2487,45 @@ async function tierAsk(tree, tier) {
   if (tier < cur || AR.tierOf(L.tiers, tree, tier)) return;
   const k = `${S.war.n}:${tree}:${tier}`, skip = load('krgg.techSkip', []);
   if (Array.isArray(skip) && skip.includes(k)) return;
-  const ids = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: [], taken: AR.taken(L.tiers, tree, tier), admin: isAdmin(), mode: 'new' });
-  if (!ids) { try { localStorage.setItem('krgg.techSkip', JSON.stringify([...(Array.isArray(skip) ? skip : []), k].slice(-30))); } catch (e) { /* rien */ } return; }
-  if (ids.length) tierSave(tree, tier, ids);
+  const pk = isAdmin() && L.pk;   // P.KIT : admins, script à jour
+  const res = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: [], taken: AR.taken(L.tiers, tree, tier), admin: isAdmin(), mode: 'new', pk, proto: '' });
+  if (!res) { try { localStorage.setItem('krgg.techSkip', JSON.stringify([...(Array.isArray(skip) ? skip : []), k].slice(-30))); } catch (e) { /* rien */ } return; }
+  if (res.techs.length) tierSave(tree, tier, res.techs, pk ? res.proto : undefined);
 }
 // « Renseigner » (tier vide, tout membre) ou crayon (admin) : fenêtre des techs du tier
 async function tierEdit(tree, tier) {
   const L = S.techLog;
   try { await AR.load(); } catch (e) { toast(errText(e), 'err'); return; }
   if (!L.tiers) { toast(t('ar.oldScript'), 'err'); return; }
-  const x = AR.tierOf(L.tiers, tree, tier), admin = isAdmin();
+  const x = AR.tierOf(L.tiers, tree, tier), admin = isAdmin(), pk = admin && L.pk, was = AR.protoOf(x);
   if (x && !admin) { toast(t('ar.adminOnly')); return; }
-  const ids = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: x ? x.techs : [], taken: AR.taken(L.tiers, tree, tier), admin, mode: x ? 'edit' : 'fill' });
-  if (ids === null || (!ids.length && !x)) return;
-  if (x && ids.length === x.techs.length && ids.every((id, i) => id === x.techs[i])) return;   // rien de changé
-  tierSave(tree, tier, ids);
+  const res = await AR.pick({ tree, tier, fac: S.war.faction || 'W', sel: x ? x.techs : [], taken: AR.taken(L.tiers, tree, tier), admin, mode: x ? 'edit' : 'fill', pk, proto: was });
+  if (res === null || (!res.techs.length && !x)) return;
+  const ids = res.techs;
+  if (x && ids.length === x.techs.length && ids.every((id, i) => id === x.techs[i]) && (!pk || res.proto === was)) return;   // rien de changé
+  tierSave(tree, tier, ids, pk ? res.proto : undefined);
 }
-async function tierSave(tree, tier, ids) {
+// proto : tech P.KIT du tier ('' : aucune) ; undefined : pas envoyé (membre, script d'avant), le script garde celui du tier s'il y reste
+async function tierSave(tree, tier, ids, proto) {
   const L = S.techLog, prev = L.tiers || [], admin = isAdmin();
-  // affiché tout de suite : un admin retire ces techs des autres tiers ; un membre ne prend pas celles déjà placées
+  // affiché tout de suite : un admin retire ces techs des autres tiers (et leur proto s'il part avec) ; un membre ne prend pas celles déjà placées
   const used = new Set(prev.filter(x => !(x.tree === tree && x.tier === tier)).flatMap(x => x.techs));
-  const mine = admin ? ids : ids.filter(id => !used.has(id));
-  const next = prev.filter(x => !(x.tree === tree && x.tier === tier)).map(x => (admin ? { ...x, techs: x.techs.filter(id => !ids.includes(id)) } : x));
-  if (mine.length) next.push({ tree, tier, techs: mine, who: S.user.pseudo, at: now(), mine: true });
+  const mine = admin ? ids : ids.filter(id => !used.has(id)), old = AR.protoOf(AR.tierOf(prev, tree, tier));
+  const pk = proto !== undefined ? (mine.includes(proto) ? proto : '') : (mine.includes(old) ? old : '');
+  const next = prev.filter(x => !(x.tree === tree && x.tier === tier)).map(x => {
+    if (!admin) return x;
+    const techs = x.techs.filter(id => !ids.includes(id));
+    return { ...x, techs, proto: techs.includes(x.proto) ? x.proto : '' };
+  });
+  if (mine.length) next.push({ tree, tier, techs: mine, proto: pk, who: S.user.pseudo, at: now(), mine: true });
   L.tiers = next.filter(x => x.techs.length); L.pend = (L.pend || 0) + 1;
   toast(ids.length ? t(ids.length > 1 ? 'ar.savedN' : 'ar.saved1', { t: tierName(tree, tier), n: ids.length }) : t('ar.cleared', { t: tierName(tree, tier) }));
   techChanged();
   try {
-    const d = await call('techTier', { tree, tier, techs: ids });
+    const d = await call('techTier', proto === undefined ? { tree, tier, techs: ids } : { tree, tier, techs: ids, proto });
     if (Array.isArray(d.tiers)) L.tiers = d.tiers.filter(x => TREES.includes(x.tree));
-    snap.set('tk', { rows: L.rows || [], tiers: L.tiers });
+    if (d.pk === true) L.pk = true;
+    snap.set('tk', { rows: L.rows || [], tiers: L.tiers, pk: L.pk });
   } catch (x) {
     L.tiers = prev; toast(errText(x), 'err');
     if (x.code === 'tier_taken' || x.code === 'tech_taken') setTimeout(() => techLogLoad(true).catch(() => {}), 0);   // relu une fois l'envoi terminé
@@ -3231,7 +3241,7 @@ function tkHTML() {
   const head = `<div class="in"><h3>${te('ar.adm', { n: S.war.n || '?' })}</h3><p>${te('ar.admT', { f: t('fac.' + fac), m: TIERS })}</p>`;
   if (!L.rows || !AR.ready()) return head + `<p class="empty">${L.err ? esc(L.err) : '…'}</p></div>`;
   if (!L.tiers) return head + `<p class="empty">${te('ar.oldScript')}</p></div>`;
-  return head + `<div class="tk-adm">${TREES.map(tree => tkTree(tree, fac)).join('')}</div></div>`;
+  return head + `${L.pk ? '' : `<p class="note tk-old">${te('ar.pkOld')}</p>`}<div class="tk-adm">${TREES.map(tree => tkTree(tree, fac)).join('')}</div></div>`;
 }
 function tkTree(tree, fac) {
   const L = S.techLog, st = AR.treeState(L.rows, tree), un = AR.unlocks(L.rows, tree), cur = st ? st.cur : 0;
@@ -3240,7 +3250,7 @@ function tkTree(tree, fac) {
     const x = AR.tierOf(L.tiers, tree, k), at = un.get(k), state = at ? 'done' : k === cur ? 'cur' : 'next';
     const sub = at ? t('ar.st.done', { ago: ago(at) }) : k === cur ? t('ar.st.cur', { p: pct3(st.last.pct) }) : t('ar.st.next');
     return `<li class="tk-ar ${state}"><span class="tk-an">T${k}</span><span class="tk-as"><b>${esc(sub)}</b>${x ? `<small>${esc(x.who)} · ${esc(ago(x.at))}</small>` : ''}</span>
-      <span class="tk-ac">${x ? AR.chips(x.techs, fac, 14) : `<em>${te('ar.notSet')}</em>`}</span>
+      <span class="tk-ac">${x ? AR.chips(x.techs, fac, 14, AR.protoOf(x)) : `<em>${te('ar.notSet')}</em>`}</span>
       <button type="button" class="icon-btn" data-tke="${tree}:${k}" title="${te(x ? 'ar.edit' : 'ar.fill')}" aria-label="${te(x ? 'ar.edit' : 'ar.fill')} · ${esc(tierName(tree, k))}">${x ? I.pencil : I.plus}</button></li>`;
   }).join('');
   return `<article class="tk-at t-${tree}"><header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>${cur ? `<span class="ttier" title="${te('tech.cur')}">T${cur}</span>` : ''}</header>

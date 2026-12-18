@@ -488,14 +488,14 @@ function orderMock(a, p, now) {
 /* ---------- Démo : relevés du scanner tech (mêmes règles que le script : tout membre enregistre, chacun supprime les siens, un admin tous)
    et arbre de la guerre (un membre renseigne un tier vide, un admin modifie tout ; une tech n'est que dans un tier) ---------- */
 const TECH_TREES = ['armes', 'vehicules'];
-// techs de démo (Wardens) : armes T3 débloqué il y a environ 26 h (objets à crafter), T4 en cours au-delà de 50 % (6e case de Stockpile all),
-// véhicules T3 en cours encore vide (fenêtre des techs au prochain relevé)
-const TECH_DEMO = [['armes', 1, ['UnlockSMG', 'UnlockBinoculars', 'UnlockGasMask'], 'Ari'], ['armes', 2, ['UnlockATRPG', 'UnlockSmokeGrenade', 'UnlockMGPillbox'], 'Mira'],
-  ['armes', 3, ['UnlockMortar', 'UnlockRifleLong', 'UnlockGateTier2', 'UnlockFacilityTier2'], 'Kaelen'], ['armes', 4, ['UnlockATRPGHeavy', 'UnlockEmplacedATGun', 'UnlockMGT'], 'Vosk'],
-  ['vehicules', 1, ['UnlockArmoredCar', 'UnlockMotorcycle'], 'Hadley'], ['vehicules', 2, ['UnlockHalfTrack', 'UnlockFieldMG'], 'Dunmore']];
+// techs de démo (Wardens) : armes T3 débloqué il y a environ 26 h (objets à crafter), T4 en cours au-delà de 50 % avec son proto (P.KIT, en violet
+// dans Stockpile all), véhicules T3 en cours encore vide (fenêtre des techs au prochain relevé) ; [arbre, tier, techs, qui, proto]
+const TECH_DEMO = [['armes', 1, ['UnlockSMG', 'UnlockBinoculars', 'UnlockGasMask'], 'Ari'], ['armes', 2, ['UnlockATRPG', 'UnlockSmokeGrenade', 'UnlockMGPillbox'], 'Mira', 'UnlockATRPG'],
+  ['armes', 3, ['UnlockMortar', 'UnlockRifleLong', 'UnlockGateTier2', 'UnlockFacilityTier2'], 'Kaelen', 'UnlockMortar'], ['armes', 4, ['UnlockATRPGHeavy', 'UnlockEmplacedATGun', 'UnlockMGT'], 'Vosk', 'UnlockATRPGHeavy'],
+  ['vehicules', 1, ['UnlockArmoredCar', 'UnlockMotorcycle'], 'Hadley'], ['vehicules', 2, ['UnlockHalfTrack', 'UnlockFieldMG'], 'Dunmore', 'UnlockHalfTrack']];
 function techSeed() {
-  if (M.tech && M.tech.v === 2) return M.tech;
-  const now = Date.now(), H = 36e5, R = rng(91), X = M.tech = { v: 2, rows: [], tiers: [] };
+  if (M.tech && M.tech.v === 3) return M.tech;
+  const now = Date.now(), H = 36e5, R = rng(91), X = M.tech = { v: 3, rows: [], tiers: [] };
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
   // [arbre, tier, début et fin du tier en heures avant maintenant (fin 0 : en cours, arrêté au pourcentage donné), relevés]
   [['armes', 1, 140, 104, 4], ['armes', 2, 104, 70, 5], ['armes', 3, 70, 30, 6], ['armes', 4, 30, 0, 6, 61],
@@ -508,33 +508,37 @@ function techSeed() {
     }
   });
   X.rows.sort((x, y) => x.at - y.at);
-  TECH_DEMO.forEach(([tree, tier, techs, who]) => {
+  TECH_DEMO.forEach(([tree, tier, techs, who, proto = '']) => {
     const first = X.rows.find(x => x.tree === tree && x.tier === tier);
-    X.tiers.push({ war: M.war.n, tree, tier, techs, email: who.toLowerCase() + '@example.com', pseudo: who, at: first ? first.at + 6e5 : now });
+    X.tiers.push({ war: M.war.n, tree, tier, techs, proto, email: who.toLowerCase() + '@example.com', pseudo: who, at: first ? first.at + 6e5 : now });
   });
   return X;
 }
-const tierPub = x => ({ tree: x.tree, tier: x.tier, techs: x.techs, who: x.pseudo, at: x.at, mine: x.email === me().email });
+const tierPub = x => ({ tree: x.tree, tier: x.tier, techs: x.techs, proto: x.techs.includes(x.proto) ? x.proto : '', who: x.pseudo, at: x.at, mine: x.email === me().email });
 const tiersOut = X => X.tiers.filter(x => x.war === M.war.n && x.techs.length).map(tierPub);
 const techPub = x => ({ id: x.id, at: x.at, who: x.pseudo, tree: x.tree, tier: x.tier, pct: x.pct, done: x.done, total: x.total, mine: x.email === me().email });
 function techMock(a, p, now) {
   const X = techSeed();
   switch (a) {
-    case 'techList': return { now, war: M.war, rows: X.rows.filter(x => x.war === M.war.n).map(techPub), tiers: tiersOut(X) };
+    case 'techList': return { now, war: M.war, rows: X.rows.filter(x => x.war === M.war.n).map(techPub), tiers: tiersOut(X), pk: true };
     case 'techTier': {
       if (!TECH_TREES.includes(p.tree) || !Array.isArray(p.techs) || p.techs.length > 40) throw new ApiError('invalid_text');
-      const tier = Math.round(num(p.tier, 1, 30)), ids = [];
-      p.techs.forEach(x => { x = String(x || ''); if (!/^Unlock[A-Za-z0-9_]{1,60}$/.test(x)) throw new ApiError('invalid_text'); if (!ids.includes(x)) ids.push(x); });
+      const tier = Math.round(num(p.tier, 1, 30)), ids = [], re = /^Unlock[A-Za-z0-9_]{1,60}$/;
+      p.techs.forEach(x => { x = String(x || ''); if (!re.test(x)) throw new ApiError('invalid_text'); if (!ids.includes(x)) ids.push(x); });
       if (!admin() && !ids.length) throw new ApiError('invalid_text');
+      // proto (P.KIT) : une des techs envoyées, ou '' ; pas envoyé : celui du tier est gardé s'il y reste
+      const sent = p.proto !== undefined && p.proto !== null, proto = sent ? String(p.proto) : '';
+      if (proto && (!re.test(proto) || !ids.includes(proto))) throw new ApiError('invalid_text');
       const mine = X.tiers.filter(x => x.war === M.war.n), cur = mine.find(x => x.tree === p.tree && x.tier === tier);
       const others = mine.filter(x => x !== cur);
       if (!admin() && cur && cur.techs.length) throw new ApiError('tier_taken');
       let keep = ids;
       if (!admin()) { const used = new Set(others.flatMap(x => x.techs)); keep = ids.filter(id => !used.has(id)); if (!keep.length) throw new ApiError('tech_taken'); }
-      else others.forEach(x => { x.techs = x.techs.filter(id => !keep.includes(id)); });
+      else others.forEach(x => { x.techs = x.techs.filter(id => !keep.includes(id)); if (!x.techs.includes(x.proto)) x.proto = ''; });
+      const pk = sent ? (keep.includes(proto) ? proto : '') : (cur && keep.includes(cur.proto) ? cur.proto : '');
       X.tiers = X.tiers.filter(x => x !== cur && x.techs.length);
-      if (keep.length) X.tiers.push({ war: M.war.n, tree: p.tree, tier, techs: keep, email: me().email, pseudo: me().pseudo, at: now });
-      return { tiers: tiersOut(X) };
+      if (keep.length) X.tiers.push({ war: M.war.n, tree: p.tree, tier, techs: keep, proto: pk, email: me().email, pseudo: me().pseudo, at: now });
+      return { tiers: tiersOut(X), pk: true };
     }
     case 'techSave': {
       if (!TECH_TREES.includes(p.tree)) throw new ApiError('invalid_text');

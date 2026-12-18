@@ -71,8 +71,14 @@ const queue = (id, fn) => { const pr = (QUEUE.get(id) || Promise.resolve()).catc
 const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
 const HOPEN = new Set();     // page Liste : hexagones dont le choix du type est déplié (fermé par défaut)
 const PANELS = new Map();    // grilles affichées : id -> { items, goals, cats, all, where, q, only, sug, act, fresh }
-let NW = null;               // arbre tech (js/arbre.js, par l'app) : { soon : tiers bientôt débloqués, fresh : tiers débloqués depuis moins de 30 h }
+let NW = null;               // arbre tech (js/arbre.js, par l'app) : { cur : tier en cours de recherche de chaque arbre, fresh : tiers débloqués depuis moins de 30 h }
 const FRESH = new Map();     // objets débloqués à crafter : clé -> { tree, tier, at, until }
+const PROTO = new Map();     // objets du proto (P.KIT) des tiers en cours de recherche, craftables avec un kit prototype : clé -> { tree, tier, … }
+// P.KIT : pastille violette qui clignote, la même que celle du bot Discord (outils/pastilles_bot.py : #a879ff, onde et respiration de 1,6 s),
+// refaite en CSS (.pk-dot) pour rester nette à toutes les tailles ; pkPill : pastille + « P.KIT » (même texte dans les 3 langues)
+export const PK = 'P.KIT';
+export const pkDot = (cls = '') => `<i class="pk-dot${cls ? ' ' + cls : ''}" aria-hidden="true"></i>`;
+export const pkPill = (cls = '') => `<i class="pkp${cls ? ' ' + cls : ''}">${pkDot()}${PK}</i>`;
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
 const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
 const PREF = Object.assign({ cat: '', empty: false, mat: 'Cloth', per: '7d' }, readPref());   // mat : code de l'objet suivi choisi
@@ -448,8 +454,9 @@ function render() {
   const keep = new Map([...PANELS].map(([id, P]) => [id, [P.q, P.only]]));
   PANELS.clear(); CHARTS.clear();
   NW = ctx.techNews ? ctx.techNews() : null;
-  FRESH.clear();
+  FRESH.clear(); PROTO.clear();
   if (NW) NW.fresh.forEach(x => x.keys.forEach(k => { if (!FRESH.has(k)) FRESH.set(k, x); }));
+  if (NW) NW.cur.forEach(x => x.pkeys.forEach(k => { if (!FRESH.has(k) && !PROTO.has(k)) PROTO.set(k, x); }));   // déjà débloqué : plus un proto
   const r = ui.route;
   if (r.view === 'stats') { box.innerHTML = pageStats(); bindCharts(box); statsData(); return; }
   if (r.view === 'liste') { box.innerHTML = pageRefresh(); return; }
@@ -484,20 +491,26 @@ function kpis(piles, goals) {
     const ok = goals.filter(g => stockIn(g.scope, g.key) >= g.n).length;
     out.push(kp(te('sk.kGoals'), goals.length ? `${nf(ok)}<small>/ ${nf(goals.length)}</small>` : '-', goals.length ? te('sk.kGoalsSub', { n: nf(goals.length - ok) }) : te('sk.kGoalsNone'), goals.length && ok < goals.length ? 'warn' : ''));
   }
-  if (NW && NW.soon.length) out.push(soonBox(NW.soon));
+  if (NW && NW.cur.length) out.push(curBox(NW.cur));
   return `<div class="kpis sk-kpis">${out.join('')}</div>`;
 }
-// 6e case : tier de l'arbre tech bientôt débloqué (plus de 50 % ou fin estimée dans moins de 12 h), avec les objets à préparer pour le craft
+// 6e case, toujours affichée : tier en cours de recherche de chaque arbre, ses objets (proto en tête, en violet, suivi de « P.KIT »),
+// avancement et fin estimée ; clic : Scanner tech
 const etaText = eta => { const h = (eta - now()) / 36e5; return h <= 0 ? t('ar.kPast') : dur(h); };
-function soonBox(L) {
-  const fac = DATA.war && DATA.war.faction === 'C' ? 'C' : 'W';
-  const its = [...new Set(L.flatMap(x => x.keys))].map(k => entry(k)).filter(o => !o.unknown && (!o.fac || o.fac === fac)), shown = its.slice(0, its.length > 4 ? 3 : 4);   // une seule ligne d'icônes
+function curBox(L) {
+  const fac = DATA.war && DATA.war.faction === 'C' ? 'C' : 'W', ok = o => !o.unknown && (!o.fac || o.fac === fac);
+  const pk = [...new Set(L.flatMap(x => x.pkeys))].map(entry).filter(ok);
+  const rest = [...new Set(L.flatMap(x => x.keys))].filter(k => !pk.some(o => o.key === k)).map(entry).filter(ok);
+  // une seule ligne : objets du proto et « P.KIT », puis les autres (« +N » au-delà)
+  const room = pk.length ? Math.max(0, 2 - pk.length) : 4;   // « P.KIT » prend la place d'environ 2 icônes
+  const shown = rest.length > room ? rest.slice(0, Math.max(0, room - 1)) : rest, more = rest.length - shown.length;
+  const cell = (o, p) => `<span${p ? ' class="pk"' : ''} data-tv="${esc((p ? PK + ' · ' : '') + nm(o))}" data-tip="${te(p ? 'ar.kPk' : 'ar.kItem')}" tabindex="0">${icon(o)}</span>`;
   const none = L.some(x => !x.defined) ? 'ar.kNone' : 'ar.kNoCraft';
-  return `<a class="kp tk-kp" href="#/tech" title="${te('ar.kSoonT')}"><span>${te('ar.kSoon')}</span>
+  return `<a class="kp tk-kp" href="#/tech" title="${te('ar.kCurT')}"><span>${te('ar.kCur')}</span>
     <b class="tk-kv">${L.map(x => `<i><img src="${esc(x.img)}" alt="">T${esc(x.tier)}</i>`).join('')}</b>
-    <div class="tk-ki">${its.length ? shown.map(o => `<span data-tv="${esc(nm(o))}" data-tip="${te('ar.kItem')}" tabindex="0">${icon(o)}</span>`).join('') + (its.length > shown.length ? `<i>+${its.length - shown.length}</i>` : '')
+    <div class="tk-ki">${pk.length || rest.length ? pk.map(o => cell(o, true)).join('') + (pk.length ? pkPill('tk-kpk') : '') + shown.map(o => cell(o, false)).join('') + (more ? `<i>+${more}</i>` : '')
       : `<em>${te(none)}</em>`}</div>
-    <em>${L.map(x => `<span class="tk-kl">${esc(t('tech.tr.' + x.tree))} ${esc(nf(x.pct))} %${x.eta ? ` · <span data-eta="${x.eta}">${esc(etaText(x.eta))}</span>` : ''}</span>`).join('')}</em></a>`;
+    <em>${L.map(x => `<span class="tk-kl">${esc(t('tech.tr.' + x.tree))} ${x.read ? `${esc(nf(x.pct))} %${x.eta ? ` · <span data-eta="${x.eta}">${esc(etaText(x.eta))}</span>` : ''}` : `· ${te('ar.kNoRead')}`}</span>`).join('')}</em></a>`;
 }
 
 function pageAll(piles) {
@@ -716,14 +729,14 @@ function card(p) {
 
 /* ---------- inventaire façon jeu ---------- */
 // opts : { title, sub, pile, goals (Map clé -> objectif), all (objets à 0), where (tooltips : où est l'objet),
-//          fresh (objets débloqués par l'arbre tech depuis moins de 30 h : mis en avant, même à 0) } ; grille remplie par grid(id)
+//          fresh (objets débloqués par l'arbre tech depuis moins de 30 h, et proto P.KIT des tiers en cours : mis en avant, même à 0) } ; grille remplie par grid(id)
 function inv(id, items, opts) {
   const goals = opts.goals && opts.goals.size ? opts.goals : null, p = opts.pile;
-  const fresh = opts.fresh && FRESH.size ? FRESH : null;
-  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fresh ? fresh.keys() : [])];
-  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fresh && fresh.has(k))) && (!g || entry(k).cat === g))).size;
+  const fresh = opts.fresh && FRESH.size ? FRESH : null, pk = opts.fresh && PROTO.size ? PROTO : null;
+  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fresh ? fresh.keys() : []), ...(pk ? pk.keys() : [])];
+  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fresh && fresh.has(k)) || (pk && pk.has(k))) && (!g || entry(k).cat === g))).size;
   const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : nb(g) > 0);
-  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh });
+  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh, pk });
   const cur = cats.includes(PREF.cat) ? PREF.cat : '';
   const headHTML = p ? `<header class="sk-ph">
       <span class="sk-bat big">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
@@ -736,7 +749,7 @@ function inv(id, items, opts) {
         ${p.note ? `<span class="sk-note">${esc(p.note)}</span>` : ''}</div></div>
       <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
         ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
-    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p>${fresh ? freshNote(fresh) : ''}</div></header>`;
+    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p>${pk ? pkNote(pk) : ''}${fresh ? freshNote(fresh) : ''}</div></header>`;
   const cb = (g, inner) => { const label = g ? catLabel(g) : t('sk.cat.all'), on = g === cur;
     return `<button type="button" data-cat="${g}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(label)}" data-tv="${esc(label)}" data-tip="${te('sk.nItems', { n: nf(nb(g)) })}">${inner}</button>`; };
   return `<section class="sk-inv${p && p.role ? ' r-' + p.role : ''}" data-panel="${esc(id)}">${headHTML}
@@ -751,7 +764,13 @@ function panelKeys(P) {
   for (const [k, v] of P.items) if (v > 0) keys.add(k);
   if (P.goals) for (const k of P.goals.keys()) keys.add(k);
   if (P.fresh) for (const k of P.fresh.keys()) keys.add(k);
+  if (P.pk) for (const k of P.pk.keys()) keys.add(k);
   return [...keys];
+}
+// au-dessus de la grille : objets du proto (P.KIT) des tiers en cours, craftables avec un kit prototype pendant la recherche
+function pkNote(M) {
+  const L = [...new Map([...M.values()].map(x => [x.tree + x.tier, x])).values()];
+  return `<p class="tk-note pk">${pkPill()}<span>${te(M.size > 1 ? 'ar.pkNoteN' : 'ar.pkNote1', { n: nf(M.size), t: L.map(x => tierLabel(x)).join(', ') })}</span></p>`;
 }
 // au-dessus de la grille : techs débloquées, objets à crafter et jusqu'à quand ils restent mis en avant
 function freshNote(F) {
@@ -763,19 +782,20 @@ function grid(id) {
   const P = PANELS.get(id), el = ui && $('#grid-' + CSS.escape(id), ui.el);
   if (!P || !el) return;
   const q = fold(P.q).trim(), cat = P.cats.includes(PREF.cat) ? PREF.cat : '';
-  const nw = o => !!(P.fresh && P.fresh.has(o.key));
-  const keys = panelKeys(P).map(entry).filter(o => P.only ? o.key === P.only : (!cat || o.cat === cat) && (!q || o.n.some(n => fold(n).includes(q)))).sort((a, b) => nw(b) - nw(a) || a.ord - b.ord);
+  const nw = o => !!(P.fresh && P.fresh.has(o.key)), pkOf = o => (P.pk && P.pk.get(o.key)) || null;
+  const keys = panelKeys(P).map(entry).filter(o => P.only ? o.key === P.only : (!cat || o.cat === cat) && (!q || o.n.some(n => fold(n).includes(q))))
+    .sort((a, b) => !!pkOf(b) - !!pkOf(a) || nw(b) - nw(a) || a.ord - b.ord);   // proto (P.KIT) puis nouvelles techs en tête
   const where = P.where ? byPile() : null;
   el.innerHTML = keys.length ? keys.map(o => {
     const v = P.items.get(o.key) || 0, goal = P.goals ? P.goals.get(o.key) || 0 : 0;
     const r = goal ? v / goal : 0, gc = goal ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
     const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + te('sk.units', { n: nf(v * o.q) }) : '') : nf(v);
     const tip = goal ? `${unit} · ${te('sk.goalOf', { n: nf(goal) })}` : unit;
-    const w = where && where.get(o.key), fr = P.fresh && P.fresh.get(o.key);
+    const w = where && where.get(o.key), fr = P.fresh && P.fresh.get(o.key), px = pkOf(o);
     const det = w ? w.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => `${p.townName} ${p.name} : ${nf(n)}`).join(' · ') : '';
-    const nt = fr ? t('ar.newTip', { t: tierLabel(fr), ago: ago(fr.at) }) : '';
-    return `<button type="button" class="sk-s${v || fr ? '' : ' zero'} ${gc}${fr ? ' tnew' : ''}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : '') + (nt ? '\n' + nt : ''))}" data-tv="${esc(tip)}" aria-label="${esc(nm(o) + ', ' + tip + (nt ? ', ' + nt : ''))}">
-      ${icon(o)}${o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : ''}${fr ? `<i class="tk-nb">T${esc(fr.tier)}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</button>`;
+    const nt = px ? t('ar.pkTip', { t: tierLabel(px) }) : fr ? t('ar.newTip', { t: tierLabel(fr), ago: ago(fr.at) }) : '';
+    return `<button type="button" class="sk-s${v || fr || px ? '' : ' zero'} ${gc}${px ? ' tpk' : fr ? ' tnew' : ''}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : '') + (nt ? '\n' + nt : ''))}" data-tv="${esc(tip)}" aria-label="${esc((px ? PK + ' · ' : '') + nm(o) + ', ' + tip + (nt ? ', ' + nt : ''))}">
+      ${icon(o)}${o.crate && big(o) && !px ? `<i class="sk-cr">${SV.crate}</i>` : ''}${fr && !px ? `<i class="tk-nb">T${esc(fr.tier)}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}${px ? pkPill() : ''}</button>`;
   }).join('') : `<p class="empty">${te(q ? 'sk.noMatch' : 'sk.emptyPile')}</p>`;
 }
 function byPile() {

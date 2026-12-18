@@ -2,6 +2,36 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-18',
+    fr: {
+      t: 'Tech en cours et kits prototypes',
+      p: [
+        'En haut de Stockpile all, la case « Tech en cours » est toujours là : tier en recherche de chaque arbre, ses objets, avancement et fin estimée.',
+        'P.KIT : l’objet qu’on peut déjà crafter avec un kit prototype passe en violet, avec une pastille qui clignote, dès le début de la tech.',
+        'Les autres objets du tier arrivent en tête du stock une fois la tech débloquée, comme avant.',
+        'Les admins choisissent le P.KIT de chaque tier dans l’arbre tech (bouton P.KIT sur la tech à gauche du trait).'
+      ]
+    },
+    en: {
+      t: 'Tech in progress and prototype kits',
+      p: [
+        'At the top of Stockpile all, the “Tech in progress” box is always there: the tier being researched in each tree, its items, progress and estimated end.',
+        'P.KIT: the item that can already be crafted with a prototype kit turns violet, with a blinking dot, as soon as the tech starts.',
+        'The other items of the tier move to the top of the stock once the tech is unlocked, as before.',
+        'Admins pick each tier’s P.KIT in the tech tree (P.KIT button on the tech left of the divider).'
+      ]
+    },
+    zh: {
+      t: '研发中的科技与原型套件',
+      p: [
+        'Stockpile all 顶部的“研发中”方框会一直显示：每棵科技树正在研发的层级、其物品、进度和预计完成时间。',
+        'P.KIT：已经可以用原型套件制作的物品从研发一开始就显示为紫色，并带有闪烁的圆点。',
+        '该层级的其他物品在科技解锁后出现在库存顶部，与以前一样。',
+        '管理员在科技树中为每个层级选择 P.KIT（分隔线左侧科技上的 P.KIT 按钮）。'
+      ]
+    }
+  },
+  {
     d: '2026-12-17',
     fr: {
       t: 'Menu Logistique à ton goût',
