@@ -19,6 +19,12 @@ const realNow = Date.now, realRand = Math.random;
 export default {
   async fetch(req, env, ctx) {
     if (new URL(req.url).pathname === '/__sql') return Response.json((await env.DB.prepare(await req.text()).all()).results);
+    if (new URL(req.url).pathname === '/__cron') {   // Cron du Worker (salon Discord), attendu jusqu'au bout
+      const ps = [];
+      await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil: p => ps.push(p), passThroughOnException() {} });
+      await Promise.all(ps);
+      return new Response('ok');
+    }
     const now = Number(req.headers.get('x-test-now')), seed = Number(req.headers.get('x-test-seed'));
     if (now) Date.now = () => now;
     if (seed) Math.random = prng(seed);
@@ -26,7 +32,7 @@ export default {
   }
 };`;
 
-export async function start({ KEY, outbound, script, war }) {
+export async function start({ KEY, outbound, script, war, vars = {} }) {
   // réseau simulé : http://127.0.0.1:<port>/exec (script Google) et /api/... (API Foxhole) ; ou adresses données (script, war)
   const srv = script ? null : http.createServer((req, res) => {
     let body = '';
@@ -49,7 +55,7 @@ export async function start({ KEY, outbound, script, war }) {
   fs.writeFileSync(path.join(dir, 'wrangler.jsonc'), JSON.stringify({
     name: 'krgg-api-test', main: 'entry.mjs', compatibility_date: '2026-12-01',
     d1_databases: [{ binding: 'DB', database_name: 'krgg-test', database_id: '00000000-0000-4000-8000-000000000000' }],
-    vars: { LOGI_KEY: KEY, SCRIPT_URL: script, WAR_API: war }
+    vars: { LOGI_KEY: KEY, SCRIPT_URL: script, WAR_API: war, ...vars }
   }));
   const { unstable_startWorker } = await import('wrangler');
   const w = await unstable_startWorker({ config: path.join(dir, 'wrangler.jsonc'), dev: { inspector: false, server: { port: 0 }, persist: path.join(dir, 'state'), logLevel: 'error' } });

@@ -11,6 +11,12 @@
 //    sinon rôle FR ou EN (ROLE_FR, ROLE_EN), sinon (les deux ou aucun) langue de l'appli Discord de la personne.
 //    Pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif) ; icônes de /home et /wiki : outils/icones_bot.mjs.
 // 3. Réglage (adresse /setup, appelée par botSetup() dans Apps Script) : enregistre les commandes sur le serveur et vérifie les réglages.
+// 4. Salon des stockpiles (messages envoyés par le Worker krgg-api, worker/src/salon.js) : menu « Noter un refresh » et bouton
+//    Annuler (custom_id skr:… et sku:…). Le relais répond tout de suite (« réfléchit… » visible seulement par la personne, ou mise
+//    à jour) et transmet le clic tel quel, avec la signature de Discord, à krgg-api (POST /discord), qui vérifie la signature,
+//    le compte (membre validé du site), note le refresh et répond. krgg-api muet : message d'erreur à la place de « réfléchit… ».
+//    Liaison obligatoire (Cloudflare refuse qu'un Worker appelle un autre Worker du même compte par son adresse, erreur 1042) :
+//    krgg-relais > Paramètres > Liaisons > Ajouter > Liaison de service, nom de variable LOGI, service krgg-api.
 //
 // Installation du relais (déjà faite le 14/12/2026) : Workers & Pages > krgg-relais > Modifier le code > tout remplacer par ce fichier > Déployer.
 // Variables et secrets du Worker (Paramètres > Variables et secrets ; « Secret » pour les valeurs secrètes) :
@@ -19,6 +25,7 @@
 //    DISCORD_PUBLIC_KEY (texte)     portail Discord > KRGG HOME > General Information > Public Key (pas secrète)
 //    CF_ACCOUNT_ID      (texte)     identifiant du compte Cloudflare (Workers & Pages, colonne de droite : Account ID)
 //    CF_API_TOKEN       (secret)    jeton Cloudflare avec la permission « Browser Rendering - Edit » (pour l'image du stock)
+// Liaison (Paramètres > Liaisons > Ajouter > Liaison de service) : LOGI -> krgg-api, pour les clics du salon des stockpiles (point 4).
 // Puis portail Discord > KRGG HOME > General Information > Interactions Endpoint URL : https://krgg-relais.<compte>.workers.dev/interactions
 // Puis Apps Script : lancer botSetup() (enregistre /stock, /tech, /home et /wiki, vérifie le tout ; journal ligne par ligne).
 // Offre gratuite : 10 ms de calcul par requête (l'attente du réseau ne compte pas), Browser Run 10 min par jour et 1 image toutes les 10 s.
@@ -26,6 +33,7 @@
 const GUILD = '815567975603109909';                        // serveur Discord KRGG
 const APP = '1580670637133795526';                         // application Discord « KRGG HOME »
 const SITE = 'https://aristant.github.io/krgg-msup/';
+const LOGI = 'https://krgg-api.corentin210698c.workers.dev';   // Worker de la logistique : salon des stockpiles (clics skr:, sku:)
 const SCRIPT = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // js/config.js
 const DAPI = 'https://discord.com/api/v10';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
@@ -227,6 +235,12 @@ async function interactions(req, env, ctx) {
   let i;
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
+  // salon des stockpiles : clic transmis à krgg-api avec sa signature (krgg-api vérifie tout : signature, serveur, compte)
+  const cid = i.type === 3 ? String((i.data || {}).custom_id || '') : '';
+  if (/^sk[ru]:/.test(cid)) {
+    ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
+    return json(cid.startsWith('skr:') ? { type: 5, data: { flags: 64 } } : { type: 6 });   // menu : « réfléchit… » privé ; Annuler : mise à jour
+  }
   const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
   const open = OPEN.has(name), why = open ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
   const p = (i.channel || {}).parent_id, eph = !open && !CHANNELS[i.channel_id] && !CHANNELS[p];   // /stock et /tech hors salons des officiers : seulement l'officier
@@ -235,6 +249,20 @@ async function interactions(req, env, ctx) {
   if (i.type !== 2 && i.type !== 3) return json({ type: 4, data: { flags: 64, content: t.err.other } });
   ctx.waitUntil(answer(i, env, L, eph).catch(e => console.error('answer', e && e.stack || e)));
   return json(i.type === 2 ? { type: 5, ...(eph ? { data: { flags: 64 } } : {}) } : { type: 6 });   // « réfléchit… » (commande ; 64 : visible seulement par la personne) ou mise à jour (bouton)
+}
+
+// clic du salon des stockpiles -> krgg-api (liaison de service LOGI ; sans elle, adresse publique) ; pas de réponse de krgg-api :
+// message d'erreur privé
+async function salon(req, env, body, i) {
+  let ok = false;
+  try {
+    const q = new Request(LOGI + '/discord', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': UA,
+      'X-Signature-Ed25519': req.headers.get('X-Signature-Ed25519') || '', 'X-Signature-Timestamp': req.headers.get('X-Signature-Timestamp') || '' } });
+    const r = await (env.LOGI && env.LOGI.fetch ? env.LOGI.fetch(q) : fetch(q));
+    ok = r.ok;
+    if (!ok) console.error('krgg-api /discord ' + r.status + (env.LOGI ? '' : ' (liaison de service LOGI absente)'), (await r.text()).slice(0, 200));
+  } catch (e) { console.error('krgg-api /discord', e && e.message); }
+  if (!ok) await new Reply(i, true).send(errMsg(langFor(i), 'other'));   // menu : à la place de « réfléchit… » ; Annuler : à la place de la réponse
 }
 
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };

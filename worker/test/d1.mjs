@@ -2,16 +2,16 @@
 // (prepare/bind/first/all/run, batch atomique). Les vraies requêtes sont aussi rejouées dans workerd (Miniflare) par miniflare.mjs.
 import { DatabaseSync } from 'node:sqlite';
 
-const READ = /^\s*(SELECT|WITH|PRAGMA)\b/i;
+const READ = /^\s*(SELECT|WITH|PRAGMA)\b/i, RET = /\bRETURNING\b/i;   // RETURNING : lignes rendues comme la vraie D1
 
 export function d1(file = ':memory:') {
   const db = new DatabaseSync(file);
   const exec1 = (sql, args) => {
     args.forEach((a, i) => { if (a === undefined) throw new Error(`D1_TYPE_ERROR: Type 'undefined' not supported for value at index ${i} (${sql.slice(0, 60)})`); });
     const st = db.prepare(sql);
-    if (READ.test(sql)) {
+    if (READ.test(sql) || RET.test(sql)) {
       const rows = st.all(...args).map(r => ({ ...r }));
-      return { results: rows, success: true, meta: { changes: 0, rows_read: rows.length } };
+      return { results: rows, success: true, meta: { changes: READ.test(sql) ? 0 : rows.length, rows_read: rows.length } };
     }
     const r = st.run(...args);
     return { results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
