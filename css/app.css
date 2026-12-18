@@ -2643,7 +2643,8 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .eico.bolt svg{width:72%;height:72%;stroke-width:2}
 .mk.er .pic{position:relative}
 .mk.er .fu{position:absolute;right:-5px;bottom:-4px;border-radius:4px;box-shadow:0 0 0 1.5px rgba(0,0,0,.55)}
-.mk.er .pin>svg{width:16px;height:16px;stroke-width:2.2}
+.mk.er .erate{display:inline-flex;align-items:center}
+.mk.er .erate>svg{width:16px;height:16px;stroke-width:2.2}
 .rk.fd{background:#2a2420;box-shadow:0 0 0 3px #e0a040,0 6px 18px rgba(0,0,0,.45)}
 .ritem.fd img{background:#2a2420;box-shadow:inset 0 0 0 2px #9c6a1e}
 .efuel{display:flex;align-items:center;gap:8px}
@@ -2680,3 +2681,16 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .csum:empty{display:none}
 .csum .cval{padding:10px 14px;border-radius:12px;background:#fff4ea;color:#a14d06}
 .snote{margin:4px 0 0;grid-column:1/-1}
+/* carte Engine Room, zoom très proche (niveau 8 et plus, classe near) : icône ronde de 30 px centrée sur le même point (marge de 4 px
+   dans la case de 38 px de Leaflet), conso cachée (dans l'info-bulle), nom plus petit ; l'info-bulle revient au survol */
+#map.near .mk.er{width:30px;height:30px;margin:4px}
+#map.near .mk.er .pin{width:30px;height:30px;padding:0;gap:0;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+#map.near .mk.er .erate{display:none}
+#map.near .mk.er .pic{width:24px;height:24px}
+#map.near .mk.er .fu{right:-7px;bottom:-6px;transform:scale(.86)}
+#map.near .mk.er .cnt{left:-8px;top:-8px}
+#map.near .mk.er.s-gold::after{left:18px;top:-7px;width:10px;height:10px}
+#map.near .mk.er.gnew .pin{transform-origin:50% 50%}
+#map.near .mk.er.gnew::before{left:-12px;top:-12px}
+#map.near .mk.er .lab{top:35px;left:15px;padding:2px 7px;font-size:11px;max-width:130px}
+#map.near .leaflet-tooltip.tip:not(.api){display:block}

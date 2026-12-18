@@ -224,13 +224,16 @@ export function escape() {
 }
 export function resize() { if (E.map) setTimeout(() => E.map && E.map.invalidateSize(), 220); }
 
+// zoom : 3 niveaux de plus que la carte MSUP (tuiles du niveau 7 agrandies) pour séparer les Engine Rooms d'un même bunker ;
+// à partir du niveau NEAR, icônes compactes (classe near sur #map, conso dans l'info-bulle)
+const ZOOM_MORE = 3, NEAR = 8;
 function initMap() {
-  const m = ctx.meta(), tiles = ctx.tiles();
-  const map = E.map = L.map('map', { crs: L.CRS.Simple, minZoom: 2, maxZoom: m.maxZoom + 1, zoomSnap: 1, zoomDelta: 1, wheelPxPerZoomLevel: 120, attributionControl: false, zoomControl: false });
+  const m = ctx.meta(), tiles = ctx.tiles(), zmax = m.maxZoom + ZOOM_MORE;
+  const map = E.map = L.map('map', { crs: L.CRS.Simple, minZoom: 2, maxZoom: zmax, zoomSnap: 1, zoomDelta: 1, wheelPxPerZoomLevel: 120, attributionControl: false, zoomControl: false });
   const b = L.latLngBounds(map.unproject([0, m.height], m.maxZoom), map.unproject([m.width, 0], m.maxZoom));
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
   const Tiles = L.TileLayer.extend({ getTileUrl(c) { const z = this._getZoomForUrl(), col = tiles && tiles[z] && tiles[z][c.x]; return col && col.includes(c.y) ? L.TileLayer.prototype.getTileUrl.call(this, c) : BLANK; } });
-  new Tiles('tiles/{z}/{x}/{y}.webp', { tileSize: m.tileSize, noWrap: true, bounds: b, maxNativeZoom: m.maxZoom, maxZoom: m.maxZoom + 1, errorTileUrl: BLANK, keepBuffer: 3 }).addTo(map);
+  new Tiles('tiles/{z}/{x}/{y}.webp', { tileSize: m.tileSize, noWrap: true, bounds: b, maxNativeZoom: m.maxZoom, maxZoom: zmax, errorTileUrl: BLANK, keepBuffer: 3 }).addTo(map);
   map.setMaxBounds(b.pad(.12));
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
   const pad = !ctx.phone() ? { paddingTopLeft: [ctx.rail() ? 24 : 110, 96], paddingBottomRight: [24, 24] } : { paddingTopLeft: [10, 60] };
@@ -242,7 +245,7 @@ function initMap() {
   E.apiLayer = W.makeLayer(m.maxZoom, { items: ctx.apiItems, visible: apiVisible, mark: () => null }).addTo(map);
   E.mlayer = L.layerGroup().addTo(map);
   E.plyr = L.layerGroup().addTo(map);
-  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); el.classList.toggle('names', z >= 5); el.dataset.z = z; } };
+  const far = () => { const z = map.getZoom(), el = $('#map'); if (el) { el.classList.toggle('far', z <= 3); el.classList.toggle('labels', z >= 4); el.classList.toggle('names', z >= 5); el.classList.toggle('near', z >= NEAR); el.dataset.z = z; } };
   map.on('zoomend', far); far();
   map.on('click', onMapClick);
   map.on('mousemove', onHover);
@@ -292,7 +295,7 @@ function pinText(g) {
 function icon(g, sel) {
   const e = g[0], st = statusOf(e), n = g.length;
   return L.divIcon({ className: '', iconSize: [38, 38], iconAnchor: [19, 19],
-    html: `<div class="mk er s-${st}${e.updatedAt ? ' known' : ''}${isLong(e) ? ' long' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="${ICON}" alt="">${fuelIco(e.fuel, 14).replace('class="eico', 'class="eico fu')}</span>${pinText(g)}</span>${n > 1 ? `<span class="cnt">${n}</span>` : ''}<span class="lab">${esc(g.map(x => x.name).join(' · '))}</span></div>` });
+    html: `<div class="mk er s-${st}${e.updatedAt ? ' known' : ''}${isLong(e) ? ' long' : ''}${sel ? ' sel' : ''}"><span class="pin"><span class="pic"><img src="${ICON}" alt="">${fuelIco(e.fuel, 14).replace('class="eico', 'class="eico fu')}</span><span class="erate">${pinText(g)}</span></span>${n > 1 ? `<span class="cnt">${n}</span>` : ''}<span class="lab">${esc(g.map(x => x.name).join(' · '))}</span></div>` });
 }
 const tipHTML = g => g.map(e => `<div class="ti"><b>${esc(e.name)}</b><span>${esc(leftText(e))}${e.fuel !== 'grid' && EC.fuelRate(D, e) ? ', ' + esc(perH(EC.fuelRate(D, e), e.fuel)) : ''}</span></div>`).join('');
 function updateMarkers() {
