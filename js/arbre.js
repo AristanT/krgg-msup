@@ -111,23 +111,45 @@ export function topTier(rows, tiers, fac, tree, max) {
 }
 
 /* ---------- état de l'arbre d'après les relevés ---------- */
-// tier en cours (le plus haut relevé), dernier relevé, vitesse et fin estimée sur ce tier, dernier relevé de chaque tier
+// Vitesse et fin estimée (18/12/2026, rejouées heure par heure sur les 117 relevés de la guerre 143) :
+// la tech avance au rythme des matériaux livrés par la faction (alu pour Armes, fer puis cuivre pour Véhicules) ; passé le bonus de
+// début de guerre, ce rythme change peu d'un tier au suivant. La vitesse mélange donc (moyenne pondérée) :
+//  - la pente (moindres carrés) des relevés du tier en cours sur ses WIN_H dernières heures (au moins 2 relevés sur 30 min),
+//    qui pèse autant d'heures que ses relevés en couvrent ;
+//  - la vitesse moyenne du tier d'avant (pente de tous ses relevés, s'ils couvrent au moins PREV_SPAN h), qui pèse MIX_H heures.
+// Au premier relevé d'un tier : vitesse du tier d'avant seule (src 'prev', estimation provisoire, fourchette doublée).
+// Fourchette : ± (PM_A + PM_B × heures restantes au dernier relevé) : 83 % des fins réelles de la guerre 143 dedans.
+// Avant : pente seule (erreur moyenne 4,7 h, trop tard de 4,5 h en moyenne, rien pendant 11 % du temps) ; maintenant : 2,7 h, sans biais.
+// Le bot /tech fait le même calcul (botTech_ de apps-script/Code.gs) : changer les deux ensemble.
+export const WIN_H = 48, MIX_H = 12, PREV_SPAN = 3, PM_A = 1, PM_B = 0.15;
+function slope(P) {   // pente (moindres carrés) en %/h, jamais négative
+  const xs = P.map(x => (x.at - P[0].at) / 36e5), mx = xs.reduce((s, v) => s + v, 0) / xs.length, my = P.reduce((s, x) => s + x.pct, 0) / P.length;
+  let nu = 0, de = 0;
+  P.forEach((x, i) => { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) ** 2; });
+  return de ? Math.max(0, nu / de) : 0;
+}
+// vitesse d'un tier : relevés de ce tier (C, triés) et du tier d'avant (B, triés) ; { rate, src } ('mix', 'cur', 'prev' ; rate null : pas assez de relevés)
+export function speed(C, B) {
+  const last = C[C.length - 1], P = C.filter(x => x.at >= last.at - WIN_H * 36e5), span = (last.at - P[0].at) / 36e5;
+  const obs = P.length >= 2 && span >= 0.5 ? slope(P) : null;
+  const bs = B.length >= 2 && (B[B.length - 1].at - B[0].at) / 36e5 >= PREV_SPAN ? slope(B) : 0, prev = bs > 0.1 ? bs : null;
+  if (obs !== null && prev) return { rate: (obs * span + prev * MIX_H) / (span + MIX_H), src: 'mix' };
+  if (obs !== null) return { rate: obs, src: 'cur' };
+  if (prev) return { rate: prev, src: 'prev' };
+  return { rate: null, src: '' };
+}
+// fourchette de la fin estimée (ms) : heures restantes au dernier relevé, doublée si la vitesse vient seulement du tier d'avant
+export const margin = (eta, at, src) => Math.max(1, PM_A + PM_B * (eta - at) / 36e5) * (src === 'prev' ? 2 : 1) * 36e5;
+// tier en cours (le plus haut relevé), dernier relevé, vitesse (src : d'où elle vient), fin estimée et sa fourchette pm (ms), dernier relevé de chaque tier
 export function treeState(rows, tree) {
   const R = rows.filter(x => x.tree === tree).sort((a, b) => a.at - b.at);
   if (!R.length) return null;
   const cur = Math.max(...R.map(x => x.tier)), C = R.filter(x => x.tier === cur), last = C[C.length - 1];
-  // vitesse : pente (moindres carrés) des relevés du tier en cours sur ses 48 dernières heures, s'ils couvrent au moins 30 min
-  const P = C.filter(x => x.at >= last.at - 48 * 36e5);
-  let rate = null;
-  if (P.length >= 2 && last.at - P[0].at >= 30 * 6e4) {
-    const xs = P.map(x => (x.at - P[0].at) / 36e5), mx = xs.reduce((s, v) => s + v, 0) / xs.length, my = P.reduce((s, x) => s + x.pct, 0) / P.length;
-    let nu = 0, de = 0;
-    P.forEach((x, i) => { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) ** 2; });
-    rate = de ? Math.max(0, nu / de) : 0;
-  }
+  const { rate, src } = speed(C, R.filter(x => x.tier === cur - 1));
   const eta = rate > 0.01 && last.pct < FULL ? last.at + (FULL - last.pct) / rate * 36e5 : 0;
+  const pm = eta ? margin(eta, last.at, src) : 0;
   const tiers = Array.from({ length: cur }, (_, i) => { const L = R.filter(x => x.tier === i + 1); return { k: i + 1, last: L.length ? L[L.length - 1] : null, done: i + 1 < cur }; });
-  return { cur, last, rate, eta, tiers };
+  return { cur, last, rate, src, eta, pm, tiers };
 }
 // déblocage de chaque tier : premier relevé d'un tier plus haut du même arbre, ou relevé à carré plein ; Map tier -> heure
 export function unlocks(rows, tree) {
@@ -158,7 +180,7 @@ export function researching(rows, tiers, fac, tree) {
   const top = Math.max(0, ...(tiers || []).filter(x => x.tree === tree).map(x => x.tier));
   if (top && k > top && !unplaced(tiers, fac, tree).length) return null;
   const read = !!st && k === st.cur;
-  return { tier: k, last: read ? st.last : null, eta: read ? st.eta : 0 };
+  return { tier: k, last: read ? st.last : null, eta: read ? st.eta : 0, pm: read ? st.pm : 0 };
 }
 // Stockpile all : tier en cours de recherche de chaque arbre (case « Tech en cours », toujours affichée ; soon : au-delà de 50 % ou fin estimée
 // dans moins de 12 h ; pkeys : objets du proto, mis en avant en violet dès le début) et tiers débloqués depuis moins de 30 h (objets à crafter)
@@ -169,7 +191,7 @@ export function news(rows, tiers, fac, T) {
     const un = unlocks(rows, tree), def = k => tierOf(tiers, tree, k), r = researching(rows, tiers, fac, tree);
     if (r) {
       const x = def(r.tier), proto = protoOf(x), pct = r.last ? r.last.pct : 0, left = r.eta ? (r.eta - T) / 36e5 : Infinity;
-      out.cur.push({ tree, img: TREE_IMG[tree], tier: r.tier, pct, eta: r.eta, left, read: !!r.last, soon: !!r.last && (pct > SOON_PCT || left < SOON_H),
+      out.cur.push({ tree, img: TREE_IMG[tree], tier: r.tier, pct, eta: r.eta, pm: r.pm, left, read: !!r.last, soon: !!r.last && (pct > SOON_PCT || left < SOON_H),
         proto, pkeys: proto ? pack([proto], fac).keys : [], ...pack(x && x.techs, fac) });
     }
     for (const [k, at] of un) if (T >= at && T - at < FRESH_H * 36e5) out.fresh.push({ tree, img: TREE_IMG[tree], tier: k, at, until: at + FRESH_H * 36e5, ...pack((def(k) || {}).techs, fac) });

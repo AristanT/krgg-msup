@@ -77,7 +77,7 @@ const T = {
     open: 'Ouvrir dans KRGG HOME', refresh: 'Actualiser', alt: 'Stock en cases, avec la ligne de chaque objectif',
     techT: 'Avancement de la tech', war: n => `Guerre ${n}`, trees: { armes: 'Armes et structures', vehicules: 'Véhicules' },
     by: w => `Relevé par ${w}`, nowEst: v => `≈ ${v} % maintenant`, rate: v => `Vitesse ${v} %/h`, rateNone: 'Vitesse : pas assez de relevés', eta: 'fin estimée',
-    full: 'tier terminé', etaPast: 'sans doute déjà terminé, à vérifier en jeu', next: k => `T${k} à venir`, noTech: 'Aucun relevé cette guerre : enregistre-en un dans le Scanner tech.',
+    full: 'tier terminé', etaPast: 'sans doute déjà terminé, à vérifier en jeu', etaNow: 'd’un moment à l’autre', pm: n => `± ${n} h`, ratePrev: v => `Vitesse ${v} %/h (tier d’avant)`, next: k => `T${k} à venir`, noTech: 'Aucun relevé cette guerre : enregistre-en un dans le Scanner tech.',
     openTech: 'Ouvrir le Scanner tech', place404: 'Lieu introuvable : choisis-le dans la liste proposée.',
     home: { sub: 'L’outil logistique du régiment · ouvre directement la bonne page', open: 'Ouvrir',
       tools: { map: ['Carte de consommation', 'MSUP des tunnels et bunkers, alertes avant épuisement'], stock: ['Stockpile all', 'Stocks par hexagone et ville, objectifs, timers de decay'],
@@ -101,7 +101,7 @@ const T = {
     open: 'Open in KRGG HOME', refresh: 'Refresh', alt: 'Stock as inventory slots, with each goal line',
     techT: 'Tech progress', war: n => `War ${n}`, trees: { armes: 'Weapons and structures', vehicules: 'Vehicles' },
     by: w => `Reading by ${w}`, nowEst: v => `≈ ${v} % now`, rate: v => `Speed ${v} %/h`, rateNone: 'Speed: not enough readings', eta: 'estimated end',
-    full: 'tier done', etaPast: 'probably done already, check in game', next: k => `T${k} next`, noTech: 'No reading this war: save one in the Tech scanner.',
+    full: 'tier done', etaPast: 'probably done already, check in game', etaNow: 'any moment now', pm: n => `± ${n}h`, ratePrev: v => `Speed ${v} %/h (previous tier)`, next: k => `T${k} next`, noTech: 'No reading this war: save one in the Tech scanner.',
     openTech: 'Open the Tech scanner', place404: 'Place not found: pick it from the suggested list.',
     home: { sub: 'The regiment’s logistics tool · jump straight to the right page', open: 'Open',
       tools: { map: ['Consumption map', 'MSUP of tunnels and bunkers, alerts before they run out'], stock: ['All stockpiles', 'Stock by region and town, goals, decay timers'],
@@ -125,7 +125,7 @@ const T = {
     open: '在 KRGG HOME 中打开', refresh: '刷新', alt: '库存格子，以及每个目标的进度线',
     techT: '科技进度', war: n => `第 ${n} 场战争`, trees: { armes: '武器与建筑', vehicules: '载具' },
     by: w => `${w} 的记录`, nowEst: v => `现在约 ${v} %`, rate: v => `速度 ${v} %/小时`, rateNone: '速度：记录不足', eta: '预计完成',
-    full: '本层已完成', etaPast: '可能已经完成，请在游戏中确认', next: k => `T${k} 未开始`, noTech: '本场战争还没有记录：请在科技扫描中保存一条。',
+    full: '本层已完成', etaPast: '可能已经完成，请在游戏中确认', etaNow: '随时完成', pm: n => `± ${n} 小时`, ratePrev: v => `速度 ${v} %/小时（上一层级）`, next: k => `T${k} 未开始`, noTech: '本场战争还没有记录：请在科技扫描中保存一条。',
     openTech: '打开科技扫描', place404: '找不到该地点：请从建议列表中选择。',
     home: { sub: '军团的后勤工具 · 直接打开所需页面', open: '打开',
       tools: { map: ['消耗地图', '隧道和地堡的 MSUP，耗尽前提醒'], stock: ['全部仓库', '按区域和城镇的库存、目标、衰减计时'],
@@ -565,10 +565,13 @@ function treeText(x, FULL, L, dot = DOT0) {
   if (!x.cur) return `${name}\n${t.noTech}`;
   const fill = Math.max(0, Math.min(10, Math.round(x.pct / FULL * 10)));
   const est = x.rate > 0.01 && x.pct < FULL - 0.01 && now - x.at > 30 * 6e4 ? ` · ${t.nowEst(f1(Math.min(FULL, x.pct + x.rate * (now - x.at) / 36e5)))}` : '';
-  const eta = x.pct >= FULL - 0.01 ? t.full : !x.eta ? '—' : x.eta < now ? t.etaPast : `${ts(x.eta, 'R')} (${ts(x.eta, 'f')})`;
+  // fin estimée et sa fourchette (pm, ms : script du 18/12/2026, sinon rien) ; date passée : « d'un moment à l'autre » dans la fourchette, puis « sans doute déjà terminé »
+  const pm = x.pm > 0 ? ` · ${t.pm(Math.max(1, Math.round(x.pm / 36e5)))}` : '';
+  const eta = x.pct >= FULL - 0.01 ? t.full : !x.eta ? '—' : x.eta + (x.pm > 0 ? x.pm : 0) < now ? t.etaPast
+    : x.eta < now ? `${t.etaNow} (${ts(x.eta, 't')})${pm}` : `${ts(x.eta, 'R')} (${ts(x.eta, 'f')})${pm}`;
   const done = x.cur > 1 ? `T1${x.cur > 2 ? '–T' + (x.cur - 1) : ''} ✅ · ` : '';
   return [name, `\`${'▰'.repeat(fill)}${'▱'.repeat(10 - fill)}\` **${f1(x.pct)} %**${est}`, `-# ${dot[fresh(x.at)]} ${t.by(md(x.who))} ${ts(x.at, 'R')}`,
-    `${x.rate === null ? t.rateNone : t.rate(f1(x.rate))} · ${t.eta} ${eta}`, `${done}T${x.cur} ${f1(x.pct)} % · ${t.next(x.cur + 1)}`].join('\n');
+    `${x.rate === null ? t.rateNone : x.src === 'prev' ? t.ratePrev(f1(x.rate)) : t.rate(f1(x.rate))} · ${t.eta} ${eta}`, `${done}T${x.cur} ${f1(x.pct)} % · ${t.next(x.cur + 1)}`].join('\n');
 }
 
 /* ---------- /home et /wiki : présentation, liens dans la langue de la personne ---------- */

@@ -3265,7 +3265,32 @@ function botCmp_(a, b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-// avancement de la tech, comme le Scanner tech : tier en cours (le plus haut releve), dernier releve, vitesse et fin estimee, tiers
+// vitesse et fin estimee : meme calcul que le Scanner tech (speed, margin et treeState de js/arbre.js, 18/12/2026) : changer les deux ensemble.
+// Vitesse = moyenne ponderee de la pente des releves du tier en cours (48 dernieres heures, au moins 2 releves sur 30 min, poids = heures couvertes)
+// et de la vitesse moyenne du tier d'avant (pente de tous ses releves s'ils couvrent au moins 3 h, poids 12 h) ; premier releve d'un tier :
+// vitesse du tier d'avant seule (src 'prev'). Fourchette pm (ms) : 1 h + 15 % des heures restantes au dernier releve, doublee avec 'prev'.
+const TECH_WIN_H = 48, TECH_MIX_H = 12, TECH_PREV_SPAN = 3, TECH_PM_A = 1, TECH_PM_B = 0.15;
+function techSlope_(P) {   // pente (moindres carres) en %/h, jamais negative
+  const xs = P.map(function (x) { return (x.at - P[0].at) / 36e5; });
+  const mx = xs.reduce(function (s, v) { return s + v; }, 0) / xs.length;
+  const my = P.reduce(function (s, x) { return s + x.pct; }, 0) / P.length;
+  let nu = 0, de = 0;
+  P.forEach(function (x, i) { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) * (xs[i] - mx); });
+  return de ? Math.max(0, nu / de) : 0;
+}
+// C : releves du tier en cours, B : releves du tier d'avant (tries par heure) ; { rate (null : pas assez de releves), src ('mix', 'cur', 'prev') }
+function techSpeed_(C, B) {
+  const last = C[C.length - 1];
+  const P = C.filter(function (x) { return x.at >= last.at - TECH_WIN_H * 36e5; }), span = (last.at - P[0].at) / 36e5;
+  const obs = P.length >= 2 && span >= 0.5 ? techSlope_(P) : null;
+  const bs = B.length >= 2 && (B[B.length - 1].at - B[0].at) / 36e5 >= TECH_PREV_SPAN ? techSlope_(B) : 0, prev = bs > 0.1 ? bs : null;
+  if (obs !== null && prev) return { rate: (obs * span + prev * TECH_MIX_H) / (span + TECH_MIX_H), src: 'mix' };
+  if (obs !== null) return { rate: obs, src: 'cur' };
+  if (prev) return { rate: prev, src: 'prev' };
+  return { rate: null, src: '' };
+}
+
+// avancement de la tech, comme le Scanner tech : tier en cours (le plus haut releve), dernier releve, vitesse, fin estimee et fourchette, tiers
 function botTech_() {
   const w = war_(), nm = names_();
   const rows = cached_('TK', techRows_).filter(function (x) { return x.war === w.n; });
@@ -3274,24 +3299,15 @@ function botTech_() {
     if (!R.length) return { tree: tree, cur: 0 };
     const cur = Math.max.apply(null, R.map(function (x) { return x.tier; }));
     const C = R.filter(function (x) { return x.tier === cur; }), last = C[C.length - 1];
-    // vitesse : pente (moindres carres) des releves du tier en cours sur ses 48 dernieres heures, s'ils couvrent au moins 30 min
-    const S = C.filter(function (x) { return x.at >= last.at - 48 * 36e5; });
-    let rate = null;
-    if (S.length >= 2 && last.at - S[0].at >= 30 * 6e4) {
-      const xs = S.map(function (x) { return (x.at - S[0].at) / 36e5; });
-      const mx = xs.reduce(function (s, v) { return s + v; }, 0) / xs.length;
-      const my = S.reduce(function (s, x) { return s + x.pct; }, 0) / S.length;
-      let nu = 0, de = 0;
-      S.forEach(function (x, i) { nu += (xs[i] - mx) * (x.pct - my); de += (xs[i] - mx) * (xs[i] - mx); });
-      rate = de ? Math.max(0, nu / de) : 0;
-    }
+    const sp = techSpeed_(C, R.filter(function (x) { return x.tier === cur - 1; })), rate = sp.rate;
     const eta = rate > 0.01 && last.pct < BOT_TECH_FULL ? last.at + (BOT_TECH_FULL - last.pct) / rate * 36e5 : 0;
+    const pm = eta ? Math.max(1, TECH_PM_A + TECH_PM_B * (eta - last.at) / 36e5) * (sp.src === 'prev' ? 2 : 1) * 36e5 : 0;
     const tiers = [];
     for (let t = 1; t <= cur; t++) {
       const L = R.filter(function (x) { return x.tier === t; });
       tiers.push({ k: t, pct: L.length ? L[L.length - 1].pct : null, done: t < cur });
     }
-    return { tree: tree, cur: cur, pct: last.pct, at: last.at, who: nm[last.email] || last.pseudo || '?', n: R.length, rate: rate, eta: eta, tiers: tiers };
+    return { tree: tree, cur: cur, pct: last.pct, at: last.at, who: nm[last.email] || last.pseudo || '?', n: R.length, rate: rate, src: sp.src, eta: eta, pm: pm, tiers: tiers };
   }) };
 }
 

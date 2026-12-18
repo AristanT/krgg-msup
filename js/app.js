@@ -2348,11 +2348,14 @@ function treeCard(st, tree) {
   const head = `<header><img src="${TREE_IMG[tree]}" alt=""><div><b>${te('tech.tr.' + tree)}</b><small>${te('tech.trS.' + tree)}</small></div>
     ${st ? `<span class="ttier" title="${te('tech.cur')}">T${st.cur}</span>` : ''}</header>`;
   if (!st) return `<article class="tcard t-${tree} off">${head}<p class="empty">${te('tech.none2')}</p></article>`;
-  const L = st.last, left = (st.eta - now()) / 36e5;
-  const rate = st.rate === null ? te('tech.rateNone') : st.rate > 0.01 ? te('tech.rateV', { v: nf1(st.rate) }) : te('tech.rateZero');
-  // fin estimée : retour à la ligne seulement au « · » (jamais au milieu de la date ni de la durée)
-  const eta = L.pct >= FULL - 0.01 ? te('tech.full') : !st.eta ? '—' : left <= 0 ? te('tech.etaPast')
-    : t('tech.etaV', { d: fdate(st.eta), h: dur(left) }).split(' · ').map(v => `<span class="tnw">${esc(v)}</span>`).join(' · ');
+  const L = st.last, left = (st.eta - now()) / 36e5, pm = st.pm / 36e5;
+  // vitesse : mélange du tier en cours et du tier d'avant (js/arbre.js) ; au premier relevé d'un tier, celle du tier d'avant seule
+  const rate = st.rate === null ? te('tech.rateNone') : st.rate > 0.01 ? te(st.src === 'prev' ? 'tech.ratePrev' : 'tech.rateV', { v: nf1(st.rate) }) : te('tech.rateZero');
+  // fin estimée et sa fourchette (± h) ; date passée : « d'un moment à l'autre » tant qu'on est dans la fourchette, puis « sans doute déjà terminé » ;
+  // retour à la ligne seulement au « · » (jamais au milieu de la date ni de la durée)
+  const eta = L.pct >= FULL - 0.01 ? te('tech.full') : !st.eta ? '—' : left <= -pm ? te('tech.etaPast')
+    : [left <= 0 ? t('tech.etaNow', { d: fdate(st.eta) }) : t('tech.etaV', { d: fdate(st.eta), h: dur(left) }), t('tech.pmV', { n: nf(Math.max(1, Math.round(pm))) })]
+      .join(' · ').split(' · ').map(v => `<span class="tnw">${esc(v)}</span>`).join(' · ');
   const bars = [...st.tiers, { k: st.cur + 1, next: true }].map(x => {
     const v = x.done ? 100 : x.next ? 0 : Math.min(100, x.last.pct / FULL * 100);
     const tv = x.next ? t('tech.tNext') : x.done ? (x.last ? t('tech.tDoneLast', { p: pct3(x.last.pct) }) : t('tech.tDone')) : pct3(x.last.pct) + ' %';
