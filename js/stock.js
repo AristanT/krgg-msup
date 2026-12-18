@@ -732,11 +732,12 @@ function card(p) {
 //          fresh (objets débloqués par l'arbre tech depuis moins de 30 h, et proto P.KIT des tiers en cours : mis en avant, même à 0) } ; grille remplie par grid(id)
 function inv(id, items, opts) {
   const goals = opts.goals && opts.goals.size ? opts.goals : null, p = opts.pile;
-  const fresh = opts.fresh && FRESH.size ? FRESH : null, pk = opts.fresh && PROTO.size ? PROTO : null;
-  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fresh ? fresh.keys() : []), ...(pk ? pk.keys() : [])];
-  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fresh && fresh.has(k)) || (pk && pk.has(k))) && (!g || entry(k).cat === g))).size;
+  // fmap, pas « fresh » : fresh(p) (fraîcheur du stockpile) sert plus bas dans l'en-tête
+  const fmap = opts.fresh && FRESH.size ? FRESH : null, pk = opts.fresh && PROTO.size ? PROTO : null;
+  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fmap ? fmap.keys() : []), ...(pk ? pk.keys() : [])];
+  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fmap && fmap.has(k)) || (pk && pk.has(k))) && (!g || entry(k).cat === g))).size;
   const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : nb(g) > 0);
-  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh, pk });
+  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh: fmap, pk });
   const cur = cats.includes(PREF.cat) ? PREF.cat : '';
   const headHTML = p ? `<header class="sk-ph">
       <span class="sk-bat big">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
@@ -749,7 +750,7 @@ function inv(id, items, opts) {
         ${p.note ? `<span class="sk-note">${esc(p.note)}</span>` : ''}</div></div>
       <div class="sk-pa"><button class="btn ghost" data-act="edit" data-id="${esc(p.id)}">${SV.pencil}<span>${te('sk.edit')}</span></button>
         ${DATA.admin ? `<button class="btn danger" data-act="del" data-id="${esc(p.id)}" title="${te('sk.delete')}">${SV.trash}</button>` : ''}</div>
-    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p>${pk ? pkNote(pk) : ''}${fresh ? freshNote(fresh) : ''}</div></header>`;
+    </header>` : `<header class="sk-ph plain"><div class="sk-pt"><h3>${opts.title}</h3><p class="note">${opts.sub}</p>${pk ? pkNote(pk) : ''}${fmap ? freshNote(fmap) : ''}</div></header>`;
   const cb = (g, inner) => { const label = g ? catLabel(g) : t('sk.cat.all'), on = g === cur;
     return `<button type="button" data-cat="${g}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(label)}" data-tv="${esc(label)}" data-tip="${te('sk.nItems', { n: nf(nb(g)) })}">${inner}</button>`; };
   return `<section class="sk-inv${p && p.role ? ' r-' + p.role : ''}" data-panel="${esc(id)}">${headHTML}
