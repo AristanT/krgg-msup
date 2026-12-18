@@ -32,8 +32,9 @@ import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-e
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
 // exportLogistique() de Code.gs l'attend). 1 : codes des stockpiles à 6 chiffres (16 décembre 2026) ;
-// 2 : salon Discord des stockpiles (18 décembre 2026) ; 3 : carte et salon Discord des Engine Rooms (18 décembre 2026)
-export const REV = 3;
+// 2 : salon Discord des stockpiles (18 décembre 2026) ; 3 : carte et salon Discord des Engine Rooms (18 décembre 2026) ;
+// 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026)
+export const REV = 4;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
