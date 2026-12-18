@@ -11,7 +11,11 @@ export const COLS = {
   todos: ['id', 'ttype', 'title', 'note', 'state', 'src', 'dst', 'place', 'lines', 'created_at', 'created_by', 'updated_at', 'updated_by', 'sent_at', 'done_at', 'war', 'ver'],
   vals: ['id', 'list', 'line', 'q', 'at', 'email', 'pseudo'],
   orders: ['id', 'state', 'lines', 'due', 'place', 'place_id', 'note', 'created_at', 'created_by', 'pseudo', 'updated_at', 'updated_by', 'acc_at', 'acc_by',
-    'prod_at', 'prod_by', 'del_at', 'del_by', 'can_at', 'can_by', 'reason', 'war', 'ver']
+    'prod_at', 'prod_by', 'del_at', 'del_by', 'can_at', 'can_by', 'reason', 'war', 'ver'],
+  // carte Engine Room (engine.js) : Engine Rooms, journal des saisies, dépôts de carburant
+  engines: ['id', 'name', 'note', 'region', 'x', 'y', 'fuel', 'level', 'load', 'manual', 'updated_at', 'updated_by', 'created_at', 'created_by', 'ver'],
+  englog: ['id', 'at', 'ukey', 'pseudo', 'eid', 'name', 'act', 'fuel', 'before', 'level', 'rate', 'added', 'war'],
+  engpts: ['id', 'name', 'note', 'region', 'x', 'y', 'created_at', 'created_by']
 };
 
 const T = "TEXT NOT NULL DEFAULT ''", I = 'INTEGER NOT NULL DEFAULT 0', R = 'REAL NOT NULL DEFAULT 0';
@@ -34,6 +38,14 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, state ${T}, lines TEXT NOT NULL DEFAULT '[]', due ${I}, place ${T}, place_id ${T}, note ${T},
     created_at ${I}, created_by ${T}, pseudo ${T}, updated_at ${I}, updated_by ${T}, acc_at ${I}, acc_by ${T}, prod_at ${I}, prod_by ${T},
     del_at ${I}, del_by ${T}, can_at ${I}, can_by ${T}, reason ${T}, war ${I}, ver ${I})`,
+  // carte Engine Room (18 décembre 2026) : manual = conso corrigée à la main en RP par heure (-1 : calculée) ; journal :
+  // before et added à -1 quand ils sont inconnus (première saisie, déplacement…), rate = RP par heure au moment de la saisie
+  `CREATE TABLE IF NOT EXISTS engines (id TEXT PRIMARY KEY, name ${T}, note ${T}, region ${T}, x ${R}, y ${R}, fuel ${T}, level ${R},
+    load TEXT NOT NULL DEFAULT '{}', manual REAL NOT NULL DEFAULT -1, updated_at ${I}, updated_by ${T}, created_at ${I}, created_by ${T}, ver ${I})`,
+  `CREATE TABLE IF NOT EXISTS englog (id INTEGER PRIMARY KEY AUTOINCREMENT, at ${I}, ukey ${T}, pseudo ${T}, eid ${T}, name ${T}, act ${T}, fuel ${T},
+    before REAL NOT NULL DEFAULT -1, level ${R}, rate ${R}, added REAL NOT NULL DEFAULT -1, war ${I})`,
+  'CREATE INDEX IF NOT EXISTS englog_war ON englog (war)',
+  `CREATE TABLE IF NOT EXISTS engpts (id TEXT PRIMARY KEY, name ${T}, note ${T}, region ${T}, x ${R}, y ${R}, created_at ${I}, created_by ${T})`,
   // fin de guerre : lignes de la guerre gardées en JSON (une par ligne d'origine), avant remise à zéro
   `CREATE TABLE IF NOT EXISTS archive (war ${I}, tbl ${T}, id ${T}, data TEXT NOT NULL DEFAULT '{}', at ${I})`,
   'CREATE INDEX IF NOT EXISTS archive_war ON archive (war, tbl)'
@@ -66,8 +78,9 @@ export function metaPut(env, k, v, now) {
 }
 
 /* Fin de guerre : comme stockWarEnd_ du script, stockpiles, journal, todolists, validations, commandes et types d'hexagone
-   gardés dans archive (guerre n) puis vidés ; objectifs gardés. Une seule fois par guerre (meta « ended »), même si deux appels arrivent ensemble. */
-const ENDED = ['piles', 'journal', 'todos', 'vals', 'orders', 'hexes'];
+   gardés dans archive (guerre n) puis vidés ; objectifs gardés. Carte Engine Room aussi (comme Structures, Historique et Points
+   de la carte MSUP dans warEnd_ du script). Une seule fois par guerre (meta « ended »), même si deux appels arrivent ensemble. */
+const ENDED = ['piles', 'journal', 'todos', 'vals', 'orders', 'hexes', 'engines', 'englog', 'engpts'];
 export async function endWar(env, n, now) {
   const d = db(env), tag = String(n);
   const guard = "NOT EXISTS (SELECT 1 FROM meta WHERE k = 'ended' AND v = ?)";

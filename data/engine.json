@@ -1,0 +1,223 @@
+{
+ "jeu": "1.68.20.2",
+ "extrait": "2026-12-18",
+ "er": {
+  "codes": [
+   "EngineRoomT2",
+   "EngineRoomT3"
+  ],
+  "pv": [
+   2000,
+   3750
+  ],
+  "nom": [
+   "Engine Room",
+   "Générateur",
+   "发电机室"
+  ],
+  "desc": [
+   "An engineering facility used to supply power to the whole Bunker.",
+   "Une installation d'ingénierie utilisée pour fournir de la puissance à tout le Bunker.",
+   "用于为整个地堡供电的工程设施。"
+  ],
+  "t": 144,
+  "fuels": {
+   "diesel": {
+    "q": 0.5,
+    "max": 100,
+    "u": "L"
+   },
+   "petrol": {
+    "q": 0.5,
+    "max": 100,
+    "u": "L"
+   },
+   "coal": {
+    "q": 1.0,
+    "max": 200
+   },
+   "grid": {
+    "mw": 0.1
+   }
+  },
+  "rp": 100,
+  "stock": 50,
+  "i": 0
+ },
+ "conso": [
+  {
+   "k": "obs",
+   "codes": [
+    "ObservationBunkerT1",
+    "ObservationBunkerT2",
+    "ObservationBunkerT3"
+   ],
+   "noms": [
+    [
+     "Observation Bunker",
+     "Bunker d'Observation",
+     "瞭望地堡"
+    ]
+   ],
+   "pm": 0.01,
+   "i": 1
+  },
+  {
+   "k": "radar",
+   "codes": [
+    "FortRadarT1",
+    "FortRadarT2",
+    "FortRadarT3"
+   ],
+   "noms": [
+    [
+     "Radar Bunker",
+     "Radar Bunker",
+     "Radar Bunker"
+    ]
+   ],
+   "pm": 0.01,
+   "i": 2
+  },
+  {
+   "k": "gar",
+   "codes": [
+    "RifleAIT2",
+    "RifleAIT3",
+    "MGAIT2",
+    "MGAIT3",
+    "ATGunAIT2",
+    "ATGunAIT3",
+    "FortISGAIT2",
+    "FortISGAIT3"
+   ],
+   "noms": [
+    [
+     "Rifle Garrison",
+     "Garnison de Fusiliers",
+     "步枪地堡"
+    ],
+    [
+     "Machine Gun Garrison",
+     "Garnison de Mitrailleuses",
+     "机枪地堡"
+    ],
+    [
+     "AT Gun Garrison",
+     "Garnison de Canon Antichar",
+     "反坦克地堡"
+    ],
+    [
+     "ISG Overwatch Garrison",
+     "ISG Overwatch Garrison",
+     "ISG Overwatch Garrison"
+    ]
+   ],
+   "pm": 0.001,
+   "nuit": 1,
+   "i": 3
+  },
+  {
+   "k": "fire",
+   "codes": [
+    "FortFlameT2",
+    "FortFlameT3"
+   ],
+   "noms": [
+    [
+     "Fire Suppression Room",
+     "Salle Anti-incendie",
+     "消防室"
+    ]
+   ],
+   "pm": 0.125,
+   "evt": 1,
+   "i": 4
+  }
+ ],
+ "super": [
+  {
+   "k": "storm",
+   "code": "LRArtillery",
+   "nom": [
+    "Storm Cannon",
+    "Canon Storm",
+    "风暴巨炮"
+   ],
+   "tir": 50,
+   "deg": 3.5,
+   "i": 5
+  },
+  {
+   "k": "ic",
+   "code": "IntelCenter",
+   "nom": [
+    "Intelligence Center",
+    "Centre de renseignement",
+    "情报中心"
+   ],
+   "tir": 200,
+   "deg": 2.5,
+   "i": 6
+  },
+  {
+   "k": "ws",
+   "code": "WeatherStation",
+   "nom": [
+    "Weather Station",
+    "Station Météo",
+    "气象站"
+   ],
+   "tir": 80,
+   "deg": 0.5,
+   "i": 7
+  },
+  {
+   "k": "sc3",
+   "code": "FortLargeRadar",
+   "nom": [
+    "SC-3 Aerial Interceptor Array",
+    "SC-3 Aerial Interceptor Array",
+    "SC-3 Aerial Interceptor Array"
+   ],
+   "tir": 10,
+   "deg": 2.5,
+   "src": "wiki",
+   "i": 8
+  }
+ ],
+ "items": {
+  "diesel": {
+   "nom": [
+    "Diesel",
+    "Diesel",
+    "柴油"
+   ],
+   "i": 9
+  },
+  "petrol": {
+   "nom": [
+    "Petrol",
+    "Essence",
+    "汽油"
+   ],
+   "i": 10
+  },
+  "coal": {
+   "nom": [
+    "Coal",
+    "Charbon",
+    "煤"
+   ],
+   "i": 11
+  },
+  "rp": {
+   "nom": [
+    "Reserve Power",
+    "Puissance de Réserve",
+    "储备电力"
+   ],
+   "i": 12
+  }
+ }
+}

@@ -12,6 +12,7 @@ import * as IN from './intel.js';
 import * as CM from './commandes.js';
 import * as EV from './events.js';
 import * as AR from './arbre.js';
+import * as ER from './engine.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -19,10 +20,10 @@ const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin' };
-const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin' };
-const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin' };
-const PAGES = ['home', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin'];
+const ROUTES = { accueil: 'home', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin', 'engine-room': 'engine' };
+const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin', engine: 'engine-room', estats: 'engine-room/statistiques' };
+const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin', engine: 'nav.engine', estats: 'nav.estats' };
+const PAGES = ['home', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin', 'engine', 'estats'];
 // Stockpile all : ouvert à tous les membres validés (comme STOCK_ROLES dans Code.gs)
 const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
@@ -48,7 +49,7 @@ S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 // wiki de la guilde (nouvel onglet), en bas du menu
 const WIKI = 'https://krgg.wiki/';
 // menu : catégorie du jeu de chaque page (Accueil et Admin : hors groupe)
-const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', order: 'fac', map: 'build', stats: 'build', bunker: 'build' };
+const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', order: 'fac', map: 'build', stats: 'build', bunker: 'build', engine: 'build', estats: 'build' };
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -57,6 +58,9 @@ const I = {
   intel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18 6M12 2.5v3M21.5 12h-3"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/></svg>',
   stats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></svg>',
+  estats: '<svg viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-6M3 20h18"/></svg>',
+  // carte Engine Room : moteur (bloc à ailettes, cache-culbuteurs, volant), même trait que les autres icônes
+  engine: '<svg viewBox="0 0 24 24"><path d="M4 9.5h11v9H4z"/><path d="M6 9.5V6.5h2.5v3M10.5 9.5V6.5H13v3M7 12.5v3M10 12.5v3"/><circle cx="17.5" cy="15" r="3"/><path d="M3 21h17"/></svg>',
   tech: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9.5" y="7" width="5" height="10" rx="1.2"/><path d="M9.5 12.5h5"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5.5 4 4L16 14l4 4"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
@@ -248,8 +252,13 @@ async function boot() {
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
   EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
+  // carte Engine Room (js/engine.js) : outils de l'app ; la mise en page et les fiches sont celles de la carte MSUP
+  ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
+    I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle,
+    apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => { if (S.page === 'home') pageHome(); } });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.page === 'engine' && !$('.modal') && !e.target.closest('#search')) { ER.escape(); return; }
     if (e.key !== 'Escape' || S.page !== 'map' || $('.modal') || e.target.closest('#search')) return;
     if ($('#pop') && !$('#pop').hidden) closePop(); else if (S.mode) cancelMode(); else if (S.card) closeCard();
   });
@@ -350,6 +359,8 @@ function enter() {
   if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
   // évènements : gardés dans le navigateur affichés tout de suite (accueil : ceux des 48 h), puis ceux du script
   EV.prime().then(ok => { if (ok) eventsData(); }); EV.load().then(eventsData).catch(() => {});
+  // carte Engine Room : gardée dans le navigateur affichée tout de suite (accueil), puis celle du Worker
+  ER.prime();
   // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
   // onglet caché : rien ; personne ne touche à la page depuis 10 min : une synchro toutes les 2 min au lieu de 30 s
@@ -477,13 +488,15 @@ function shell() {
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
   // menu rangé par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
   // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
-  // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques), Plans de bunker ;
+  // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques),
+  // Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker ;
   // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
   const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events')
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
     + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a></div>`)
-    + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
+    + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
+      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
   document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
@@ -866,6 +879,7 @@ function toggleRail(v) {
   $('#burger').setAttribute('aria-label', t(S.rail ? 'menu.close' : 'menu.open'));
   $('#burger').title = t(S.rail ? 'menu.close' : 'menu.open');
   if (S.map) setTimeout(() => S.map && S.map.invalidateSize(), 220);
+  ER.resize();
 }
 function warChip() {
   const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); }
@@ -888,17 +902,19 @@ function route() {
   if (!$('.shell')) return;
   const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
   const seg = path.split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
-  const page = ROUTES[seg[0]] || 'home';
+  let page = ROUTES[seg[0]] || 'home';
+  if (page === 'engine' && seg[1] === 'statistiques') page = 'estats';   // statistiques de la carte Engine Room
   if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
   if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn()) || (page === 'intel' && !IN.on())) { location.hash = '#/accueil'; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount();
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount();
   S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   if (navHidden(S.stock.hex) && !S.navMore && !S.navEdit) { S.navMore = true; stockNav(); }   // hexagone décoché : « Voir plus » ouvert
-  const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page));
+  // carte Engine Room : mise en page de la carte MSUP (classes p-map et v-map)
+  const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page || (p === 'map' && page === 'engine')));
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs();
   markNav();
@@ -907,8 +923,9 @@ function route() {
   $('#pbeta').hidden = page !== 'intel';   // pastille Alpha d'Intel (Todolist, Stockpile all et Commande Facilities : sortis de bêta le 18/12/2026)
   $('#pbeta').textContent = t('it.alpha');
   document.title = title + ' · KRGG HOME';
-  const v = $('#view'); v.className = 'view v-' + page; v.scrollTop = 0;
-  ({ home: pageHome, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin })[page]();
+  const v = $('#view'); v.className = 'view v-' + page + (page === 'engine' ? ' v-map' : page === 'estats' ? ' v-stats' : ''); v.scrollTop = 0;
+  ({ home: pageHome, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin,
+    engine: () => ER.mount($('#view'), S.query), estats: () => ER.mountStats($('#view')) })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
@@ -997,10 +1014,12 @@ function tick() {
   else if (S.page === 'order') CM.tick();
   else if (S.page === 'events') EV.tick();
   else if (S.page === 'tech') techTick();
+  else if (S.page === 'engine' || S.page === 'estats') { /* carte Engine Room : ER.tick() ci-dessous */ }
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
   refreshNav();  // stockpiles réservés qui passent sous 6 h
   orderNav();    // commandes dont la date souhaitée passe sous 6 h
   goldCheck();   // le temps qui passe ne fait que sortir des structures de l'or
+  ER.tick();     // carte Engine Room : comptes à rebours, synchro (carte, statistiques, accueil)
 }
 
 /* ---------- accueil ---------- */
@@ -1059,10 +1078,12 @@ function pageHome() {
     ${EV.homeStrip()}
     <div class="hgrid">
       <section class="box hbox"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>${okbar}</div>${sorted.length ? sorted.slice(0, 5).map(prioRow).join('') : `<p class="empty">${te('home.none')}</p>`}</section>
+      ${ER.homeHTML()}
       ${stockOn() ? `<section class="box hbox"><div class="shead"><div><p>${te('home.rfSub', { h: D.rf ? nf(D.rf.expire) : 50 })}</p><h2>${te('home.rfTitle')}</h2></div>${rfHead}</div>${rfBlock(D, 5)}</section>` : ''}
       <section class="box hbox"><div class="shead"><div><p>${te('home.tdSub')}</p><h2>${te('nav.todo')}</h2></div><a class="link" href="#/todo">${te('home.tdAll')}</a></div>${tdBlock(D, 4)}</section>
       <section class="box hbox hact"><div class="shead"><h2>${te('home.activity')}</h2></div>${recent}</section>
     </div></div>`;
+  ER.homeBind($('#view'));
   $$('[data-go]').forEach(el => {
     const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(el.dataset.go); };
     el.addEventListener('click', go);
@@ -1136,6 +1157,7 @@ function renderActs() {
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
     : S.page === 'events' ? b('evnew', I.plus, 'ev.newShort', 'brass')
+    : S.page === 'engine' ? b('eradd', I.plus, 'er.addShort', 'brass') + (isAdmin() ? `<button class="btn" id="erdep" title="${te('er.dep.add')}" aria-label="${te('er.dep.add')}"><img src="img/fuel.png" alt=""><span>${te('er.dep.addShort')}</span></button>` : '')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
   if ($('#skflat')) { $('#skflat').addEventListener('click', () => CV.open('flat', S.stock)); $('#sktrain').addEventListener('click', () => CV.open('train', S.stock)); }
@@ -1143,6 +1165,8 @@ function renderActs() {
   if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
   if ($('#fonew')) $('#fonew').addEventListener('click', () => CM.create());
   if ($('#evnew')) $('#evnew').addEventListener('click', () => EV.create());
+  if ($('#eradd')) $('#eradd').addEventListener('click', () => ER.startAdd());
+  if ($('#erdep')) $('#erdep').addEventListener('click', () => ER.startAddDepot());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));
   if ($('#addres')) $('#addres').addEventListener('click', () => startMode('addReserve', t('res.addHint')));
   if ($('#bknew')) {
@@ -1887,11 +1911,14 @@ function score(name, q) {
 }
 function findAll(q) {
   const pick = (arr, max) => arr.map(x => [score(x.n, q), x]).filter(([v]) => v >= 0).sort((a, b) => a[0] - b[0] || a[1].n.length - b[1].n.length).slice(0, max).map(([, x]) => x);
+  const er = ER.searchItems(), onEr = S.page === 'engine' || S.page === 'estats';
   return [
+    ...(onEr ? [['search.e', pick(er.er, 6)], ['search.d', pick(er.dep, 3)]] : []),
     ['search.s', pick(S.structures.map(s => ({ k: 's', id: s.id, n: s.name, sub: t('type.' + s.type) + t('sep') + s.region, img: `img/types/${s.type}.png` })), 6)],
     ['search.p', pick(S.points.filter(p => p.reserve).map(p => ({ k: 'p', id: p.id, n: pointName(p), sub: p.region, img: 'img/msup.png' })), 3)],
     ['search.r', pick(S.meta.regions.map(r => ({ k: 'r', n: r.name, x: r.cx, y: r.cy, sub: t('search.region') })), 4)],
-    ['search.l', pick((PLACES || []).map(p => ({ k: 'l', n: p.n, x: p.x, y: p.y, sub: t(p.M ? 'search.town' : 'search.spot') + t('sep') + p.r })), 8)]
+    ['search.l', pick((PLACES || []).map(p => ({ k: 'l', n: p.n, x: p.x, y: p.y, sub: t(p.M ? 'search.town' : 'search.spot') + t('sep') + p.r })), 8)],
+    ...(onEr ? [] : [['search.e', pick(er.er, 3)]])
   ].filter(([, a]) => a.length);
 }
 let sOpts = [], sSel = -1;
@@ -1934,6 +1961,8 @@ function bindSearch() {
   });
 }
 function goTo(o) {
+  // carte Engine Room : ses Engine Rooms et dépôts, et les régions et lieux quand elle est ouverte
+  if (o.k === 'e' || o.k === 'd' || ((o.k === 'r' || o.k === 'l') && (S.page === 'engine' || S.page === 'estats'))) { ER.goTo(o); return; }
   if (S.page !== 'map') { S.go = o; location.hash = '#/carte'; return; }
   if (!S.map) return;
   if (o.k === 's') focus(o.id);

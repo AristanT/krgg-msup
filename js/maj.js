@@ -2,6 +2,39 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-19',
+    fr: {
+      t: 'Nouvelle carte Engine Room',
+      p: [
+        'Build > Carte Engine Room : pose tes Engine Rooms sur la carte et suis leur carburant, comme les MSUP.',
+        'Dans la fiche : niveau du réservoir ou bouton « Plein », et le carburant mis (diesel, essence, charbon ou ligne électrique).',
+        'La conso est calculée avec les valeurs du jeu d’après ce que l’Engine Room alimente (bunkers d’observation, garnisons, superstructures…) et se corrige à la main.',
+        'Temps plus courts que les MSUP : rouge sous 8 h, or au-delà de 5 jours ; les plus urgentes s’affichent sur l’accueil.',
+        'Statistiques sous la carte, et dépôts de carburant posés par les admins.'
+      ]
+    },
+    en: {
+      t: 'New Engine Room map',
+      p: [
+        'Build > Engine Room map: place your Engine Rooms on the map and track their fuel, just like MSUPs.',
+        'In the card: the tank level or the “Full” button, and the fuel you put in (diesel, petrol, coal or power line).',
+        'Consumption is calculated with the game’s values from what the Engine Room powers (observation bunkers, garrisons, super structures…) and can be corrected by hand.',
+        'Shorter times than MSUPs: red under 8 h, gold beyond 5 days; the most urgent ones show on the home page.',
+        'Statistics under the map, and fuel depots placed by admins.'
+      ]
+    },
+    zh: {
+      t: '新增发电机室地图',
+      p: [
+        '建造 > 发电机室地图：在地图上放置你的发电机室并跟踪燃料，就像维护物资一样。',
+        '卡片中：油箱油量或“加满”按钮，以及加入的燃料（柴油、汽油、煤或电力线路）。',
+        '消耗根据发电机室供电的对象（瞭望地堡、驻军地堡、超级建筑……）按游戏数值计算，也可以手动修正。',
+        '时间比维护物资更短：少于 8 小时为红色，超过 5 天为金色；最紧急的会显示在首页。',
+        '地图下方有统计，管理员可以放置燃料仓库。'
+      ]
+    }
+  },
+  {
     d: '2026-12-18',
     fr: {
       t: 'Fin de la bêta, fin de tech plus juste, P.KIT et page Liste',

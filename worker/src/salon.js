@@ -17,6 +17,7 @@
 // Réglages du Worker (Paramètres > Variables et secrets, type Secret) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL.
 // Sans eux, rien n'est envoyé. Table meta : dcs:msgs (messages du salon), dcs:last (dernier passage, visible dans /ping),
 // dcs:emo (emojis du bot), dcs:lock (un passage à la fois), dcs:want (clic arrivé pendant un passage), dcu:<jeton> (à annuler).
+// Le salon des Engine Rooms (salon-er.js) passe par les mêmes fonctions (syncSalon, discordRoute) avec ses propres réglages.
 
 import MAP from '../../data/map.json' with { type: 'json' };
 import { E, norm, obj, newId, sha256 } from './util.js';
@@ -26,19 +27,19 @@ import { STOCK_ROLE, STOCK_EXPIRE_H, pileOf } from './stock.js';
 export const DISCORD_API = 'https://discord.com/api/v10'; // variable DISCORD_API du Worker : autre adresse (banc de test)
 const GUILD = '815567975603109909';                         // serveur Discord KRGG
 const APP = '1580670637133795526';                          // application Discord « KRGG HOME »
-const SITE = 'https://aristant.github.io/krgg-msup/';
+export const SITE = 'https://aristant.github.io/krgg-msup/';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.2)';
-const V2 = 1 << 15, EPH = 1 << 6;                            // message en composants (Components V2), message éphémère
+export const V2 = 1 << 15, EPH = 1 << 6;                     // message en composants (Components V2), message éphémère
 const EXP = STOCK_EXPIRE_H * 36e5;
 const RF_SOON = 24, RF_URG = 6;                              // reset : orange sous 24 h, rouge sous 6 h (page Liste)
 const FR_STALE = 12, FR_OLD = 24;                            // contenu : orange après 12 h, rouge après 24 h (page Liste)
 const RANK = { front: 0, mid: 1, back: 2, farm: 3 };         // ordre du site (ROLE_RANK de js/app.js), aucun type : 4
-const BUDGET = 3500;                                         // texte d'un message (Discord : 4 000 caractères), marge comprise
-const MAXP = 25;                                             // choix d'un menu (Discord : 25)
-const UNDO_MS = 10 * 6e4;                                    // Annuler : 10 min, comme stockRefresh
+export const BUDGET = 3500;                                  // texte d'un message (Discord : 4 000 caractères), marge comprise
+export const MAXP = 25;                                      // choix d'un menu (Discord : 25)
+export const UNDO_MS = 10 * 6e4;                             // Annuler : 10 min, comme stockRefresh
 const LOCK_MS = 120e3;                                       // verrou d'un passage (cron ou clic), libéré à la fin
 const EMO_MS = 6 * 36e5;                                     // liste des emojis du bot relue toutes les 6 h
-const CALLS = 40;                                            // appels réseau par appel du Worker (offre gratuite : 50)
+export const CALLS = 40;                                     // appels réseau par appel du Worker (offre gratuite : 50), Cron : partagés entre les salons
 const CLEAN_MS = 6 * 36e5;                                   // messages du bot oubliés (passage coupé) cherchés au moins toutes les 6 h
 const DCU = 'dcu:';
 const ROLE_FR = ['956853549038444594', '956854351467524096', '884815982663704696'];                          // rôles FR (comme le relais)
@@ -46,7 +47,7 @@ const ROLE_EN = ['884815999273164840', '884984044520112169', '956854355926081546
 
 // emojis du bot (propres à l'application, rien à ajouter sur le serveur) : créés au premier besoin depuis les images du site ;
 // les pastilles et les icônes de type existent déjà (créées par le relais pour /stock). Sans eux : emoji Unicode ou rien.
-const EMO = {
+export const EMO = {
   k_pulse_violet: ['img/bot/pulse-violet.gif', '🟣'], k_pulse_orange: ['img/bot/pulse-orange.gif', '🟠'], k_pulse_rouge: ['img/bot/pulse-rouge.gif', '🔴'],
   k_point_gris: ['img/bot/point-gris.png', '⚫'], k_point_bleu: ['img/bot/point-bleu.png', '🔵'],
   k_role_front: ['img/bot/role-front.png', ''], k_role_mid: ['img/bot/role-mid.png', ''], k_role_back: ['img/bot/role-back.png', ''], k_role_farm: ['img/bot/role-farm.png', ''],
@@ -87,21 +88,21 @@ const T = {
   }
 };
 const langOf = l => String(l || '').startsWith('fr') ? 'fr' : String(l || '').startsWith('zh') ? 'zh' : 'en';
-function langFor(i) {
+export function langFor(i) {
   const r = (i.member && i.member.roles) || [], fr = r.some(x => ROLE_FR.includes(x)), en = r.some(x => ROLE_EN.includes(x));
   return fr !== en ? (fr ? 'fr' : 'en') : langOf(i.locale);
 }
 
 /* ---------- outils ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const md = s => String(s ?? '').replace(/([\\*_~`|>#\[\]()<@])/g, '\\$1');   // texte de la base affiché tel quel dans Discord
-const cut = (s, n = 100) => s.length > n ? s.slice(0, n - 1) + '…' : s;
-const ts = (ms, f = 'R') => `<t:${Math.floor(ms / 1000)}:${f}>`;              // horodatage Discord : heure et langue de chacun
-const byName = (a, b) => String(a).localeCompare(String(b), 'fr', { numeric: true, sensitivity: 'base' });   // 01, 02… 10 dans l'ordre
+export const md = s => String(s ?? '').replace(/([\\*_~`|>#\[\]()<@])/g, '\\$1');   // texte de la base affiché tel quel dans Discord
+export const cut = (s, n = 100) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+export const ts = (ms, f = 'R') => `<t:${Math.floor(ms / 1000)}:${f}>`;              // horodatage Discord : heure et langue de chacun
+export const byName = (a, b) => String(a).localeCompare(String(b), 'fr', { numeric: true, sensitivity: 'base' });   // 01, 02… 10 dans l'ordre
 const reserved = p => norm(p.name) !== 'public';
 const hex2u8 = h => new Uint8Array((String(h).match(/[0-9a-f]{2}/gi) || []).map(b => parseInt(b, 16)));
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
-const REG = new Map(MAP.regions.map(r => [norm(r.name), r]));
+export const REG = new Map(MAP.regions.map(r => [norm(r.name), r]));
 
 export function ready(env) {
   return !!(String(env.DISCORD_BOT_TOKEN || '').trim() && /^\d{5,25}$/.test(String(env.STOCK_CHANNEL || '').trim()));
@@ -109,7 +110,7 @@ export function ready(env) {
 function api(env) { return String(env.DISCORD_API || DISCORD_API).replace(/\/+$/, ''); }
 
 // appels réseau d'un appel du Worker : run = { n, max, wait } ; au-delà de max, erreur « budget » (la suite au passage suivant)
-const runOf = (max = CALLS) => ({ n: 0, max, wait: {} });
+export const runOf = (max = CALLS) => ({ n: 0, max, wait: {} });
 function spend(run) {
   if (run.n >= run.max) throw E('budget');
   run.n++;
@@ -182,9 +183,10 @@ export function arrange(rows, hexRows) {
 
 /* ---------- messages ---------- */
 // emojis : { nom: '<:nom:id>' } -> e(nom) donne l'emoji suivi d'une espace, ou le repli Unicode, ou rien
-function emoKit(map) {
-  const e = k => map[k] ? map[k] + ' ' : EMO[k] && EMO[k][1] ? EMO[k][1] + ' ' : '';
-  const obj = k => { const m = /^<(a?):(\w+):(\d+)>$/.exec(map[k] || ''); return m ? { name: m[2], id: m[3], animated: !!m[1] } : EMO[k] && EMO[k][1] ? { name: EMO[k][1] } : null; };
+// defs : emojis du salon (EMO ici, les siens pour le salon des Engine Rooms) et leur repli Unicode
+export function emoKit(map, defs = EMO) {
+  const e = k => map[k] ? map[k] + ' ' : defs[k] && defs[k][1] ? defs[k][1] + ' ' : '';
+  const obj = k => { const m = /^<(a?):(\w+):(\d+)>$/.exec(map[k] || ''); return m ? { name: m[2], id: m[3], animated: !!m[1] } : defs[k] && defs[k][1] ? { name: defs[k][1] } : null; };
   return { e, obj };
 }
 
@@ -253,16 +255,17 @@ export function build(hexes, now, emoMap) {
 }
 
 /* ---------- emojis du bot ---------- */
-// liste gardée dans meta (dcs:emo) ; peek : liste gardée seulement (clic : mêmes messages que le dernier passage du Cron)
-async function emojis(env, run, now, peek) {
+// liste gardée dans meta (dcs:emo, commune aux salons) ; peek : liste gardée seulement (clic : mêmes messages que le dernier passage
+// du Cron) ; defs : emojis à créer s'ils manquent (ceux du salon)
+export async function emojis(env, run, now, peek, defs = EMO) {
   const k = 'dcs:emo', c = (await metaGet(env, [k]))[k], st = c ? obj(c.v) : {};
   const map0 = st.map || {}, miss0 = st.miss || {};
-  if (peek || (c && now - c.at <= EMO_MS && Object.keys(EMO).every(n => map0[n] || miss0[n] > now))) return map0;
+  if (peek || (c && now - c.at <= EMO_MS && Object.keys(defs).every(n => map0[n] || miss0[n] > now))) return map0;
   const r = await dc(env, run, 'GET', `/applications/${APP}/emojis`);
   if (!r.ok) { console.warn('emojis du bot : ' + r.status); return map0; }
-  const map = {}, miss = {};
+  const map = {}, miss = Object.fromEntries(Object.entries(miss0).filter(([n, t]) => !defs[n] && t > now));   // essais de l'autre salon gardés
   ((await r.json()).items || []).forEach(e => { map[e.name] = `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`; });
-  for (const [name, [file]] of Object.entries(EMO)) {
+  for (const [name, [file]] of Object.entries(defs)) {
     if (map[name]) continue;
     if (miss0[name] > now) { miss[name] = miss0[name]; continue; }
     if (run.max - run.n < 15) continue;                         // appels gardés pour les messages : au passage suivant
@@ -284,13 +287,13 @@ async function emoMake(env, run, name, file) {
 }
 
 /* ---------- passage : messages du salon à jour ---------- */
-async function lock(env, now) {
+async function lock(env, now, key) {
   const tok = newId('L', now);
-  const r = await db(env).prepare("INSERT INTO meta (k, v, at) VALUES ('dcs:lock', ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at WHERE meta.at < ?")
-    .bind(tok, now, now - LOCK_MS).run();
+  const r = await db(env).prepare('INSERT INTO meta (k, v, at) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at WHERE meta.at < ?')
+    .bind(key, tok, now, now - LOCK_MS).run();
   return r.meta && r.meta.changes ? tok : '';
 }
-const unlock = (env, tok) => db(env).prepare("DELETE FROM meta WHERE k = 'dcs:lock' AND v = ?").bind(tok).run();
+const unlock = (env, key, tok) => db(env).prepare('DELETE FROM meta WHERE k = ? AND v = ?').bind(key, tok).run();
 
 // contenu voulu du salon, de haut en bas, avec l'empreinte de chaque message
 async function target(env, run, now, peek) {
@@ -340,13 +343,13 @@ async function apply(env, run, st, msgs, rep) {
   }
 }
 
-// messages du bot avec un menu du salon que la liste ne connaît pas (passage coupé entre l'envoi et l'enregistrement) : supprimés
-async function cleanup(env, run, st, rep, now) {
+// messages du bot avec un menu du salon (mark) que la liste ne connaît pas (passage coupé entre l'envoi et l'enregistrement) : supprimés
+async function cleanup(env, run, st, rep, now, mark) {
   const r = await dc(env, run, 'GET', `/channels/${st.ch}/messages?limit=100`);
   if (!r.ok) return;
   const known = new Set(st.list.map(x => x.id));
   const lost = ((await r.json()) || []).filter(m => m && m.author && m.author.id === APP && !m.webhook_id && !known.has(String(m.id))
-    && JSON.stringify(m.components || []).includes('"skr:'));
+    && JSON.stringify(m.components || []).includes(mark));
   for (const m of lost) {
     const d = await dc(env, run, 'DELETE', `/channels/${st.ch}/messages/${m.id}`);
     if (d.ok || d.status === 404) rep.deleted++;
@@ -354,49 +357,55 @@ async function cleanup(env, run, st, rep, now) {
   st.cl = now;
 }
 
+// réglages d'un salon tenu par le bot : pre (clés meta pre:msgs, pre:last, pre:lock, pre:want), ready(env), ch(env) : salon,
+// target(env, run, now, peek) : messages voulus de haut en bas, mark : menu des messages du bot (nettoyage), label : journal
+const STOCK = { pre: 'dcs', ready: env => ready(env), ch: env => String(env.STOCK_CHANNEL).trim(), target: (env, run, now, peek) => target(env, run, now, peek),
+  mark: '"skr:', label: 'salon des stockpiles' };
+
 // opt.wait : attendre la fin d'un passage en cours (clic) ; opt.peek : emojis gardés seulement (clic) ; opt.run : appels déjà comptés
-export async function syncChannel(env, now, opt = {}) {
-  if (!ready(env)) return { skipped: 'config' };
-  const run = opt.run || runOf();
-  let tok = await lock(env, now);
-  for (let n = 0; !tok && opt.wait && n < 6; n++) { await sleep(1500); tok = await lock(env, Date.now()); }
+export async function syncChannel(env, now, opt = {}) { return syncSalon(env, now, opt, STOCK); }
+export async function syncSalon(env, now, opt, cfg) {
+  if (!cfg.ready(env)) return { skipped: 'config' };
+  const run = opt.run || runOf(), n0 = run.n, K = k => cfg.pre + ':' + k;
+  let tok = await lock(env, now, K('lock'));
+  for (let n = 0; !tok && opt.wait && n < 6; n++) { await sleep(1500); tok = await lock(env, Date.now(), K('lock')); }
   if (!tok) {   // passage en cours (Cron) : il repassera à la fin
-    if (opt.wait) await metaPut(env, 'dcs:want', '1', Date.now()).run().catch(() => null);
+    if (opt.wait) await metaPut(env, K('want'), '1', Date.now()).run().catch(() => null);
     return { skipped: 'busy' };
   }
-  const ch = String(env.STOCK_CHANNEL).trim(), rep = { at: now, sent: 0, edited: 0, deleted: 0, msgs: 0, calls: 0, more: false, err: '' };
+  const ch = cfg.ch(env), rep = { at: now, sent: 0, edited: 0, deleted: 0, msgs: 0, calls: 0, more: false, err: '' };
   let st = null;
   try {
-    const s0 = obj(((await metaGet(env, ['dcs:msgs']))['dcs:msgs'] || {}).v);
+    const s0 = obj(((await metaGet(env, [K('msgs')]))[K('msgs')] || {}).v);
     st = { ch: String(s0.ch || ''), list: Array.isArray(s0.list) ? s0.list.filter(x => x && x.id) : [], old: Array.isArray(s0.old) ? s0.old : [], cl: Number(s0.cl) || 0 };
     if (st.ch && st.ch !== ch) { st.old.push(...st.list.map(x => ({ ch: st.ch, id: x.id }))); st.list = []; }   // salon changé
     st.ch = ch;
     for (let pass = 0, t = now; pass < 2; pass++) {
       const sent = rep.sent;
-      await apply(env, run, st, await target(env, run, t, opt.peek), rep);
-      if (rep.sent > sent || now - st.cl > CLEAN_MS) await cleanup(env, run, st, rep, now);
-      const w = (await metaGet(env, ['dcs:want']))['dcs:want'];
+      await apply(env, run, st, await cfg.target(env, run, t, opt.peek), rep);
+      if (rep.sent > sent || now - st.cl > CLEAN_MS) await cleanup(env, run, st, rep, now, cfg.mark);
+      const w = (await metaGet(env, [K('want')]))[K('want')];
       if (!w || w.at < t) break;                                    // clic arrivé pendant ce passage : un passage de plus
       t = Date.now();
     }
   } catch (err) {
     if (err.message === 'budget' || err.message === 'busy') rep.more = true;   // la suite au prochain passage
-    else { rep.err = String((err && err.message) || err).slice(0, 300); console.error('salon des stockpiles : ' + rep.err); }
+    else { rep.err = String((err && err.message) || err).slice(0, 300); console.error(cfg.label + ' : ' + rep.err); }
   } finally {
-    rep.calls = run.n;
+    rep.calls = run.n - n0;
     if (st) {
       rep.msgs = st.list.length;
-      await metaPut(env, 'dcs:msgs', JSON.stringify(st), now).run().catch(e => console.error('salon : liste non enregistrée ' + e));
+      await metaPut(env, K('msgs'), JSON.stringify(st), now).run().catch(e => console.error(cfg.label + ' : liste non enregistrée ' + e));
     }
-    await metaPut(env, 'dcs:last', JSON.stringify(rep), now).run().catch(() => null);
-    await unlock(env, tok).catch(() => null);
+    await metaPut(env, K('last'), JSON.stringify(rep), now).run().catch(() => null);
+    await unlock(env, K('lock'), tok).catch(() => null);
   }
   return rep;
 }
 
 // dernier passage, pour /ping (sans rien de secret)
-export async function lastSync(env) {
-  try { const r = (await metaGet(env, ['dcs:last']))['dcs:last']; return r ? obj(r.v) : null; } catch (e) { return null; }
+export async function lastSync(env, pre = 'dcs') {
+  try { const r = (await metaGet(env, [pre + ':last']))[pre + ':last']; return r ? obj(r.v) : null; } catch (e) { return null; }
 }
 
 /* ---------- clics (transmis par le relais) ---------- */
@@ -416,7 +425,7 @@ async function verify(env, sig, stamp, body) {
 }
 
 // réponse privée : remplace « KRGG HOME réfléchit… » (menu) ou la réponse elle-même (Annuler) ; repli : nouveau message privé
-async function answer(env, run, i, kids) {
+export async function answer(env, run, i, kids) {
   const body = { flags: V2, components: [{ type: 17, components: kids }], allowed_mentions: { parse: [] } };
   const base = `${api(env)}/webhooks/${i.application_id}/${i.token}`;
   const head = { 'Content-Type': 'application/json', 'User-Agent': UA };
@@ -429,7 +438,7 @@ async function answer(env, run, i, kids) {
   }
   return r.ok;
 }
-const note = s => [{ type: 10, content: s }];
+export const note = s => [{ type: 10, content: s }];
 const names = (ps, t) => ps.slice(0, 3).map(p => md(`${p.town || p.hex} ${p.name}`)).join(', ') + (ps.length > 3 ? t.more(ps.length - 3) : '');
 const sortPiles = ps => ps.sort((a, b) => byName(a.town || a.hex, b.town || b.hex) || byName(a.name, b.name));
 
@@ -485,24 +494,26 @@ async function handle(env, run, i, now) {
   return false;
 }
 
-// POST /discord : clic transmis par le relais, signature de Discord vérifiée ; le salon est mis à jour après la réponse
-export async function discordRoute(env, request, ctx) {
+// POST /discord : clic transmis par le relais, signature de Discord vérifiée ; le salon est mis à jour après la réponse.
+// extra : autres salons [{ re, handle(env, run, i, now), sync(env, now, opt) }] (Engine Rooms : custom_id skr:er:… et sku:er:…)
+export async function discordRoute(env, request, ctx, extra = []) {
   const body = await request.text(), now = Date.now();
   const sig = request.headers.get('X-Signature-Ed25519'), stamp = request.headers.get('X-Signature-Timestamp');
   if (!await verify(env, sig, stamp, body)) return new Response('invalid request signature', { status: 401 });
   if (!(Math.abs(now - Number(stamp) * 1000) < 5 * 6e4)) return new Response('stale', { status: 401 });   // clic rejoué plus tard
   let i;
   try { i = JSON.parse(body); } catch (e) { return new Response('bad request', { status: 400 }); }
-  if (i.type !== 3 || i.guild_id !== GUILD || i.application_id !== APP || !/^sk[ru]:/.test(String((i.data || {}).custom_id || ''))) return new Response('ignored', { status: 400 });
+  const cid = String((i.data || {}).custom_id || ''), x = extra.find(h => h.re.test(cid));
+  if (i.type !== 3 || i.guild_id !== GUILD || i.application_id !== APP || !/^sk[ru]:/.test(cid)) return new Response('ignored', { status: 400 });
   const run = runOf();
   let changed = false;
-  try { changed = await handle(env, run, i, now); }
+  try { changed = x ? await x.handle(env, run, i, now) : await handle(env, run, i, now); }
   catch (err) {
     console.error('clic du salon : ' + (err && err.stack || err));
     await answer(env, run, i, note(T[langFor(i)].err)).catch(() => null);
   }
   if (changed) {
-    const job = syncChannel(env, Date.now(), { run, wait: true, peek: true }).catch(e => console.error('salon après un clic : ' + e));
+    const job = (x ? x.sync : syncChannel)(env, Date.now(), { run, wait: true, peek: true }).catch(e => console.error('salon après un clic : ' + e));
     if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
   }
   return new Response('ok');

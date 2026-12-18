@@ -1,7 +1,8 @@
 // KRGG HOME - API de la logistique (Stockpile all, Todolist, Commande Facilities) : Cloudflare Worker « krgg-api ».
 // Publié tout seul par Cloudflare (Workers Builds, dossier worker de la branche gh-pages) à chaque push : rien à recoller.
 // Dossier public comme tout le site : aucun secret ici. Secrets réglés dans Cloudflare (Paramètres > Variables et secrets) :
-// LOGI_KEY ; pour le salon Discord des stockpiles : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (src/salon.js).
+// LOGI_KEY ; pour le salon Discord des stockpiles : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (src/salon.js) ;
+// pour celui des Engine Rooms : ENGINE_CHANNEL en plus (src/salon-er.js).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "krgg-api",
@@ -10,7 +11,7 @@
   "workers_dev": true,
   "keep_vars": true,
   "observability": { "enabled": true },
-  // salon Discord des stockpiles mis à jour toutes les 5 min (src/salon.js)
+  // salons Discord des stockpiles et des Engine Rooms mis à jour toutes les 5 min (src/salon.js, src/salon-er.js)
   "triggers": { "crons": ["*/5 * * * *"] },
   // base D1 « krgg » (identifiant pas secret : sans compte Cloudflare il ne donne accès à rien)
   "d1_databases": [{ "binding": "DB", "database_name": "krgg", "database_id": "6e5e7f25-55cf-40bc-a753-43ab0cb10c58" }]
