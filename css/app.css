@@ -1622,6 +1622,10 @@ svg.fill{fill:currentColor;stroke:none}
 .sk-ex.none{color:var(--text2)}
 .sk-rft small{display:block;margin-top:3px;font-size:12px;color:var(--text3)}
 .sk-rft .link{margin-left:4px;font-size:12px;font-weight:600}
+/* date du contenu sous le minuteur : caisse violette, jaune après 12 h, rouge après 24 h (comme « Contenu » du salon Discord) */
+.sk-rft .sk-rfc{display:flex;align-items:center;gap:6px;margin-top:5px}
+.sk-rfc svg{width:14px;height:14px;flex:none;color:var(--sc)}
+.sk-rfc.none svg{color:var(--text3)}
 .sk-rfa{display:flex;align-items:center;gap:4px;justify-self:end}
 .sk-rfa .btn:disabled{opacity:.6;cursor:wait}
 /* en-tête d'un stockpile : créateur et minuteur */

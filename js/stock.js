@@ -566,13 +566,19 @@ export function refreshWatch() {
   const all = DATA.piles.filter(reserved).map(p => ({ id: p.id, hex: p.hexName, hs: p.hs, ts: p.ts, town: p.townName, name: p.name, role: p.role, by: p.refreshBy, ...rfState(p) }));
   return { n: all.length, expire: DATA.expire, list: all.filter(x => x.k !== 'none').sort((a, b) => a.left - b.left), never: all.filter(x => x.k === 'none').length };
 }
+// date du contenu (dernière saisie de l'export du jeu) sous le minuteur : caisse à la couleur de la fraîcheur (comme « Contenu » du salon Discord) ;
+// date exacte et auteur de la saisie au survol. Redessinée avec le minuteur toutes les 30 s (tick).
+function contHTML(p) {
+  if (!p.at) return `<small class="sk-rfc none">${SV.crate}<span>${te('sk.rf.noCont')}</span></small>`;
+  return `<small class="sk-rfc ${FCLS[fresh(p)]}" title="${te('sk.rf.contT', { d: fdate(p.at), who: p.by || '?' })}">${SV.crate}<span>${te('sk.rf.cont', { ago: ago(p.at) })}</span></small>`;
+}
 function timerHTML(p) {
-  const s = rfState(p), mine = UNDO.get(p.id) > Date.now();
+  const s = rfState(p), mine = UNDO.get(p.id) > Date.now(), c = contHTML(p);
   const undo = mine ? ` <button type="button" class="link" data-act="unrefresh" data-id="${esc(p.id)}">${te('sk.rf.undo')}</button>` : '';
-  if (s.k === 'none') return `<b class="sk-ex none"><i></i>${te('sk.rf.never')}</b><small>${te('sk.rf.neverT')}</small>`;
+  if (s.k === 'none') return `<b class="sk-ex none"><i></i>${te('sk.rf.never')}</b><small>${te('sk.rf.neverT')}</small>${c}`;
   const by = te('sk.rf.by', { who: p.refreshBy || '?', ago: ago(p.refreshAt) });
-  if (s.k === 'over') return `<b class="sk-ex over"><i></i>${te('sk.rf.over', { t: dur(-s.left / 36e5) })}</b><small>${te('sk.rf.overT', { d: fdate(s.until) })} · ${by}${undo}</small>`;
-  return `<b class="sk-ex ${s.k}"><i></i>${te('sk.rf.left', { t: dur(s.left / 36e5) })}</b><small>${te('sk.rf.until', { d: fdate(s.until) })} · ${by}${undo}</small>`;
+  if (s.k === 'over') return `<b class="sk-ex over"><i></i>${te('sk.rf.over', { t: dur(-s.left / 36e5) })}</b><small>${te('sk.rf.overT', { d: fdate(s.until) })} · ${by}${undo}</small>${c}`;
+  return `<b class="sk-ex ${s.k}"><i></i>${te('sk.rf.left', { t: dur(s.left / 36e5) })}</b><small>${te('sk.rf.until', { d: fdate(s.until) })} · ${by}${undo}</small>${c}`;
 }
 function rfRow(p) {
   const s = rfState(p);
