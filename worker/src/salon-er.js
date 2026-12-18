@@ -23,6 +23,7 @@ import { SITE, V2, BUDGET, MAXP, UNDO_MS, REG, EMO, md, cut, ts, byName, langFor
 
 const PRE = 'dce', DCEU = 'dceu:';
 const PRIO = 10;   // Engine Rooms du message des priorités (l'accueil du site en montre 5)
+const PICK = 10;   // pleins notés en un clic : 10 au plus, pour rester sous 50 requêtes D1 même si chaque requête d'un lot comptait
 
 // emojis du salon : pastilles et sablier du salon des stockpiles, plus les siens (images de outils/icones_bot_er.py), créés par
 // le bot au premier besoin comme les autres
@@ -79,7 +80,7 @@ const option = (e, s, K) => {
   const em = K.obj(DOT[s]);
   return { label: cut(e.name), value: e.id, description: cut(`${STATE[s]} · ${(FUEL[e.fuel] || FUEL.diesel)[0]}`), ...(em ? { emoji: em } : {}) };
 };
-const menu = (id, list, S, K) => ({ type: 1, components: [{ type: 3, custom_id: id.slice(0, 100), placeholder: 'Noter un plein…', min_values: 1, max_values: list.length,
+const menu = (id, list, S, K) => ({ type: 1, components: [{ type: 3, custom_id: id.slice(0, 100), placeholder: 'Noter un plein…', min_values: 1, max_values: Math.min(list.length, PICK),
   options: list.map(e => option(e, S.get(e.id), K)) }] });
 const link = (label, url) => ({ type: 1, components: [{ type: 2, style: 5, label: cut(label, 80), url }] });
 const box = kids => ({ flags: V2, components: [{ type: 17, components: kids }], allowed_mentions: { parse: [] } });
@@ -209,7 +210,7 @@ export async function erClick(env, run, i, now) {
   if (!c.u.email || (c.u.role !== 'member' && c.u.role !== 'admin')) { await answer(env, run, i, note(t.denied)); return false; }
   const d = db(env), nf = v => new Intl.NumberFormat(t.loc, { maximumFractionDigits: 1 }).format(v);
   if (cid.startsWith('skr:er:')) {
-    const ids = [...new Set((Array.isArray(i.data.values) ? i.data.values : []).map(String))].filter(x => x && x.length <= 64).slice(0, MAXP);
+    const ids = [...new Set((Array.isArray(i.data.values) ? i.data.values : []).map(String))].filter(x => x && x.length <= 64).slice(0, PICK);
     const done = ids.length ? await fillMany(env, c, ids, now) : [];
     if (!done.length) { await answer(env, run, i, note(t.none)); return false; }
     const tok = newId('u', now), list = byN(done.map(p => ({ ...p, name: p.n.name })));

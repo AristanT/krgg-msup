@@ -16,11 +16,12 @@ const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')
 const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
 const PUB = hex(await crypto.subtle.exportKey('raw', kp.publicKey));
 
-/* ---------- base D1 simulée, requêtes comptées (un lot compte pour une requête, offre gratuite : 50 par appel du Worker) ---------- */
+/* ---------- base D1 simulée, requêtes comptées (offre gratuite : 50 par appel du Worker ; d'après la doc de Cloudflare un lot compte
+   pour une requête, compté ici par requête du lot comme dans salon.mjs, par prudence) ---------- */
 const RAW = d1(), Q = { n: 0 };
 const wrapSt = st => ({ sql: st.sql, args: st.args, _st: st, bind: (...a) => wrapSt(st.bind(...a)),
   all: () => (Q.n++, st.all()), run: () => (Q.n++, st.run()), first: c => (Q.n++, st.first(c)), raw: () => (Q.n++, st.raw()) });
-const DB = { _db: RAW._db, prepare: sql => wrapSt(RAW.prepare(sql)), batch: list => { Q.n++; return RAW.batch(list.map(s => s._st || s)); }, exec: s => RAW.exec(s) };
+const DB = { _db: RAW._db, prepare: sql => wrapSt(RAW.prepare(sql)), batch: list => { Q.n += list.length; return RAW.batch(list.map(s => s._st || s)); }, exec: s => RAW.exec(s) };
 const env = { DB, LOGI_KEY: 'cle', DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: PUB, ENGINE_CHANNEL: CE, DISCORD_API: API };
 await schema(env);
 
@@ -97,7 +98,7 @@ function checkLimits(b) {
   assert.ok(!b.components[0].accent_color, 'pas de barre de couleur');
   const s = select(b);
   if (s) {
-    assert.ok(s.options.length >= 1 && s.options.length <= 25 && s.max_values === s.options.length && s.min_values === 1);
+    assert.ok(s.options.length >= 1 && s.options.length <= 25 && s.max_values === Math.min(s.options.length, 10) && s.min_values === 1);
     s.options.forEach(o => assert.ok(o.label.length <= 100 && o.description.length <= 100 && o.value.length <= 100));
     assert.ok(s.custom_id.length <= 100 && s.placeholder.length <= 150 && /^skr:er:/.test(s.custom_id));
   }
@@ -229,7 +230,8 @@ assert.equal(await click('1001', 'skr:er:deadlands:0', [SUD], { stamp: Date.now(
 assert.equal((await row(SUD)).level, 40);
 step('refusés : compte en attente, inconnu, ligne électrique, signature fausse, clic de plus de 5 min');
 
-/* 7. gros hexagone : 30 Engine Rooms -> plusieurs messages « (suite) », menus de 25 au plus ; plein de 25 d'un coup */
+/* 7. gros hexagone : 30 Engine Rooms -> plusieurs messages « (suite) », menus de 25 au plus ; plein de 10 d'un coup (le plus qu'un menu
+   laisse choisir), un 11e ignoré */
 for (let j = 1; j <= 30; j++) await er('Farranac Coast', 'ER bunker ' + String(j).padStart(2, '0') + ' du grand pattern', { level: 10 + j, creator: 'd:1003', by: 'd:1001' });
 reset(); rep = await cron();
 const fc = ids().filter(id => /Farranac Coast/.test(head(id)));
@@ -239,13 +241,13 @@ fc.forEach((id, k) => { checkLimits(body(id)); assert.match(texts(body(id))[0], 
 assert.equal(fc.reduce((s, id) => s + select(body(id)).options.length, 0), 30, 'chaque Engine Room dans un seul menu');
 assert.match(heads()[0], /Callahan's Passage/); assert.match(heads().at(-1), PRIO);
 LIM('gros hexagone');
-const many = fc.flatMap(id => select(body(id)).options.map(o => o.value)).slice(0, 25);
+const many = fc.flatMap(id => select(body(id)).options.map(o => o.value)).slice(0, 11);
 reset();
 assert.equal(await click('1003', 'skr:er:farranaccoast:0', many), 200);
-assert.equal((await sql(`SELECT COUNT(*) AS n FROM engines WHERE level = 100 AND updated_by = 'd:1003' AND updated_at > ?`, now))[0].n, 25);
-assert.match(eph(), /et 22 autres/);
-LIM('plein de 25');
-step(`gros hexagone : ${fc.length} messages, 30 Engine Rooms, puis plein de 25 d'un coup (${Q.n} requêtes D1, ${net()} appels)`);
+assert.equal((await sql(`SELECT COUNT(*) AS n FROM engines WHERE level = 100 AND updated_by = 'd:1003' AND updated_at > ?`, now))[0].n, 10);
+assert.match(eph(), /et 7 autres/);
+LIM('plein de 10');
+step(`gros hexagone : ${fc.length} messages, 30 Engine Rooms, puis plein de 10 d'un coup (${Q.n} requêtes D1 en comptant chaque requête des lots, ${net()} appels)`);
 
 /* 8. Engine Room supprimée et hexagone vidé : messages remontés, celui en trop supprimé */
 await RAW.prepare("DELETE FROM engines WHERE region = 'Farranac Coast'").run();
