@@ -11,7 +11,10 @@
 // Réglage du Worker (Paramètres > Variables et secrets, type Secret) : ENGINE_CHANNEL, identifiant d'un autre salon que
 // STOCK_CHANNEL (même bot, mêmes DISCORD_BOT_TOKEN et DISCORD_PUBLIC_KEY). Sans lui, rien n'est envoyé.
 // Clics : custom_id skr:er:… (menu) et sku:er:… (Annuler), déjà transmis par le relais krgg-relais (/^sk[ru]:/) : rien à y recoller.
-// Table meta : dce:msgs, dce:last (visible dans /ping), dce:lock, dce:want (comme dcs:… dans salon.js), dceu:<jeton> (à annuler).
+// Table meta : dce:msgs, dce:last (visible dans /ping), dce:lock, dce:want, dce:nocol (comme dcs:… dans salon.js), dceu:<jeton> (à annuler).
+// Volet « Stock suffisant » (demande d'Ari du 19 décembre 2026) : dans chaque message d'hexagone, les Engine Rooms à surveiller
+// (vides, rouges, orange, jamais renseignées) restent visibles ; les autres passent dans un volet fermé. Discord refuse le volet :
+// ancienne mise en page pendant 24 h (voir syncSalon de salon.js).
 
 import D from '../../data/engine.json' with { type: 'json' };
 import * as EC from '../../js/engcalc.js';
@@ -47,6 +50,8 @@ const STATE = { empty: 'vide', red: `moins de ${EC.TH.red} h`, orange: `moins de
   dark: `${EC.TH.green} h à ${EC.TH.gold / 24} jours`, gold: `plus de ${EC.TH.gold / 24} jours`, inf: 'conso nulle', never: 'jamais renseignée', grid: 'ligne électrique' };
 const FUEL = { diesel: ['Diesel', 'k_fuel_diesel'], petrol: ['Essence', 'k_fuel_petrol'], coal: ['Charbon', 'k_fuel_coal'], grid: ['Ligne électrique', ''] };
 const URGENT = ['empty', 'red', 'orange'];
+const SHOWN = [...URGENT, 'never'];   // hors du volet « Stock suffisant » : à remplir ou à renseigner
+export const CALM_LABEL = 'Stock suffisant';
 
 export function stOf(e, now) {
   if (e.fuel === 'grid') return e.updatedAt ? 'grid' : 'never';
@@ -110,7 +115,8 @@ function split(h, who) {
 }
 
 // messages du salon, du haut vers le bas : [{ k, body }]
-export function build(list, now, emoMap, who) {
+// legacy : sans volet (toutes les Engine Rooms à la suite, comme avant)
+export function build(list, now, emoMap, who, legacy = false) {
   const K = emoKit(emoMap), out = [], S = new Map(list.map(e => [e.id, stOf(e, now)]));
   if (!list.length) {
     out.push({ k: 'vide', body: box([{ type: 10, content: '## Engine Rooms\n-# Aucune Engine Room sur la carte pour l’instant : elles apparaissent ici dès qu’elles sont posées sur le site.' },
@@ -124,8 +130,16 @@ export function build(list, now, emoMap, who) {
       if (urgent) sub.push(`${K.e('k_pulse_rouge')}${urgent} sous ${EC.TH.orange} h`);
       if (parts.length > 1) sub.push(`message ${k + 1}/${parts.length}`);
       const fill = part.filter(e => e.fuel !== 'grid');
-      const kids = [{ type: 10, content: `## ${K.e('k_er')}${md(h.name)}${k ? ' (suite)' : ''}\n-# ${sub.join(' · ')}` }, sep,
-        { type: 10, content: part.map(e => erText(e, S.get(e.id), K, who)).join('\n') }, sep];
+      const kids = [{ type: 10, content: `## ${K.e('k_er')}${md(h.name)}${k ? ' (suite)' : ''}\n-# ${sub.join(' · ')}` }, sep];
+      const txt = l => ({ type: 10, content: l.map(e => erText(e, S.get(e.id), K, who)).join('\n') });
+      if (legacy) kids.push(txt(part));
+      else {
+        const hot = part.filter(e => SHOWN.includes(S.get(e.id))), calm = part.filter(e => !SHOWN.includes(S.get(e.id)));
+        if (hot.length) kids.push(txt(hot));
+        if (calm.length) kids.push({ type: 24, items: [{ label: CALM_LABEL, description: `${calm.length} Engine Room${calm.length > 1 ? 's' : ''} · rien à faire`,
+          expanded: false, components: [txt(calm)] }] });
+      }
+      kids.push(sep);
       if (fill.length) kids.push(menu(`skr:er:${h.slug}:${k}`, fill, S, K));
       kids.push(link(`Voir ${h.name} sur le site`, SITE + '#/engine-room?focus=' + encodeURIComponent(part[0].id)));
       out.push({ k: `${h.slug}:${k}/${parts.length}`, body: box(kids) });
@@ -151,11 +165,11 @@ const namesOf = rows => {
   (Array.isArray(l) ? l : []).forEach(x => { if (Array.isArray(x) && x[0]) out[String(x[0]).toLowerCase()] = String(x[1] || ''); });
   return out;
 };
-async function target(env, run, now, peek) {
+async function target(env, run, now, peek, legacy) {
   const d = db(env);
   const [er, ur] = await d.batch([d.prepare('SELECT * FROM engines ORDER BY rowid'), d.prepare("SELECT v FROM meta WHERE k = 'users'")]);
   const who = whoOf(namesOf(ur.results));
-  const msgs = build((er.results || []).map(engOf), now, await emojis(env, run, now, peek), who);
+  const msgs = build((er.results || []).map(engOf), now, await emojis(env, run, now, peek), who, legacy);
   for (const m of msgs) m.h = (await sha256(JSON.stringify(m.body))).slice(0, 16);
   return msgs;
 }

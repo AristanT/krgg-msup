@@ -5,6 +5,7 @@
 // Lancer : node worker/test/salon-er.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
+import { flat, nComp, checkCollapsible } from './volets.mjs';
 
 const worker = (await import('../src/index.js')).default;
 const { schema } = await import('../src/db.js');
@@ -45,6 +46,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (!mm) throw new Error('adresse Discord inattendue : ' + p);
   const [, c, id] = mm;
   if (m === 'GET') return res(chan(c).slice().reverse().map(i => ({ id: i, author: { id: DS.msgs.get(i).author }, components: DS.msgs.get(i).body.components || [] })));
+  if ((m === 'POST' || m === 'PATCH') && DS.noCol && JSON.stringify(body).includes('"type":24')) return res({ code: 50035, message: 'Invalid Form Body' }, 400);
   if (m === 'POST') { const i = String(DS.next++); DS.msgs.set(i, { ch: c, body, author: APP }); chan(c).push(i); return res({ id: i }); }
   if (!DS.msgs.has(id) || DS.msgs.get(id).ch !== c) return res({ message: 'Unknown Message' }, 404);
   if (m === 'PATCH') { DS.msgs.get(id).body = body; return res({ id }); }
@@ -86,13 +88,15 @@ async function cron(e = env) {
 }
 const ids = (c = CE) => chan(c).slice();
 const body = id => DS.msgs.get(id).body;
-const texts = b => b.components[0].components.filter(c => c.type === 10).map(c => c.content);
+const texts = b => flat(b.components[0].components).filter(c => c.type === 10).map(c => c.content);
+const top = b => b.components[0].components.filter(c => c.type === 10).map(c => c.content).join('\n');   // hors volet
+const vols = b => b.components[0].components.filter(c => c.type === 24).flatMap(c => c.items);
 const head = id => texts(body(id))[0].split('\n')[0];
 const heads = (c = CE) => ids(c).map(head);
 const select = b => { const r = b.components[0].components.find(c => c.type === 1 && c.components[0].type === 3); return r ? r.components[0] : null; };
 function checkLimits(b) {
-  const nComp = l => l.reduce((s, c) => s + 1 + (c.components ? nComp(c.components) : 0), 0);
   assert.ok(nComp(b.components) <= 40, 'au plus 40 composants');
+  b.components[0].components.filter(c => c.type === 24).forEach(checkCollapsible);
   assert.ok(texts(b).join('').length <= 4000, 'au plus 4 000 caractères de texte');
   assert.equal(b.flags, 1 << 15);
   assert.ok(!b.components[0].accent_color, 'pas de barre de couleur');
@@ -136,6 +140,14 @@ assert.deepEqual(select(body(ids()[2])).options.map(o => o.value), [COAL], 'lign
 assert.equal(select(body(ids()[2])).options[0].description, 'moins de 8 h · Charbon');
 assert.deepEqual(select(body(ids()[3])).options.map(o => o.value), [GARE, NEUF, SUD, COAL], 'priorités : vide, jamais renseignée, puis par heures restantes');
 assert.match(texts(body(ids()[3])).join('\n'), /\*\*ER de la gare\*\* · Callahan's Passage · /);
+// volet « Stock suffisant » : ce qui va bien replié, le reste visible
+assert.deepEqual(vols(body(ids()[1])).map(it => [it.label, it.description, it.expanded]), [['Stock suffisant', '1 Engine Room · rien à faire', false]]);
+assert.match(top(body(ids()[1])), /\*\*ER pattern sud\*\*/); assert.doesNotMatch(top(body(ids()[1])), /ER pattern nord/);
+assert.match(vols(body(ids()[1]))[0].components[0].content, /\*\*ER pattern nord\*\*/);
+assert.equal(vols(body(ids()[0])).length, 0, "Callahan's Passage : vide et jamais renseignée, rien de replié");
+assert.deepEqual(vols(body(ids()[2])).map(it => it.label), ['Stock suffisant']);
+assert.match(top(body(ids()[2])), /ER Storm Cannon/); assert.match(vols(body(ids()[2]))[0].components[0].content, /ER réseau/);
+assert.equal(vols(body(ids()[3])).length, 0, 'priorités sans volet');
 const nordEnd = Number(/Vide <t:(\d+):R> · 100 L/.exec(dl)[1]);
 assert.ok(Math.abs(nordEnd * 1000 - (now - 2 * H + 100 / 0.36 * H)) < 1500, 'minuteur : vide 100 / 0,36 h après la saisie');
 assert.equal(rep.sent, 4); assert.equal(rep.err, ''); assert.equal(rep.more, false);
@@ -178,6 +190,7 @@ assert.match(eph(), /réservoir plein \(200 charbon\)/);
 assert.match(eph(), /sku:er:u/);
 assert.ok(count(/^PATCH \/channels/) >= 3 && count(/^(POST|DELETE) \/channels/) === 0, 'Deadlands, Westgate et les priorités modifiés sur place');
 assert.match(texts(body(ids()[1])).join('\n'), /<:k_point_or:\d+> \*\*ER pattern sud\*\* .*\n-# .* · 100 L saisis <t:\d+:R> par Kaelen/);
+assert.deepEqual(vols(body(ids()[1])).map(it => it.description), ['2 Engine Rooms · rien à faire'], 'pleine : passée dans le volet');
 assert.deepEqual(select(body(ids()[3])).options.map(o => o.value), [GARE, NEUF, COAL], 'le charbon plein (24 h pour 4 tirs par jour) reste sous 24 h');
 const v1 = (await sql("SELECT v FROM meta WHERE k = 'erv'"))[0].v;
 LIM('plein');
@@ -288,6 +301,21 @@ await RAW.prepare("DELETE FROM meta WHERE k = 'dce:lock'").run();
 reset(); rep = await syncEngineChannel(env, Date.now() - 1000);
 assert.ok(count(/^PATCH \/channels/) >= 1);
 step('clic pendant un passage : plein noté, passage marqué à refaire, messages mis à jour ensuite');
+
+/* 10 bis. Discord refuse le volet (400) : ancienne mise en page pendant 24 h, puis nouvel essai */
+await RAW.prepare('UPDATE engines SET level = 3, ver = ver + 1 WHERE id = ?').bind(NORD).run();
+DS.noCol = true;
+reset(); rep = await cron();
+assert.equal(rep.err, ''); assert.equal(rep.legacy, true);
+assert.ok(ids().every(id => vols(body(id)).length === 0), 'plus de volet');
+assert.match(top(body(ids()[1])), /ER pattern nord/);
+reset(); rep = await cron();
+assert.equal(count(/channels/), 0, 'pas de nouvel essai avant 24 h');
+DS.noCol = false;
+await RAW.prepare("UPDATE meta SET at = ? WHERE k = 'dce:nocol'").bind(Date.now() - 25 * H).run();
+reset(); rep = await cron();
+assert.equal(rep.legacy, false); assert.ok(ids().some(id => vols(body(id)).length > 0), 'volet remis');
+step('volet refusé (400) : ancienne mise en page tout de suite, gardée 24 h, volet remis ensuite');
 
 /* 11. plus aucune Engine Room : un message d'attente ; sans réglage : rien ; /ping sans valeur secrète */
 await RAW.prepare('DELETE FROM engines').run();

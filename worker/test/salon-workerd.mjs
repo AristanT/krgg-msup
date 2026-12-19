@@ -2,6 +2,7 @@
 // d'Annuler (json_object, json_extract, RETURNING), signature Ed25519, Cron, réponse puis mise à jour du salon en arrière-plan.
 // API Discord simulée par un petit serveur local. Lancer : node worker/test/salon-workerd.mjs
 import assert from 'node:assert/strict';
+import { flat } from './volets.mjs';
 import http from 'node:http';
 import { start } from './miniflare.mjs';
 
@@ -37,7 +38,7 @@ const mf = await start({ KEY: 'cle', outbound: async () => null, vars });
 let ok = 0;
 const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
 const cron = () => mf.raw('/__cron', 'POST', '', 0, 0);
-const texts = id => D.msgs.get(id).components[0].components.filter(c => c.type === 10).map(c => c.content).join('\n');
+const texts = id => flat(D.msgs.get(id).components[0].components).filter(c => c.type === 10).map(c => c.content).join('\n');   // volets compris
 const waitFor = async (f, what) => { for (let k = 0; k < 100; k++) { if (f()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error('attendu : ' + what); };
 
 try {
@@ -108,7 +109,7 @@ try {
   assert.equal(await click('1002', 'skr:deadlands:0', ['A1']), 200);
   assert.match(JSON.stringify(D.eph[0].body), /réservé aux membres validés/);
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 5); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
+  assert.equal(ping.data.rev, 6); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
   step('compte en attente refusé ; /ping : salon prêt, dernier passage sans erreur');
 } finally {
   await mf.stop();

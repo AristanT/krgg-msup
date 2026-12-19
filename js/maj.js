@@ -4,6 +4,39 @@ export const MAJ = [
   {
     d: '2026-12-19',
     fr: {
+      t: 'Messages Discord plus clairs, mis à jour aussitôt',
+      p: [
+        'Salon des stockpiles : chaque ville dans un volet repliable de la boîte de l’hexagone, avec un rond de couleur par stockpile dans son titre pour suivre sans ouvrir.',
+        'Salons Engine Rooms et MSUP : ce qui a assez de carburant ou de MSUP est replié dans « Stock suffisant » ; seul ce qui demande une action reste visible.',
+        'Une saisie sur le site met à jour les salons Discord tout de suite (stockpiles, Engine Rooms, MSUP) ; un refresh ou un plein noté sur Discord arrive sur le site comme avant.',
+        '/stock plus compact (sans la liste des stockpiles, déjà sur la page Liste et dans le salon) ; bouton « Publier dans le salon » sur les réponses privées de /stock et /tech.',
+        '/tech : icônes des arbres plus petites.'
+      ]
+    },
+    en: {
+      t: 'Clearer Discord messages, updated right away',
+      p: [
+        'Stockpiles channel: each town in its own collapsible section of the region box, with one colour dot per stockpile in its title to follow them without opening it.',
+        'Engine Rooms and MSUP channels: anything with enough fuel or MSUP is folded into “Stock suffisant” (enough stock); only what needs action stays visible.',
+        'A change saved on the site now updates the Discord channels right away (stockpiles, Engine Rooms, MSUP); refreshes and full tanks noted on Discord still reach the site.',
+        '/stock is more compact (no stockpile list, it is on the List page and in the channel); private /stock and /tech replies get a “Post in channel” button.',
+        '/tech: smaller tree icons.'
+      ]
+    },
+    zh: {
+      t: 'Discord 消息更清晰，即时更新',
+      p: [
+        '仓库频道：每个城镇都放在区域框内的可折叠栏中，标题里每个仓库对应一个彩色圆点，不用展开也能掌握情况。',
+        '发电机室和维护物资频道：燃料或维护物资充足的会折叠到“Stock suffisant”（库存充足）中，只有需要处理的保持可见。',
+        '在网站上保存的修改现在会立即更新 Discord 频道（仓库、发电机室、维护物资）；在 Discord 上记录的刷新和加满仍会同步到网站。',
+        '/stock 更紧凑（不再列出仓库，列表在网站的列表页和频道中）；/stock 和 /tech 的私密回复新增“发布到频道”按钮。',
+        '/tech：科技树图标更小。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-19',
+    fr: {
       t: 'Nouvelle carte Engine Room',
       p: [
         'Build > Carte Engine Room : pose tes Engine Rooms sur la carte et suis leur carburant, comme les MSUP ; zoom plus proche pour séparer celles d’un même bunker.',

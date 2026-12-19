@@ -86,8 +86,11 @@ class Spreadsheet {
 }
 
 // onLock(S) : appelé quand le script attend le verrou (waitLock), pour simuler ce qui se passe pendant l'attente
-export function gas(code, { fetchSync, label = 'gas', onLock } = {}) {
-  const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [] };
+// slides : service Google Slides API ajouté (cartes du message Discord des MSUP), sinon absent comme sans le service
+// S.docBusy : verrou du document pris par une autre exécution (tryLock refusé) ; S.triggers : déclencheurs (noms des fonctions)
+export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } = {}) {
+  const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [], triggers: [], docBusy: false,
+    slides: { pres: new Map(), batch: 0, thumbs: 0 } };
   const main = new Spreadsheet('MAIN', 'KRGG HOME');
   S.books.set(main.id, main);
   let seq = 0;
@@ -116,7 +119,13 @@ export function gas(code, { fetchSync, label = 'gas', onLock } = {}) {
         remove: k => { S.cache.delete(k); }, removeAll: ks => { ks.forEach(k => S.cache.delete(k)); }
       };
     } },
-    LockService: { getScriptLock: () => ({ waitLock() { if (onLock) onLock(S); }, tryLock: () => true, releaseLock() {}, hasLock: () => true }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if (onLock) onLock(S); }, tryLock: () => true, releaseLock() {}, hasLock: () => true }),
+      getDocumentLock: () => ({ waitLock() { if (S.docBusy) throw new Error('Lock timeout'); }, tryLock: () => !S.docBusy, releaseLock() {}, hasLock: () => !S.docBusy }) },
+    ScriptApp: {
+      getProjectTriggers: () => S.triggers.map(h => ({ getHandlerFunction: () => h, h })),
+      deleteTrigger: t => { const i = S.triggers.indexOf(t.h); if (i >= 0) S.triggers.splice(i, 1); },
+      newTrigger: h => { const b = { timeBased: () => b, everyMinutes: () => b, everyHours: () => b, after: () => b, create: () => { S.triggers.push(h); return { getHandlerFunction: () => h, h }; } }; return b; }
+    },
     Utilities: {
       getUuid: () => { const h = (++S.uuid).toString(16).padStart(12, '0'); return `0000${label.length}000-0000-4000-8000-${h}`; },
       DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
@@ -128,17 +137,32 @@ export function gas(code, { fetchSync, label = 'gas', onLock } = {}) {
     UrlFetchApp: { fetch: (url, o = {}) => {
       const r = fetchSync(url, o, S);
       if (!r) throw new Error('Address unavailable: ' + url);
-      return { getResponseCode: () => r.code || 200, getContentText: () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body)) };
+      const text = () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body));
+      const blob = { n: '', getAs() { return this; }, setName(n) { this.n = n; return this; }, getName() { return this.n; }, getBytes: () => [...Buffer.from(text())] };
+      return { getResponseCode: () => r.code || 200, getContentText: text, getBlob: () => blob };
     } },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; }, getContent() { return this.s; } }), MimeType: { JSON: 'json' } },
     Logger: { log: m => S.logs.push(String(m)) },
     console: { log: m => S.logs.push(String(m)), warn: m => S.logs.push('W ' + m), error: m => S.logs.push('E ' + m), info: () => {} },
     Session: { getActiveUser: () => ({ getEmail: () => '' }) }
   };
-  const opt = ['logiCle', 'exportLogistique', 'logiRetour', 'botSetup'].map(n => `${n}: typeof ${n} === "function" ? ${n} : null`).join(', ');
+  const opt = ['logiCle', 'exportLogistique', 'logiRetour', 'botSetup', 'discordSetup', 'discordStop', 'discordSync'].map(n => `${n}: typeof ${n} === "function" ? ${n} : null`).join(', ');
+  // Google Slides API simulé : présentations (diapositives), mises à jour et vignettes comptées
+  const page = { width: { magnitude: 720, unit: 'PT' }, height: { magnitude: 405, unit: 'PT' } };
+  const SL = { Presentations: {
+    get: id => { const p = S.slides.pres.get(id); if (!p) throw new Error('Requested entity was not found.'); return { presentationId: id, pageSize: page, slides: p.slides.map(o => ({ objectId: o })) }; },
+    create: () => { const id = 'PRES' + (++seq); S.slides.pres.set(id, { slides: [] }); return { presentationId: id, pageSize: page, slides: [] }; },
+    batchUpdate: (req, id) => {
+      S.slides.batch++;
+      const p = S.slides.pres.get(id);
+      req.requests.forEach(r => { if (r.createSlide) p.slides.push(r.createSlide.objectId); if (r.deleteObject) p.slides = p.slides.filter(o => o !== r.deleteObject.objectId); });
+      return {};
+    },
+    Pages: { getThumbnail: (id, sid) => { S.slides.thumbs++; return { contentUrl: 'https://lh3.googleusercontent.com/vignette/' + sid }; } }
+  } };
   const script = new vm.Script(code + `\n;({ doGet, doPost, setup, stockSetup, viderCache, ${opt} })`, { filename: label + '/Code.gs' });
   function context(rand) {
-    const ctx = { ...G, Date: FakeDate, Math: Object.assign(Object.create(Math), { random: rand }), JSON, String, Number, Object, Array, RegExp, Error, isFinite, parseInt, parseFloat, Infinity, NaN, Set, Map };
+    const ctx = { ...G, ...(slides ? { Slides: SL } : {}), Date: FakeDate, Math: Object.assign(Object.create(Math), { random: rand }), JSON, String, Number, Object, Array, RegExp, Error, isFinite, parseInt, parseFloat, Infinity, NaN, Set, Map };
     vm.createContext(ctx);
     return script.runInContext(ctx);
   }
@@ -152,6 +176,6 @@ export function gas(code, { fetchSync, label = 'gas', onLock } = {}) {
     },
     // GET sur l'adresse du script publié (doGet)
     get(seed = 1) { const fns = context(prng(seed)); return JSON.parse(fns.doGet().getContent()); },
-    run(name, seed = 1) { const fns = context(prng(seed)); return fns[name](); }
+    run(name, seed = 1, arg) { const fns = context(prng(seed)); return fns[name](arg); }
   };
 }

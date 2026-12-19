@@ -58,9 +58,9 @@ export function codeOld() {
 export function codeNew() { return fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'); }
 
 // script Google prêt : onglets, Sheet des stockpiles, comptes, guerre 143 en cours (Warden), sessions des comptes de test
-// opt.fetch : réseau du script (par défaut fetchSync) ; opt.onLock : appelé pendant l'attente du verrou (voir gas.mjs)
+// opt.fetch : réseau du script (par défaut fetchSync) ; opt.onLock : appelé pendant l'attente du verrou ; opt.slides : service Slides (voir gas.mjs)
 export function makeGoogle(code, label, withKey = true, opt = {}) {
-  const G = gas(code, { fetchSync: opt.fetch || fetchSync, label, onLock: opt.onLock });
+  const G = gas(code, { fetchSync: opt.fetch || fetchSync, label, onLock: opt.onLock, slides: !!opt.slides });
   G.run('setup');
   G.run('stockSetup');
   const us = G.main.getSheetByName('Utilisateurs');

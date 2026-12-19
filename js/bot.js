@@ -1,23 +1,14 @@
 /* Image du bot Discord (commande /stock) : le stock d'un lieu en cases façon inventaire du jeu (icône, nombre, ligne d'objectif).
    Le relais Cloudflare (outils/discord-relay.js) met les données après le # de l'adresse, puis Cloudflare Browser Run photographie #cap
-   quand body porte data-ready. Données : { v: 1, l: langue, t: titre, r: type d'hexagone, p: stockpiles, w: guerre,
-   g: [[clé de l'objet, nombre, objectif], …] }. Essai sans le bot : bot.html?demo */
+   quand body porte data-ready. Données : { v: 1, l: langue, g: [[clé de l'objet, nombre, objectif], …] } ; t (titre), r (type
+   d'hexagone), p (stockpiles) et w (guerre) encore envoyés par le relais, plus lus : image sans en-tête depuis le /stock compact
+   (demande d'Ari du 16/12/2026, titre et stockpiles déjà dans le message). Essai sans le bot : bot.html?demo */
 const SPRITE = 'img/stock.png';
 const CRATE = '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>';
-// icônes des types d'hexagone, comme dans js/stock.js
-const RI = {
-  front: '<svg viewBox="0 0 24 24"><path d="M14 17 3.5 6.5v-3h3L17 14M12.5 18.5l6-6M15.5 15.5l4 4M19 21l2-2M10 17 20.5 6.5v-3h-3L7 14M11.5 18.5l-6-6M8.5 15.5l-4 4M5 21l-2-2"/></svg>',
-  mid: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6z"/><path d="M5.3 12h13.4"/></svg>',
-  back: '<svg viewBox="0 0 24 24"><path d="M5 21V10h2.5V7H10v3h4V7h2.5v3H19v11z"/><path d="M10 21v-3.5a2 2 0 0 1 4 0V21"/></svg>',
-  farm: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5 16.7 7.3"/><path d="M10 4.3Q18.3 5.7 19.7 14"/></svg>'
-};
 const TX = {
-  fr: { piles: (n, v) => v > 1 ? `${n} stockpiles` : `${n} stockpile`, crates: (n, v) => v > 1 ? `${n} caisses` : `${n} caisse`, war: n => `guerre ${n}`,
-    ok: 'Objectif atteint', mid: 'Plus de 50 % de l’objectif', low: 'Moins de 50 %', bad: 'Données illisibles.' },
-  en: { piles: (n, v) => v > 1 ? `${n} stockpiles` : `${n} stockpile`, crates: (n, v) => v > 1 ? `${n} crates` : `${n} crate`, war: n => `war ${n}`,
-    ok: 'Goal reached', mid: 'Over 50 % of the goal', low: 'Under 50 %', bad: 'Unreadable data.' },
-  zh: { piles: n => `${n} 个仓库`, crates: n => `${n} 箱`, war: n => `第 ${n} 场战争`,
-    ok: '已达成目标', mid: '超过目标的 50 %', low: '低于 50 %', bad: '数据无法读取。' }
+  fr: { ok: 'Objectif atteint', mid: 'Plus de 50 % de l’objectif', low: 'Moins de 50 %', bad: 'Données illisibles.' },
+  en: { ok: 'Goal reached', mid: 'Over 50 % of the goal', low: 'Under 50 %', bad: 'Unreadable data.' },
+  zh: { ok: '已达成目标', mid: '超过目标的 50 %', low: '低于 50 %', bad: '数据无法读取。' }
 };
 const LOC = { fr: 'fr-FR', en: 'en-GB', zh: 'zh-CN' };
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,17 +56,13 @@ async function main() {
   const C = await catalog();
   const cells = d.g.filter(x => Array.isArray(x) && typeof x[0] === 'string').map(([k, v, g]) => ({ o: entry(C, k), v: Number(v) || 0, g: Number(g) || 0 }))
     .filter(x => x.v > 0 || x.g > 0).sort((a, b) => a.o.ord - b.o.ord);
-  const crates = cells.reduce((s, x) => s + (x.o.crate ? x.v : 0), 0);
-  const role = RI[d.r] ? `<i class="sk-rl r-${esc(d.r)}">${RI[d.r]}</i>` : '';
-  const sub = [d.p ? tx.piles(nf(d.p), d.p) : '', tx.crates(nf(crates), crates), d.w ? tx.war(d.w) : ''].filter(Boolean).join(' · ');
   const goals = cells.some(x => x.g > 0);
-  box.innerHTML = `<header class="bh">${role}<div class="bt"><h1>${esc(d.t || '')}</h1><p>${esc(sub)}</p></div><img src="img/krgg-logo-96.webp" alt=""></header>
-    <div class="bg" style="--cols:${colsFor(cells.length)}">${cells.map(x => {
+  box.innerHTML = `<div class="bg" style="--cols:${colsFor(cells.length)}">${cells.map(x => {
       const r = x.g ? x.v / x.g : 0, gc = x.g ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
       return `<div class="sk-s${x.v ? '' : ' zero'} ${gc}">${icon(C, x.o)}${x.o.crate && big(x.o) ? `<i class="sk-cr">${CRATE}</i>` : ''}<b>${nf(x.v)}</b>${x.g ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}</div>`;
     }).join('')}</div>
     ${goals ? `<p class="bl"><span><i style="background:#a879ff"></i>${esc(tx.ok)}</span><span><i style="background:#f5c518"></i>${esc(tx.mid)}</span><span><i style="background:#f0463a"></i>${esc(tx.low)}</span></p>` : ''}`;
-  await Promise.all([loaded(SPRITE), loaded('img/krgg-logo-96.webp'), document.fonts ? document.fonts.ready : null]);
+  await Promise.all([loaded(SPRITE), document.fonts ? document.fonts.ready : null]);
   document.body.dataset.ready = '1';
 }
 main().catch(() => { document.body.dataset.ready = '1'; });

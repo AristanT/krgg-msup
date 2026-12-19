@@ -96,6 +96,7 @@ function doPost(e) {
     out = { ok: false, error: String((err && err.message) || err) };
   }
   try { flushDirty_(); } catch (err) { console.warn('Cache : ' + err); }
+  if (out.ok && TOUCHED_.L) discordQuick_(); // structure modifiee : salon Discord des MSUP a jour tout de suite (19 decembre 2026)
   return json_(out);
 }
 
@@ -2582,7 +2583,12 @@ function evErr_(k) {
    Emojis : le webhook ne peut pas utiliser ceux du bot. botSetup() fait creer par le relais les emojis du serveur msup_*
    (pastilles, dont 3 animees, et icones pixel art des structures : img/discord/msup, outils/emojis_msup.py) ; ce script les lit par le relais.
    Message (variante B choisie par Ari le 15/12/2026) : en-tete avec banniere, compteurs et « Les plus urgentes » ;
-   puis par hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Ca tient » en petit par sous-region.
+   puis par hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Stock suffisant » par sous-region.
+   Volet (demande d'Ari du 19/12/2026, composant Collapsible de Discord du 17/12/2026) : « Stock suffisant » replie dans un volet ;
+   Discord le refuse (erreur 400) : ancienne mise en page (texte en petit) pendant 24 h, puis nouvel essai (propriete DISCORD_NOCOL).
+   Saisie sur le site (doPost, structures modifiees) : passage rapide tout de suite (discordQuick_), cartes gardees telles quelles
+   (piece jointe deja envoyee), une carte qui change est refaite par le declencheur au plus 5 min apres. Passage deja en cours :
+   propriete DISCORD_AGAIN, il repasse a la fin.
    Cartes : dessinees dans la presentation Google Slides DISCORD_SLIDES (creee automatiquement en 16:9 si elle manque),
    sur les fonds img/discord/hex (outils/images_hex_discord.py). Sous-regions : lieu « Major » le plus proche (API Foxhole). */
 const DISCORD_EVERY_MIN = 5; // 1, 5, 10, 15 ou 30
@@ -2592,10 +2598,11 @@ const DISCORD_SLIDES = '1M-hrxARlM4N8aiByBsZzs7O1F5QokemsXfVVn666Y3w'; // « KRG
 const DISCORD_V = 2; // format des messages : changer ce nombre fait tout reposter
 const DISCORD_BANNER = 'img/bannieres/plan-de-travail-01.jpg'; // banniere du message d'en-tete (illustration d'Ari)
 const DISCORD_TXT = { title: 'MSUP', war: 'Guerre', none: 'Aucune structure suivie.', never: 'non renseigné', empty: 'vide', inf: 'illimité', last: 'Dernière saisie', more: 'suite',
-  noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte', every: 'mis à jour toutes les {n} min', top: 'Les plus urgentes', todo: 'À ravitailler', calm: 'Ça tient', see: 'Voir {hex} sur la carte' };
-// etats : moins de 15 h, de 24 h, de 48 h, ca tient (2 a 10 jours), plus de 10 jours (or, comme sur la carte du site), vide, sans saisie
+  noHex: 'Hors hexagone', noSub: 'Autres', map: 'Ouvrir la carte', every: 'mis à jour toutes les {n} min', top: 'Les plus urgentes', todo: 'À ravitailler', calm: 'Stock suffisant', calmSub: 'rien d’urgent',
+  see: 'Voir {hex} sur la carte' };
+// etats : moins de 15 h, de 24 h, de 48 h, stock suffisant (2 a 10 jours), plus de 10 jours (or, comme sur la carte du site), vide, sans saisie
 const DISCORD_ST = ['red', 'orange', 'green', 'dark', 'gold', 'empty', 'never'];
-const DISCORD_LBL = { red: ['moins de 15 h'], orange: ['moins de 24 h'], green: ['moins de 48 h'], dark: ['ça tient'], gold: ['plus de 10 jours'], empty: ['vide', 'vides'], never: ['sans saisie'] };
+const DISCORD_LBL = { red: ['moins de 15 h'], orange: ['moins de 24 h'], green: ['moins de 48 h'], dark: ['stock suffisant'], gold: ['plus de 10 jours'], empty: ['vide', 'vides'], never: ['sans saisie'] };
 const DISCORD_DOT = { red: '🔴', orange: '🟠', green: '🟣', dark: '🟣', gold: '🟡', empty: '⚫', never: '⚫' }; // sans les emojis msup_* du serveur
 const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0xa879ff, dark: 0x5b37b0, gold: 0xe3ae35, empty: 0x6b6560 }; // points de la carte
 
@@ -2613,23 +2620,56 @@ function discordStop() {
   });
 }
 
-/* Appelee par le declencheur : ne touche a Discord que pour les messages qui changent. */
+/* Appelee par le declencheur (toutes les DISCORD_EVERY_MIN min), ou juste apres une saisie sur le site (discordQuick_, passage
+   rapide : cartes gardees, refaites par le declencheur) : ne touche a Discord que pour les messages qui changent. */
 function discordSync(e) {
-  const force = e === true;
+  const force = e === true, quick = !!(e && e.quick === true);
   const hook = discordHook_();
-  const lock = LockService.getDocumentLock() || LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return;
   const p = PropertiesService.getScriptProperties();
+  const lock = LockService.getDocumentLock() || LockService.getScriptLock();
+  if (!lock.tryLock(quick ? 500 : 10000)) {
+    if (quick) p.setProperty('DISCORD_AGAIN', String(Date.now())); // passage en cours : il repasse a la fin
+    return;
+  }
   let st = null;
   try { st = JSON.parse(p.getProperty('DISCORD_STATE') || 'null'); } catch (x) { st = null; }
   if (!st || st.w !== hook.id) st = { w: hook.id };
   try {
-    if (st.v !== DISCORD_V) discordReset_(hook, st);
-    discordSend_(hook, discordBuild_(Date.now()), st, force);
+    if (st.v !== DISCORD_V) { if (quick) return; discordReset_(hook, st); }
+    for (let pass = 0; pass < 2; pass++) {
+      const t0 = Date.now();
+      discordPass_(hook, st, force && !pass, quick, p);
+      const again = Number(p.getProperty('DISCORD_AGAIN')) || 0;
+      if (again) p.deleteProperty('DISCORD_AGAIN');
+      if (again < t0) break; // saisie arrivee pendant ce passage : un passage de plus
+    }
   } finally {
     p.setProperty('DISCORD_STATE', JSON.stringify(st));
     lock.releaseLock();
   }
+}
+
+// un passage ; Discord refuse le volet « Stock suffisant » (erreur 400) : ancienne mise en page pendant 24 h, puis nouvel essai
+function discordPass_(hook, st, force, quick, p) {
+  const legacy = Date.now() - (Number(p.getProperty('DISCORD_NOCOL')) || 0) < 864e5;
+  try {
+    discordSend_(hook, discordBuild_(Date.now(), legacy), st, force, quick);
+  } catch (err) {
+    if (legacy || !/^Discord 400\b/.test(String((err && err.message) || err))) throw err;
+    console.warn('Discord : volet refuse (' + String(err.message).slice(0, 160) + '), ancienne mise en page pendant 24 h');
+    p.setProperty('DISCORD_NOCOL', String(Date.now()));
+    discordSend_(hook, discordBuild_(Date.now(), true), st, force, quick);
+  }
+}
+
+// saisie sur le site (structures modifiees pendant l'appel) : messages a jour tout de suite, si le salon est installe et en marche
+function discordQuick_() {
+  try {
+    const p = PropertiesService.getScriptProperties();
+    if (!p.getProperty('DISCORD_WEBHOOK') || !p.getProperty('DISCORD_STATE')) return;
+    if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'discordSync'; })) return; // discordStop()
+    discordSync({ quick: true });
+  } catch (err) { console.warn('Discord (saisie du site) : ' + err); }
 }
 
 // ancien format (ou version changee) : on supprime les anciens messages avant de reposter
@@ -2683,9 +2723,11 @@ function discordHours_(s, now) {
 
 /* Messages voulus, dans l'ordre : un en-tete, puis un par hexagone (ordre alphabetique, « Hors hexagone » a la fin).
    En-tete : banniere, compteurs par etat, les 5 plus urgentes du regiment, bouton vers la carte.
-   Hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Ca tient » (le reste, en petit, par sous-region), bouton.
+   Hexagone : carte, compteurs, « A ravitailler » (rouge, orange, vide, sans saisie), « Stock suffisant » (le reste, par sous-region,
+   dans un volet ferme ; legacy : en petit), bouton.
    Limite Discord : 4000 caracteres de texte par message, au-dela l'hexagone continue dans un message « suite ». */
-function discordBuild_(now) {
+// legacy : sans volet (« Stock suffisant » en texte, en petit, comme avant le 19/12/2026)
+function discordBuild_(now, legacy) {
   const em = discordEmojis_();
   const w = war_();
   const meta = discordMeta_();
@@ -2735,12 +2777,12 @@ function discordBuild_(now) {
     if (calm.length) {
       const subs = {};
       calm.forEach(function (x) { (subs[x.sub] = subs[x.sub] || []).push(x); });
-      blocks.push({ head: '**' + DISCORD_TXT.calm + '**', lines: Object.keys(subs).sort(function (a, b) {
+      blocks.push({ calm: true, head: '**' + DISCORD_TXT.calm + '**', lines: Object.keys(subs).sort(function (a, b) {
         return (a === '') - (b === '') || a.localeCompare(b, 'fr');
       }).map(function (sub) {
         const xs = subs[sub].sort(function (a, b) { return a.h - b.h || a.s.name.localeCompare(b.s.name, 'fr'); });
-        return '-# ' + (majors.length ? '**' + discordEsc_(sub || DISCORD_TXT.noSub) + '** · ' : '') +
-          xs.map(function (x) { return discordDot_(x.k, em) + ' ' + discordEsc_(x.s.name) + ' ' + discordWhen_(x, false); }).join(' · ');
+        return { n: xs.length, t: (legacy ? '-# ' : '') + (majors.length ? '**' + discordEsc_(sub || DISCORD_TXT.noSub) + '** · ' : '') +
+          xs.map(function (x) { return discordDot_(x.k, em) + ' ' + discordEsc_(x.s.name) + ' ' + discordWhen_(x, false); }).join(' · ') };
       }) });
     }
     const map = reg && slides ? {
@@ -2750,9 +2792,15 @@ function discordBuild_(now) {
     const counts = discordCounts_(discordTally_(list), em, DISCORD_ST, false);
     const focus = (urgent[0] || list[0]).s.id;
     const title = function (part) { return '## ' + discordEsc_(name) + (part ? ' (' + DISCORD_TXT.more + ')' : '') + '\n-# ' + counts; };
-    discordPack_(title(1).length, blocks).forEach(function (texts, part) {
+    discordPack_(title(1).length, blocks).forEach(function (chunks, part) {
       const parts = [{ type: 10, content: title(part) }, discordSep_(true)];
-      texts.forEach(function (t, i) { if (i) parts.push(discordSep_(false)); parts.push({ type: 10, content: t }); });
+      chunks.forEach(function (c, i) {
+        const more = c.cont ? ' (' + DISCORD_TXT.more + ')' : '';
+        if (i) parts.push(discordSep_(false));
+        if (c.b.calm && !legacy) parts.push({ type: 24, items: [{ label: DISCORD_TXT.calm + more, description: discordCalmSub_(c, majors.length > 0),
+          expanded: false, components: [{ type: 10, content: c.lines.join('\n') }] }] });
+        else parts.push({ type: 10, content: c.b.head + more + '\n' + c.lines.join('\n') });
+      });
       parts.push(discordSep_(true), discordButton_(name === DISCORD_TXT.noHex ? DISCORD_TXT.map : DISCORD_TXT.see.replace('{hex}', name), focus));
       out.push({ key: name + ':' + part, parts: parts, map: part ? null : map, alt: name });
     });
@@ -2809,27 +2857,36 @@ function discordButton_(label, focus) {
   return { type: 1, components: [{ type: 2, style: 5, label: String(label).slice(0, 80), url: DISCORD_SITE + '#/carte' + (focus ? '?focus=' + encodeURIComponent(focus) : '') }] };
 }
 
-// blocs de lignes rangés en messages de 3800 caracteres au plus ; un bloc coupe reprend son titre avec « (suite) »
+// blocs de lignes rangés en messages de 3800 caracteres au plus ; un bloc coupe reprend son titre avec « (suite) ».
+// Ligne : texte, ou { t: texte, n: structures } ; rendu par message : [{ b: bloc, cont: suite, lines: textes, n: structures }]
 function discordPack_(titleLen, blocks) {
   const LIM = 3800, msgs = [[]];
   let used = titleLen;
   blocks.forEach(function (b) {
-    let text = null, cont = false;
+    let cur = null, cont = false;
     b.lines.forEach(function (l) {
-      const need = (text === null ? b.head.length + 12 : 0) + l.length + 2;
-      if (used + need > LIM && (text !== null || msgs[msgs.length - 1].length)) {
-        if (text !== null) { msgs[msgs.length - 1].push(text); cont = true; }
+      const t = typeof l === 'string' ? l : l.t;
+      const need = (cur === null ? b.head.length + 12 : 0) + t.length + 2;
+      if (used + need > LIM && (cur !== null || msgs[msgs.length - 1].length)) {
+        if (cur !== null) { msgs[msgs.length - 1].push(cur); cont = true; }
         msgs.push([]);
         used = titleLen;
-        text = null;
+        cur = null;
       }
-      if (text === null) { text = b.head + (cont ? ' (' + DISCORD_TXT.more + ')' : ''); used += text.length + 1; }
-      text += '\n' + l;
-      used += l.length + 1;
+      if (cur === null) { cur = { b: b, cont: cont, lines: [], n: 0 }; used += b.head.length + (cont ? DISCORD_TXT.more.length + 3 : 0) + 1; }
+      cur.lines.push(t);
+      cur.n += typeof l === 'string' ? 1 : l.n;
+      used += t.length + 1;
     });
-    if (text !== null) msgs[msgs.length - 1].push(text);
+    if (cur !== null) msgs[msgs.length - 1].push(cur);
   });
   return msgs;
+}
+
+// resume du volet « Stock suffisant » : « 12 structures · 3 sous-régions · rien d’urgent » (100 caracteres au plus)
+function discordCalmSub_(c, subs) {
+  const m = c.lines.length;
+  return [c.n + ' structure' + (c.n > 1 ? 's' : ''), subs ? m + ' sous-région' + (m > 1 ? 's' : '') : '', DISCORD_TXT.calmSub].filter(String).join(' · ').slice(0, 100);
 }
 
 function discordEsc_(v) {
@@ -2915,11 +2972,12 @@ function discordSub_(s, majors) {
 }
 
 /* ---- Envoi : messages modifies sur place ; un message supprime a la main fait tout reposter pour garder l'ordre ---- */
-function discordSend_(hook, msgs, st, force) {
+// quick : passage rapide (saisie du site), cartes gardees telles quelles
+function discordSend_(hook, msgs, st, force, quick) {
   let lost = false;
   for (let i = 0; i < msgs.length && i < st.msgs.length; i++) {
     if (!force && st.msgs[i].h === msgs[i].h) continue;
-    if (!discordPut_(hook, msgs[i], st, st.msgs[i].id)) { lost = true; break; }
+    if (!discordPut_(hook, msgs[i], st, st.msgs[i].id, quick)) { lost = true; break; }
     st.msgs[i].h = msgs[i].sent;
   }
   if (lost) {
@@ -2927,28 +2985,73 @@ function discordSend_(hook, msgs, st, force) {
   }
   while (st.msgs.length > msgs.length) { discordCall_('delete', hook.url + '/messages/' + st.msgs[st.msgs.length - 1].id); st.msgs.pop(); }
   for (let i = st.msgs.length; i < msgs.length; i++) {
-    const r = discordPut_(hook, msgs[i], st, null);
+    const r = discordPut_(hook, msgs[i], st, null, quick);
     if (!r || !r.id) throw new Error('Webhook Discord introuvable : verifier DISCORD_WEBHOOK');
     st.msgs.push({ id: r.id, h: msgs[i].sent });
   }
+  const live = {};
+  st.msgs.forEach(function (x) { live[x.id] = 1; });
+  Object.keys(st.att || {}).forEach(function (k) { if (!live[k]) delete st.att[k]; });
 }
 
-// un message = un cadre (container) : carte en haut, puis le texte
-function discordPut_(hook, m, st, id) {
+// un message = un cadre (container) : carte en haut, puis le texte. Carte deja dans le message et inchangee, ou passage rapide :
+// piece jointe gardee (st.att[message] = [id, nom, empreinte de la carte]), sans Slides ni nouvel envoi d'image ; passage rapide
+// avec une carte qui a change : ancienne carte gardee, refaite au passage suivant du declencheur. Discord ne garde pas la piece
+// jointe : image renvoyee, et plus d'essai pendant 7 jours (st.noKeep).
+function discordPut_(hook, m, st, id, quick) {
+  st.att = st.att || {};
+  if (m.map && id && !(st.noKeep && Date.now() - st.noKeep < 7 * 864e5)) {
+    let a = st.att[id] || null;
+    if (!a && quick) a = discordAttOf_(hook, id); // message envoye avant le 19/12/2026 : piece jointe lue une fois
+    if (a && (quick || a[2] === m.sig)) {
+      let r;
+      try { r = discordWrite_(hook, m, id, null, a); } catch (err) { r = undefined; console.warn('Carte ' + m.map.id + ' gardee : ' + String(err).slice(0, 200)); }
+      if (r === null) return null; // message supprime a la main
+      if (r && discordKept_(r, a[0])) { st.att[id] = a; m.sent = a[2] === m.sig ? m.h : m.h + ':carte'; return r; }
+      if (r) { st.noKeep = Date.now(); console.warn('Carte ' + m.map.id + ' : piece jointe pas gardee par Discord, image renvoyee'); }
+    }
+  }
   let img = null;
   if (m.map) {
     try { img = discordImage_(m.map, st); } catch (err) { console.error('Carte ' + m.map.id + ' : ' + err); }
   }
-  const kids = img ? [{ type: 12, items: [{ media: { url: 'attachment://' + img.getName() }, description: m.alt }] }] : [];
+  const r = discordWrite_(hook, m, id, img, null);
+  m.sent = !m.map || img ? m.h : m.h + ':sans-carte'; // carte ratee : nouvel essai au passage suivant
+  const at = r && img ? (r.attachments || [])[0] : null;
+  if (at && at.id) st.att[String(r.id || id)] = [String(at.id), String(at.filename || img.getName()), m.sig];
+  else if (r && id) delete st.att[id];
+  return r;
+}
+
+// envoi : img, nouvelle image en piece jointe ; keep, piece jointe deja dans le message ([id, nom, empreinte]) ; ni l'un ni l'autre : sans carte
+function discordWrite_(hook, m, id, img, keep) {
+  const name = img ? img.getName() : keep ? keep[1] : '';
+  const kids = name ? [{ type: 12, items: [{ media: { url: 'attachment://' + name }, description: m.alt }] }] : [];
   const body = { components: [{ type: 17, components: kids.concat(m.parts) }], allowed_mentions: { parse: [] } }; // sans barre de couleur
-  if (img) body.attachments = [{ id: 0, filename: img.getName() }];
+  if (img) body.attachments = [{ id: 0, filename: name }];
+  else if (keep) body.attachments = [{ id: keep[0] }];
   else if (id) body.attachments = [];
   if (!id) { body.flags = 32768; body.username = 'KRGG HOME'; body.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
   const url = hook.url + (id ? '/messages/' + id + '?with_components=true' : '?wait=true&with_components=true');
-  const r = img ? discordCall_(id ? 'patch' : 'post', url, { payload_json: JSON.stringify(body), 'files[0]': img }, true)
+  return img ? discordCall_(id ? 'patch' : 'post', url, { payload_json: JSON.stringify(body), 'files[0]': img }, true)
     : discordCall_(id ? 'patch' : 'post', url, body);
-  m.sent = !m.map || img ? m.h : m.h + ':sans-carte'; // carte ratee : nouvel essai au passage suivant
-  return r;
+}
+
+// piece jointe d'un message deja envoye (lu une fois) : [id, nom, ''] (empreinte inconnue : carte refaite par le declencheur)
+function discordAttOf_(hook, id) {
+  try {
+    const r = discordCall_('get', hook.url + '/messages/' + id);
+    const at = r && (r.attachments || [])[0];
+    return at && at.id ? [String(at.id), String(at.filename || ''), ''] : null;
+  } catch (err) { console.warn('Message ' + id + ' : ' + String(err).slice(0, 200)); return null; }
+}
+
+// reponse de Discord : piece jointe gardee (dans la liste du message, et dans la galerie de la carte si Discord l'y indique)
+function discordKept_(r, aid) {
+  if (!(r.attachments || []).some(function (x) { return String(x.id) === String(aid); })) return false;
+  const g = (((r.components || [])[0] || {}).components || []).filter(function (x) { return x.type === 12; })[0];
+  const md = g && g.items && g.items[0] ? g.items[0].media || {} : {};
+  return !md.attachment_id || String(md.attachment_id) === String(aid);
 }
 
 function discordCall_(method, url, body, multipart) {

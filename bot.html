@@ -17,15 +17,9 @@
   html,body{height:auto;background:transparent}
   body{padding:0;margin:0}
   #cap{display:inline-block;background:transparent;padding:6px 6px 4px;min-width:420px}
-  /* image sans fond (fond transparent) : halo sombre pour lire le texte sur le thème clair de Discord */
-  .bh h1,.bh p,.bl{text-shadow:0 0 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.7)}
-  .bh{display:flex;align-items:center;gap:12px;margin:0 0 14px}
-  .bh .sk-rl{width:30px;height:30px;border-radius:9px}
-  .bh .sk-rl svg{width:19px;height:19px}
-  .bh .bt{flex:1;min-width:0}
-  .bh h1{font:700 21px/1.15 var(--f-head);letter-spacing:-.015em;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .bh p{margin:2px 0 0;font-size:13px;color:var(--text2)}
-  .bh img{width:34px;height:34px;opacity:.9}
+  /* image sans fond (fond transparent) : halo sombre pour lire la légende sur le thème clair de Discord ; pas d'en-tête (titre et
+     stockpiles dans le message, /stock compact du 16/12/2026) */
+  .bl{text-shadow:0 0 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.7)}
   .bg{display:grid;grid-template-columns:repeat(var(--cols),72px);gap:6px}
   .bg .sk-s{width:72px;cursor:default}
   .bl{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0 0;font-size:12px;color:var(--text3)}

@@ -18,6 +18,12 @@
 // Sans eux, rien n'est envoyé. Table meta : dcs:msgs (messages du salon), dcs:last (dernier passage, visible dans /ping),
 // dcs:emo (emojis du bot), dcs:lock (un passage à la fois), dcs:want (clic arrivé pendant un passage), dcu:<jeton> (à annuler).
 // Le salon des Engine Rooms (salon-er.js) passe par les mêmes fonctions (syncSalon, discordRoute) avec ses propres réglages.
+// Volets (demande d'Ari du 19 décembre 2026, composant Collapsible de Discord du 17 décembre 2026) : une ville = un volet, titre
+// en texte brut (Discord n'y accepte pas les emojis du bot) avec un rond de couleur Unicode par stockpile, ouvert d'office si un
+// stockpile est rouge, orange ou jamais rafraîchi. Discord refuse un message avec volets (erreur 400) : ancienne mise en page
+// (une zone de texte par ville) pendant 24 h, puis nouvel essai (meta <pre>:nocol, « legacy » dans /ping).
+// Saisie sur le site (stockpile ou Engine Room) : le site demande aussitôt la mise à jour du salon (actions stockSalon et erSalon
+// de index.js, appel à part pour garder les 10 ms de calcul de chaque appel).
 
 import MAP from '../../data/map.json' with { type: 'json' };
 import { E, norm, obj, newId, sha256 } from './util.js';
@@ -41,6 +47,8 @@ const LOCK_MS = 120e3;                                       // verrou d'un pass
 const EMO_MS = 6 * 36e5;                                     // liste des emojis du bot relue toutes les 6 h
 export const CALLS = 40;                                     // appels réseau par appel du Worker (offre gratuite : 50), Cron : partagés entre les salons
 const CLEAN_MS = 6 * 36e5;                                   // messages du bot oubliés (passage coupé) cherchés au moins toutes les 6 h
+export const NOCOL_MS = 24 * 36e5;                           // volets refusés par Discord : ancienne mise en page pendant 24 h
+export const VOLETS = 10;                                    // volets d'un composant Collapsible (Discord : 1 à 10)
 const DCU = 'dcu:';
 const ROLE_FR = ['956853549038444594', '956854351467524096', '884815982663704696'];                          // rôles FR (comme le relais)
 const ROLE_EN = ['884815999273164840', '884984044520112169', '956854355926081546', '956853752109891675'];   // rôles EN
@@ -55,6 +63,7 @@ export const EMO = {
   k_ville: ['img/bot/ville.png', '📍'], k_sablier: ['img/bot/sablier.png', '⏳'], k_caisse: ['img/bot/caisse.png', '📦']
 };
 const RF_DOT = { ok: 'k_pulse_violet', soon: 'k_pulse_orange', urg: 'k_pulse_rouge', over: 'k_pulse_rouge', none: 'k_point_gris' };
+const RF_UNI = { ok: '🟣', soon: '🟠', urg: '🔴', over: '🔴', none: '⚪' };   // titre d'un volet (texte brut) : mêmes couleurs que les pastilles
 const FR_DOT = { ok: 'k_pulse_violet', stale: 'k_pulse_orange', old: 'k_pulse_rouge' };
 const BAT = { StorageFacility: ['Dépôt', 'k_bat_depot'], Seaport: ['Port', 'k_bat_port'], AircraftDepot: ['Entrepôt à avions', 'k_bat_avion'] };
 const TYPE = { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Zone de farm', '': 'Aucun type' };
@@ -209,7 +218,9 @@ export function split(h, K) {
   let cur = [], size = 0, count = 0;
   const flush = () => { if (cur.length) { out.push(cur); cur = []; size = 0; count = 0; } };
   for (const t of h.towns) {
-    const head = townHead(t, true, K).length + 1, max = t.piles.map(p => pileMax(p, K));
+    // en-tête d'une ville : le plus long de l'ancien titre et du volet (titre avec ses ronds, résumé de 100 caractères au plus)
+    const vol = t.name.length + 9 + 2 * Math.min(t.piles.length, MAXP) + 100;
+    const head = Math.max(townHead(t, true, K).length, vol) + 1, max = t.piles.map(p => pileMax(p, K));
     const whole = head + max.reduce((n, v) => n + v, 0);
     if (cur.length && (size + whole > BUDGET || count + t.piles.length > MAXP)) flush();   // la ville entière passe au message suivant
     let seg = null;
@@ -224,8 +235,22 @@ export function split(h, K) {
   return out;
 }
 
-// messages du salon, du haut vers le bas : [{ k, body }]
-export function build(hexes, now, emoMap) {
+// volet d'une ville : titre (texte brut) avec un rond de couleur par stockpile, résumé, ouvert d'office s'il y a quelque chose à faire
+export function townItem(s, now, K) {
+  const st = s.piles.map(p => rfState(p, now)), n = st.length, nb = l => st.filter(x => l.includes(x)).length;
+  const urg = nb(['urg', 'over']), soon = nb(['soon']), none = nb(['none']);
+  const desc = [`${n} stockpile${n > 1 ? 's' : ''}`];
+  if (urg) desc.push(`${urg} urgent${urg > 1 ? 's' : ''}`);
+  if (soon) desc.push(`${soon} sous ${RF_SOON} h`);
+  if (none) desc.push(`${none} jamais rafraîchi${none > 1 ? 's' : ''}`);
+  if (desc.length === 1) desc.push('rien à faire');
+  const dots = st.map(x => RF_UNI[x]).join(''), name = s.t.name + (s.cont ? ' (suite)' : '');
+  return { label: cut(name, 99 - dots.length) + ' ' + dots, description: cut(desc.join(' · ')), expanded: urg + soon + none > 0,
+    components: [{ type: 10, content: s.piles.map(p => pileText(p, now, K)).join('\n') }] };
+}
+
+// messages du salon, du haut vers le bas : [{ k, body }] ; legacy : sans volets (une zone de texte par ville, comme avant)
+export function build(hexes, now, emoMap, legacy = false) {
   const K = emoKit(emoMap), out = [];
   if (!hexes.length) out.push({ k: 'vide', body: { flags: V2, components: [{ type: 17, components: [
     { type: 10, content: '## Stockpiles réservés\n-# Aucun stockpile réservé pour l’instant : ils apparaissent ici dès qu’ils sont ajoutés sur le site.' },
@@ -240,7 +265,8 @@ export function build(hexes, now, emoMap) {
       if (parts.length > 1) sub.push(`message ${k + 1}/${parts.length}`);
       const role = h.role ? K.e('k_role_' + h.role) : '';
       const kids = [{ type: 10, content: `## ${role}${md(h.name)}${k ? ' (suite)' : ''}\n-# ${sub.join(' · ')}` }, { type: 14, divider: true, spacing: 1 }];
-      part.forEach(s => kids.push({ type: 10, content: [townHead(s.t, s.cont, K), ...s.piles.map(p => pileText(p, now, K))].join('\n') }));
+      if (legacy) part.forEach(s => kids.push({ type: 10, content: [townHead(s.t, s.cont, K), ...s.piles.map(p => pileText(p, now, K))].join('\n') }));
+      else for (let j = 0; j < part.length; j += VOLETS) kids.push({ type: 24, items: part.slice(j, j + VOLETS).map(s => townItem(s, now, K)) });
       kids.push({ type: 14, divider: true, spacing: 1 },
         { type: 1, components: [{ type: 3, custom_id: `skr:${h.slug}:${k}`.slice(0, 100), placeholder: 'Noter un refresh…', min_values: 1, max_values: piles.length,
           options: piles.map(p => {
@@ -295,14 +321,14 @@ async function lock(env, now, key) {
 }
 const unlock = (env, key, tok) => db(env).prepare('DELETE FROM meta WHERE k = ? AND v = ?').bind(key, tok).run();
 
-// contenu voulu du salon, de haut en bas, avec l'empreinte de chaque message
-async function target(env, run, now, peek) {
+// contenu voulu du salon, de haut en bas, avec l'empreinte de chaque message ; legacy : sans volets
+async function target(env, run, now, peek, legacy) {
   const d = db(env);
   const [pr, hr] = await d.batch([
     d.prepare('SELECT id, hex, town, btype, name, code, at, role, creator, refresh_at, refresh_by FROM piles ORDER BY rowid'),
     d.prepare('SELECT hex, role FROM hexes ORDER BY rowid')
   ]);
-  const msgs = build(arrange(pr.results || [], hr.results || []), now, await emojis(env, run, now, peek));
+  const msgs = build(arrange(pr.results || [], hr.results || []), now, await emojis(env, run, now, peek), legacy);
   for (const m of msgs) m.h = (await sha256(JSON.stringify(m.body))).slice(0, 16);
   return msgs;
 }
@@ -357,10 +383,13 @@ async function cleanup(env, run, st, rep, now, mark) {
   st.cl = now;
 }
 
-// réglages d'un salon tenu par le bot : pre (clés meta pre:msgs, pre:last, pre:lock, pre:want), ready(env), ch(env) : salon,
-// target(env, run, now, peek) : messages voulus de haut en bas, mark : menu des messages du bot (nettoyage), label : journal
-const STOCK = { pre: 'dcs', ready: env => ready(env), ch: env => String(env.STOCK_CHANNEL).trim(), target: (env, run, now, peek) => target(env, run, now, peek),
+// réglages d'un salon tenu par le bot : pre (clés meta pre:msgs, pre:last, pre:lock, pre:want, pre:nocol), ready(env), ch(env) : salon,
+// target(env, run, now, peek, legacy) : messages voulus de haut en bas (legacy : sans volets), mark : menu des messages du bot
+// (nettoyage), label : journal
+const STOCK = { pre: 'dcs', ready: env => ready(env), ch: env => String(env.STOCK_CHANNEL).trim(), target: (env, run, now, peek, legacy) => target(env, run, now, peek, legacy),
   mark: '"skr:', label: 'salon des stockpiles' };
+// message refusé par Discord (400 : formulaire invalide), seule cause prévue : les volets (composant récent) pas acceptés
+const refused = err => /^(envoi|modification) 400\b/.test(String((err && err.message) || ''));
 
 // opt.wait : attendre la fin d'un passage en cours (clic) ; opt.peek : emojis gardés seulement (clic) ; opt.run : appels déjà comptés
 export async function syncChannel(env, now, opt = {}) { return syncSalon(env, now, opt, STOCK); }
@@ -373,16 +402,24 @@ export async function syncSalon(env, now, opt, cfg) {
     if (opt.wait) await metaPut(env, K('want'), '1', Date.now()).run().catch(() => null);
     return { skipped: 'busy' };
   }
-  const ch = cfg.ch(env), rep = { at: now, sent: 0, edited: 0, deleted: 0, msgs: 0, calls: 0, more: false, err: '' };
+  const ch = cfg.ch(env), rep = { at: now, sent: 0, edited: 0, deleted: 0, msgs: 0, calls: 0, more: false, err: '', legacy: false };
   let st = null;
   try {
-    const s0 = obj(((await metaGet(env, [K('msgs')]))[K('msgs')] || {}).v);
+    const m0 = await metaGet(env, [K('msgs'), K('nocol')]), s0 = obj((m0[K('msgs')] || {}).v), nc = m0[K('nocol')];
     st = { ch: String(s0.ch || ''), list: Array.isArray(s0.list) ? s0.list.filter(x => x && x.id) : [], old: Array.isArray(s0.old) ? s0.old : [], cl: Number(s0.cl) || 0 };
     if (st.ch && st.ch !== ch) { st.old.push(...st.list.map(x => ({ ch: st.ch, id: x.id }))); st.list = []; }   // salon changé
     st.ch = ch;
+    rep.legacy = !!(nc && now - Number(nc.at) < NOCOL_MS);
     for (let pass = 0, t = now; pass < 2; pass++) {
       const sent = rep.sent;
-      await apply(env, run, st, await cfg.target(env, run, t, opt.peek), rep);
+      try { await apply(env, run, st, await cfg.target(env, run, t, opt.peek, rep.legacy), rep); }
+      catch (err) {
+        if (rep.legacy || !refused(err)) throw err;
+        console.warn(cfg.label + ' : volets refusés par Discord (' + String(err.message).slice(0, 160) + '), ancienne mise en page pendant 24 h');
+        rep.legacy = true;
+        await metaPut(env, K('nocol'), '1', Date.now()).run().catch(() => null);
+        await apply(env, run, st, await cfg.target(env, run, t, opt.peek, true), rep);
+      }
       if (rep.sent > sent || now - st.cl > CLEAN_MS) await cleanup(env, run, st, rep, now, cfg.mark);
       const w = (await metaGet(env, [K('want')]))[K('want')];
       if (!w || w.at < t) break;                                    // clic arrivé pendant ce passage : un passage de plus

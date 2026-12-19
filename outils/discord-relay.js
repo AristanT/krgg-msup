@@ -10,6 +10,9 @@
 //    2 salons des officiers (CHANNELS, et leurs fils), ailleurs (ex. salon vocal) seulement par l'officier. Langue (langFor) : salon à langue (CHANNELS, LANG_CH, et leurs fils),
 //    sinon rôle FR ou EN (ROLE_FR, ROLE_EN), sinon (les deux ou aucun) langue de l'appli Discord de la personne.
 //    Pastilles animées de fraîcheur : outils/pastilles_bot.py (img/bot/pulse-*.gif) ; icônes de /home et /wiki : outils/icones_bot.mjs.
+//    Réponse privée de /stock ou /tech : bouton « Publier dans le salon » (custom_id pub:stock:<lieu> ou pub:tech:<arbre>), qui envoie
+//    le même message, visible par tout le salon (demande d'Ari du 19/12/2026). /stock compact (bande fine, sans la liste des
+//    stockpiles, demande du 16/12/2026) ; /tech : icône des arbres en taille moyenne (champ size des vignettes, 17/12/2026).
 // 3. Réglage (adresse /setup, appelée par botSetup() dans Apps Script) : enregistre les commandes sur le serveur et vérifie les réglages.
 // 4. Salon des stockpiles (messages envoyés par le Worker krgg-api, worker/src/salon.js) : menu « Noter un refresh » et bouton
 //    Annuler (custom_id skr:… et sku:…). Le relais répond tout de suite (« réfléchit… » visible seulement par la personne, ou mise
@@ -55,8 +58,6 @@ const V2 = 1 << 15;                                         // message en compos
 const IMG_WAIT = 2500;                                      // image pas prête après ce délai : texte d'abord, image ensuite
 const IMG_MAX = 20000;                                      // au-delà, message envoyé sans image (Discord coupe à 30 s)
 const FRESH_H = [12, 24];                                   // pastille de mise à jour : violet, orange après 12 h, rouge après 24 h (comme le site)
-const RF_H = [24, 6];                                       // minuteur de refresh d'un stockpile réservé : orange sous 24 h, rouge sous 6 h ou expiré (page Liste)
-const TEXT_MAX = 3900;                                      // Discord : 4 000 caractères de texte par message ; la liste des stockpiles est coupée avant
 const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=0&guild_id=${GUILD}&disable_guild_select=true`;
 const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles|emojis)$');
 // emojis du serveur pour le message MSUP (webhook du salon : il ne peut pas utiliser ceux du bot), créés par /setup depuis img/discord/msup
@@ -69,12 +70,10 @@ const T = {
     guild: 'Commande réservée au serveur KRGG.', channel: `Commande réservée aux salons <#${CH[0]}> et <#${CH[1]}>.`, rank: 'Commande réservée aux officiers.',
     all: 'Tout le régiment', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Zone de farm' },
     hexN: n => n > 1 ? `${n} hexagones` : `${n} hexagone`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'export le plus ancien',
-    bat: { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à avions' }, rfLeft: w => `expire ${w}`, rfOver: w => `expiré ${w}`, rfNever: 'jamais rafraîchi',
-    more: n => `… et ${n} autre${n > 1 ? 's' : ''} : voir la Liste sur le site`,
     noPiles: 'Aucun stockpile enregistré ici.', goals: (p, ok, n) => `Objectifs : **${p} %** · **${ok}/${n}** atteints`, noGoals: 'Aucun objectif fixé ici.',
     crates: n => n > 1 ? 'caisses' : 'caisse', inCrate: n => `dont ${n} en caisse`, goalOf: n => `objectif ${n}`,
     imgWait: 'Image du stock en cours…', noImg: { limit: 'Image indisponible : limite de Cloudflare atteinte, réessaie dans un moment.', empty: 'Rien en stock ici.', shot: 'Image indisponible pour le moment.', no_browser: 'Image indisponible : capture pas encore réglée dans le Worker.' },
-    open: 'Ouvrir dans KRGG HOME', refresh: 'Actualiser', alt: 'Stock en cases, avec la ligne de chaque objectif',
+    open: 'Ouvrir dans KRGG HOME', refresh: 'Actualiser', publish: 'Publier dans le salon', alt: 'Stock en cases, avec la ligne de chaque objectif',
     techT: 'Avancement de la tech', war: n => `Guerre ${n}`, trees: { armes: 'Armes et structures', vehicules: 'Véhicules' },
     by: w => `Relevé par ${w}`, nowEst: v => `≈ ${v} % maintenant`, rate: v => `Vitesse ${v} %/h`, rateNone: 'Vitesse : pas assez de relevés', eta: 'fin estimée',
     full: 'tier terminé', etaPast: 'sans doute déjà terminé, à vérifier en jeu', etaNow: 'd’un moment à l’autre', pm: n => `± ${n} h`, ratePrev: v => `Vitesse ${v} %/h (tier d’avant)`, next: k => `T${k} à venir`, noTech: 'Aucun relevé cette guerre : enregistre-en un dans le Scanner tech.',
@@ -93,12 +92,10 @@ const T = {
     guild: 'This command only works on the KRGG server.', channel: `This command only works in <#${CH[0]}> and <#${CH[1]}>.`, rank: 'This command is for officers only.',
     all: 'All stockpiles', roles: { front: 'Front', mid: 'Midline', back: 'Backline', farm: 'Farm zone' },
     hexN: n => n > 1 ? `${n} regions` : `${n} region`, pilesN: n => n > 1 ? `${n} stockpiles` : `${n} stockpile`, oldest: 'oldest export',
-    bat: { StorageFacility: 'Storage Depot', Seaport: 'Seaport', AircraftDepot: 'Aircraft Depot' }, rfLeft: w => `expires ${w}`, rfOver: w => `expired ${w}`, rfNever: 'never refreshed',
-    more: n => `… and ${n} more: see the List on the site`,
     noPiles: 'No stockpile saved here.', goals: (p, ok, n) => `Goals: **${p} %** · **${ok}/${n}** reached`, noGoals: 'No goal set here.',
     crates: n => n > 1 ? 'crates' : 'crate', inCrate: n => `${n} crated`, goalOf: n => `goal ${n}`,
     imgWait: 'Stock image on its way…', noImg: { limit: 'Image unavailable: Cloudflare limit reached, try again in a moment.', empty: 'Nothing in stock here.', shot: 'Image unavailable for now.', no_browser: 'Image unavailable: capture not set up in the Worker yet.' },
-    open: 'Open in KRGG HOME', refresh: 'Refresh', alt: 'Stock as inventory slots, with each goal line',
+    open: 'Open in KRGG HOME', refresh: 'Refresh', publish: 'Post in channel', alt: 'Stock as inventory slots, with each goal line',
     techT: 'Tech progress', war: n => `War ${n}`, trees: { armes: 'Weapons and structures', vehicules: 'Vehicles' },
     by: w => `Reading by ${w}`, nowEst: v => `≈ ${v} % now`, rate: v => `Speed ${v} %/h`, rateNone: 'Speed: not enough readings', eta: 'estimated end',
     full: 'tier done', etaPast: 'probably done already, check in game', etaNow: 'any moment now', pm: n => `± ${n}h`, ratePrev: v => `Speed ${v} %/h (previous tier)`, next: k => `T${k} next`, noTech: 'No reading this war: save one in the Tech scanner.',
@@ -117,12 +114,10 @@ const T = {
     guild: '此命令仅限 KRGG 服务器使用。', channel: `此命令仅限在 <#${CH[0]}> 和 <#${CH[1]}> 中使用。`, rank: '此命令仅限军官使用。',
     all: '全部仓库', roles: { front: '前线', mid: '中线', back: '后方', farm: '采集区' },
     hexN: n => `${n} 个区域`, pilesN: n => `${n} 个仓库`, oldest: '最早的导出',
-    bat: { StorageFacility: '仓库', Seaport: '港口', AircraftDepot: '飞机仓库' }, rfLeft: w => `${w}过期`, rfOver: w => `已于${w}过期`, rfNever: '从未刷新',
-    more: n => `…… 还有 ${n} 个：请在网站的列表中查看`,
     noPiles: '这里没有已保存的仓库。', goals: (p, ok, n) => `目标：**${p} %** · 已达成 **${ok}/${n}**`, noGoals: '这里没有设定目标。',
     crates: () => '箱', inCrate: n => `其中 ${n} 箱装`, goalOf: n => `目标 ${n}`,
     imgWait: '库存图片生成中…', noImg: { limit: '图片暂不可用：已达到 Cloudflare 限额，请稍后再试。', empty: '这里没有库存。', shot: '图片暂不可用。', no_browser: '图片暂不可用：Worker 尚未设置截图。' },
-    open: '在 KRGG HOME 中打开', refresh: '刷新', alt: '库存格子，以及每个目标的进度线',
+    open: '在 KRGG HOME 中打开', refresh: '刷新', publish: '发布到频道', alt: '库存格子，以及每个目标的进度线',
     techT: '科技进度', war: n => `第 ${n} 场战争`, trees: { armes: '武器与建筑', vehicules: '载具' },
     by: w => `${w} 的记录`, nowEst: v => `现在约 ${v} %`, rate: v => `速度 ${v} %/小时`, rateNone: '速度：记录不足', eta: '预计完成',
     full: '本层已完成', etaPast: '可能已经完成，请在游戏中确认', etaNow: '随时完成', pm: n => `± ${n} 小时`, ratePrev: v => `速度 ${v} %/小时（上一层级）`, next: k => `T${k} 未开始`, noTech: '本场战争还没有记录：请在科技扫描中保存一条。',
@@ -206,7 +201,9 @@ async function relay(req, env) {
 }
 
 /* ---------- 2. commandes Discord ---------- */
-const RELAY_REV = 2;   // à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026)
+// à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026) ; 3 : bouton « Publier dans le
+// salon », /stock compact, icône de /tech en taille moyenne (19 décembre 2026)
+const RELAY_REV = 3;
 let PUB = null;
 async function verify(env, sig, stamp, body) {
   const hex = String(env.DISCORD_PUBLIC_KEY || '').trim();
@@ -247,12 +244,14 @@ async function interactions(req, env, ctx) {
   }
   const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
   const open = OPEN.has(name), why = open ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
-  const p = (i.channel || {}).parent_id, eph = !open && !CHANNELS[i.channel_id] && !CHANNELS[p];   // /stock et /tech hors salons des officiers : seulement l'officier
+  // /stock et /tech hors salons des officiers : seulement l'officier ; clic sur un bouton : visibilité du message cliqué (message publié : public)
+  const p = (i.channel || {}).parent_id, eph = i.type === 3 ? !!(Number((i.message || {}).flags) & 64) : !open && !CHANNELS[i.channel_id] && !CHANNELS[p];
   if (i.type === 4) return json({ type: 8, data: { choices: why ? [] : await suggest(i, env, ctx, L) } }); // autocomplétion
   if (why) return json({ type: 4, data: { flags: 64, content: t[why], allowed_mentions: { parse: [] } } });
   if (i.type !== 2 && i.type !== 3) return json({ type: 4, data: { flags: 64, content: t.err.other } });
   ctx.waitUntil(answer(i, env, L, eph).catch(e => console.error('answer', e && e.stack || e)));
-  return json(i.type === 2 ? { type: 5, ...(eph ? { data: { flags: 64 } } : {}) } : { type: 6 });   // « réfléchit… » (commande ; 64 : visible seulement par la personne) ou mise à jour (bouton)
+  // « réfléchit… » (commande ; 64 : visible seulement par la personne), nouveau message public (Publier) ou mise à jour (autre bouton)
+  return json(i.type === 2 ? { type: 5, ...(eph ? { data: { flags: 64 } } : {}) } : name === 'pub' ? { type: 5 } : { type: 6 });
 }
 
 // clic du salon des stockpiles -> krgg-api (liaison de service LOGI ; sans elle, adresse publique) ; pas de réponse de krgg-api :
@@ -272,15 +271,16 @@ async function salon(req, env, body, i) {
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };
 
 async function answer(i, env, L, eph) {
-  const parts = i.type === 3 ? String(i.data.custom_id || '').split(':') : [];
+  let parts = i.type === 3 ? String(i.data.custom_id || '').split(':') : [];
+  if (parts[0] === 'pub') { parts = parts.slice(1); eph = false; }   // Publier : le même message, visible par tout le salon, sans ce bouton
   const cmd = i.type === 2 ? i.data.name : parts[0];
   const out = new Reply(i, eph);
   try {
     if (cmd === 'tech') {
       const [d, emo] = await Promise.all([gas(env, 'tech'), emojis(env, []).catch(e => { console.warn('emojis', e.message); return { dot: DOT0 }; })]);
-      await out.send(techMsg(d, L, i.type === 2 ? opt(i, 'arbre') : parts[1], emo.dot));
+      await out.send(techMsg(d, L, i.type === 2 ? opt(i, 'arbre') : parts[1], emo.dot, eph));
     }
-    else if (cmd === 'stock') await stock(env, L, out, i.type === 2 ? opt(i, 'lieu') : parts.slice(1).join(':'));
+    else if (cmd === 'stock') await stock(env, L, out, i.type === 2 ? opt(i, 'lieu') : parts.slice(1).join(':'), eph);
     else if (cmd === 'home') await out.send(await homeMsg(env, L));
     else if (cmd === 'wiki') await out.send(await wikiMsg(env, L));
     else await out.send(errMsg(L, 'other'));
@@ -371,15 +371,18 @@ async function resolve(env, place, L) {
 }
 
 /* ---------- /stock : message ---------- */
-async function stock(env, L, out, place) {
+// compact (demande d'Ari du 16/12/2026) : bande fine › icône et titre, stockpiles et export le plus ancien › objectifs › objets mis
+// en avant › image du stock › boutons ; sans la liste des stockpiles (minuteurs de refresh : page Liste du site et salon des stockpiles).
+// eph : réponse privée, avec le bouton « Publier dans le salon »
+async function stock(env, L, out, place, eph) {
   const t = T[L], nf = v => new Intl.NumberFormat(LOC[L]).format(Math.round(v));
   place = await resolve(env, place, L);
   const d = await gas(env, 'stock', { place });
-  const title = d.kind === 'G' ? t.all : d.kind === 'T' ? `${t.roles[d.role] || d.role} · ${t.hexN(d.hexes)}` : d.kind === 'H' ? d.name + (d.role ? ' · ' + t.roles[d.role] : '') : `${d.name} · ${d.hex}`;
+  const title = d.kind === 'G' ? t.all : d.kind === 'T' ? `${t.roles[d.role] || d.role} · ${t.hexN(d.hexes)}` : d.kind === 'H' ? d.name : `${d.name} · ${d.hex}`;
   const img = capture(env, d, L, title).catch(e => { console.error('capture', e && e.stack || e); return { err: 'shot' }; });
-  const [ban, emo] = await Promise.all([banner(), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return { items: {}, dot: DOT0, role: {} }; })]);
-  // en-tête (sous la bannière) : petite icône du type devant le titre, stockpiles, pastille et âge du plus vieil export
-  const sub = d.piles ? [d.kind === 'V' && d.role ? t.roles[d.role] : '', t.pilesN(d.piles), d.oldest ? `${emo.dot[fresh(d.oldest)]} ${t.oldest} ${ts(d.oldest, 'R')}` : ''].filter(Boolean).join(' · ') : t.noPiles;
+  const [ban, emo] = await Promise.all([banner(true), emojis(env, d.focus.map(f => f.c)).catch(e => { console.warn('emojis', e.message); return { items: {}, dot: DOT0, role: {} }; })]);
+  // en-tête (sous la bande) : icône du type devant le titre (hexagone : type montré par l'icône seule), stockpiles, pastille et âge du plus vieil export
+  const sub = d.piles ? [t.pilesN(d.piles), d.oldest ? `${emo.dot[fresh(d.oldest)]} ${t.oldest} ${ts(d.oldest, 'R')}` : ''].filter(Boolean).join(' · ') : t.noPiles;
   const ri = emo.role[ROLES.includes(d.role) ? d.role : 'all'];
   const head = { type: 10, content: `## ${ri ? ri + ' ' : ''}${md(title)}\n-# ${sub}` };
   const g = d.goals || {};
@@ -389,23 +392,19 @@ async function stock(env, L, out, place) {
     const v = f.big ? `**${nf(all)}**${f.crates ? ` (${t.inCrate(nf(f.crates))})` : ''}` : `**${nf(all)}** ${t.crates(all)}`;
     return `${e} ${name} · ${v}${f.goal ? ` · ${t.goalOf(nf(f.goal))}` : ''}`;
   }).join('\n');
-  const sep = { type: 14, divider: true, spacing: 1 };
-  const room = TEXT_MAX - head.content.length - goals.content.length - focus.length - 160;   // 160 : texte de l'image (en cours, indisponible)
-  const piles = d.list && d.list.length ? { type: 10, content: pileText(d, L, emo, room) } : null;
-  const btns = [];   // tableau vide au départ : boutons de formes différentes (lien, Actualiser) sans alerte de l'éditeur Cloudflare
+  const btns = [];   // tableau vide au départ : boutons de formes différentes (lien, Actualiser, Publier) sans alerte de l'éditeur Cloudflare
   btns.push({ type: 2, style: 5, label: t.open, url: encodeURI(SITE + (d.link || '#/stock')) });
   if (('stock:' + place).length <= 100) btns.push({ type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'stock:' + place });
+  if (eph && ('pub:stock:' + place).length <= 100) btns.push({ type: 2, style: 2, label: t.publish, emoji: { name: '📢' }, custom_id: 'pub:stock:' + place });
   const build = cap => {
     const kids = [];
     if (ban) kids.push({ type: 12, items: [{ media: { url: ban } }] });
-    kids.push(head);
-    if (piles) kids.push(piles, sep);
-    kids.push(goals);
-    if (focus) kids.push(sep, { type: 10, content: focus });
-    kids.push(sep);
+    kids.push(head, SEP, goals);
+    if (focus) kids.push(SEP, { type: 10, content: focus });
+    kids.push(SEP);
     if (cap && cap.buf) kids.push({ type: 12, items: [{ media: { url: 'attachment://stock.webp' }, description: t.alt }] });
     else kids.push({ type: 10, content: '-# ' + (cap ? (t.noImg[cap.err] || t.noImg.shot) : t.imgWait) });
-    kids.push(sep, { type: 1, components: btns });
+    kids.push(SEP, { type: 1, components: btns });
     const m = box(kids, { attachments: cap && cap.buf ? [{ id: 0, filename: 'stock.webp', description: t.alt }] : [] });
     if (cap && cap.buf) m.files = [{ name: 'stock.webp', type: 'image/webp', buf: cap.buf }];
     return m;
@@ -415,32 +414,6 @@ async function stock(env, L, out, place) {
   if (first) return out.send(build(first));
   await out.send(build(null));
   return out.send(build(await Promise.race([img, sleep(IMG_MAX).then(() => ({ err: 'shot' }))])));
-}
-
-// détail des stockpiles, comme la page Liste du site : hexagone > ville > stockpile, minuteur avant expiration (refresh en jeu)
-function pileText(d, L, emo, room) {
-  const t = T[L], exp = (d.expire || 50) * 36e5, now = Date.now(), out = [];
-  const multi = d.kind === 'G' || d.kind === 'T', towns = d.kind !== 'V';
-  let hx, tw, left = d.list.length;
-  room -= 80;   // place gardée pour « … et N autres »
-  for (const p of d.list) {
-    const add = [];
-    if (multi && p.h !== hx) { add.push(`${d.kind === 'G' && emo.role[p.r] ? emo.role[p.r] + ' ' : ''}**${md(p.h)}**`); hx = p.h; tw = undefined; }
-    if (towns && p.t !== tw) { add.push(`- ${md(p.t || '—')}`); tw = p.t; }
-    add.push((towns ? '  - ' : '- ') + pileLine(p, t, emo, exp, now));
-    const len = add.join('\n').length + 1;
-    if (len > room) break;
-    room -= len; out.push(...add); left--;
-  }
-  if (left > 0) out.push('-# ' + t.more(left));
-  return out.join('\n');
-}
-function pileLine(p, t, emo, exp, now) {
-  const name = `**${md(p.n || '?')}** · ${t.bat[p.k] || md(p.k || '?')}`;
-  if (fold(p.n) === 'public') return '▫️ ' + name;                       // public : n'expire pas
-  if (!p.rf) return `▫️ ${name} · ${t.rfNever}`;
-  const until = p.rf + exp, h = (until - now) / 36e5;
-  return `${emo.dot[h < RF_H[1] ? 'old' : h < RF_H[0] ? 'stale' : 'ok']} ${name} · ${(h <= 0 ? t.rfOver : t.rfLeft)(ts(until, 'R'))}`;
 }
 
 // bannière au hasard parmi data/bannieres.json (liste relue toutes les heures) ; band : bande fine de /home (img/bannieres/bande/, sinon l'image entière)
@@ -552,15 +525,17 @@ async function shot(env, url, height = 800) {
 }
 
 /* ---------- /tech ---------- */
-function techMsg(d, L, tree, dot = DOT0) {
-  const t = T[L], trees = ['armes', 'vehicules'].includes(tree) ? d.trees.filter(x => x.tree === tree) : d.trees;
+// eph : réponse privée, avec le bouton « Publier dans le salon » ; icône de l'arbre en taille moyenne (size 3 : Medium)
+function techMsg(d, L, tree, dot = DOT0, eph = false) {
+  const t = T[L], key = ['armes', 'vehicules'].includes(tree) ? tree : 'all', trees = key === 'all' ? d.trees : d.trees.filter(x => x.tree === key);
   const kids = [];   // composants de formes différentes (texte, trait, section) : tableau vide au départ
   kids.push({ type: 10, content: `## ${t.techT}\n-# ${t.war(d.war)}` });
   trees.forEach(x => kids.push({ type: 14, divider: true, spacing: 1 },
-    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png?v=2' } } }));
-  kids.push({ type: 14, divider: true, spacing: 1 }, { type: 1, components: [
-    { type: 2, style: 5, label: t.openTech, url: SITE + '#/tech' },
-    { type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'tech:' + (['armes', 'vehicules'].includes(tree) ? tree : 'all') }] });
+    { type: 9, components: [{ type: 10, content: treeText(x, d.full || 99, L, dot) }], accessory: { type: 11, media: { url: SITE + 'img/bot/tree-' + x.tree + '.png?v=2' }, size: 3 } }));
+  const btns = [];   // tableau vide au départ, comme pour /stock
+  btns.push({ type: 2, style: 5, label: t.openTech, url: SITE + '#/tech' }, { type: 2, style: 2, label: t.refresh, emoji: { name: '🔄' }, custom_id: 'tech:' + key });
+  if (eph) btns.push({ type: 2, style: 2, label: t.publish, emoji: { name: '📢' }, custom_id: 'pub:tech:' + key });
+  kids.push({ type: 14, divider: true, spacing: 1 }, { type: 1, components: btns });
   return box(kids);
 }
 function treeText(x, FULL, L, dot = DOT0) {

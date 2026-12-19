@@ -4,6 +4,7 @@
 // Lancer : node worker/test/salon.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
+import { flat, nComp, checkCollapsible } from './volets.mjs';
 
 const worker = (await import('../src/index.js')).default;
 const { schema } = await import('../src/db.js');
@@ -43,6 +44,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (!mm) throw new Error('adresse Discord inattendue : ' + p);
   const [, c, id] = mm;
   if (m === 'GET') return res(chan(c).slice().reverse().map(i => ({ id: i, author: { id: D.msgs.get(i).author }, components: D.msgs.get(i).body.components || [] })));
+  const vol = body && JSON.stringify(body).includes('"type":24');
+  if ((m === 'POST' || m === 'PATCH') && vol && D.noCol) return res({ code: 50035, message: 'Invalid Form Body' }, 400);
   if (m === 'POST') {
     if (D.rate > 0) { D.rate--; return res({ retry_after: 0.01 }, 429); }
     const i = String(D.next++);
@@ -89,13 +92,15 @@ async function cron(e = env) {
 }
 const ids = (c = CH) => chan(c).slice();
 const body = id => D.msgs.get(id).body;
-const texts = b => b.components[0].components.filter(c => c.type === 10).map(c => c.content);
+const texts = b => flat(b.components[0].components).filter(c => c.type === 10).map(c => c.content);
+const vols = b => b.components[0].components.filter(c => c.type === 24).flatMap(c => c.items);
+const labels = b => vols(b).map(it => it.label);
 const head = id => texts(body(id))[0].split('\n')[0];
 const heads = (c = CH) => ids(c).map(head);
 const select = b => b.components[0].components.find(c => c.type === 1 && c.components[0].type === 3).components[0];
 function checkLimits(b) {
-  const nComp = l => l.reduce((s, c) => s + 1 + (c.components ? nComp(c.components) : 0), 0);
   assert.ok(nComp(b.components) <= 40, 'au plus 40 composants');
+  b.components[0].components.filter(c => c.type === 24).forEach(checkCollapsible);
   assert.ok(texts(b).join('').length <= 4000, 'au plus 4 000 caractères de texte');
   assert.equal(b.flags, 1 << 15);
   assert.ok(!b.components[0].accent_color, 'pas de barre de couleur');
@@ -126,7 +131,12 @@ assert.match(dt, /Reset expiré <t:\d+:R>/);
 assert.match(texts(body(ids()[0])).join('\n'), /<:k_point_gris:\d+> \*\*01\*\* · <:k_bat_port:\d+> Port · `123408` · créateur inconnu\n-# .*Reset jamais rafraîchi/);
 assert.ok(['k_caisse', 'k_point_bleu', 'k_ville', 'k_sablier', 'k_bat_avion'].every(nm => D.emojis.some(e => e[0] === nm)), 'emojis manquants créés');
 assert.match(texts(body(ids()[2]))[0], /2 urgents/);
-assert.equal(rep.sent, 3); assert.equal(rep.err, ''); assert.equal(rep.more, false);
+assert.deepEqual(labels(body(ids()[2])), ['Abandoned Ward 🔴🔴', 'Iron\'s End 🟠🟣']);
+assert.deepEqual(labels(body(ids()[0])), ['Brodytown 🟣', 'Mousetrap ⚪']);
+assert.deepEqual(vols(body(ids()[0])).map(it => [it.description, it.expanded]), [['1 stockpile · rien à faire', false], ['1 stockpile · 1 jamais rafraîchi', true]]);
+assert.deepEqual(vols(body(ids()[2])).map(it => it.description), ['2 stockpiles · 2 urgents', '2 stockpiles · 1 sous 24 h']);
+assert.ok(!texts(body(ids()[2])).some(t => /k_ville/.test(t)), 'nom de ville dans le titre du volet seulement');
+assert.equal(rep.sent, 3); assert.equal(rep.err, ''); assert.equal(rep.more, false); assert.equal(rep.legacy, false);
 LIM('premier passage');
 step(`premier passage : 3 messages, Backline > Midline > Front (en bas), 8 emojis créés, 429 réessayé, ${net()} appels réseau, ${Q.n} requêtes D1`);
 
@@ -214,7 +224,7 @@ west.forEach((id, k) => {
   seen += select(body(id)).options.length;
 });
 assert.equal(seen, 42, 'chaque stockpile dans un seul menu');
-const cuts = west.flatMap(id => texts(body(id)).slice(1).map(s => s.split('\n')[0]));
+const cuts = west.flatMap(id => labels(body(id)));
 assert.ok(cuts.filter(s => /\(suite\)/.test(s)).length <= 1, 'au plus une ville coupée');
 LIM('gros hexagone');
 step(`gros hexagone : ${west.length} messages « (suite) », 42 stockpiles, menus de 25 au plus ; 1 message modifié, ${rep.sent} ajoutés en bas, Deadlands toujours en bas`);
@@ -296,6 +306,46 @@ reset(); rep = await syncChannel(env, Date.now() - 1000);
 assert.equal(count(/^PATCH \/channels/), 1);
 step('clic pendant un passage : refresh noté, passage marqué à refaire, message mis à jour ensuite');
 
+/* 12 bis. Discord refuse les volets (400) : ancienne mise en page pendant 24 h, puis nouvel essai */
+await RAW.prepare('UPDATE piles SET refresh_at = ? WHERE id = ?').bind(Date.now() - 2 * H, AW2).run();   // Deadlands change
+D.noCol = true;
+reset(); rep = await cron();
+assert.equal(rep.err, ''); assert.equal(rep.legacy, true);
+assert.equal(vols(body(ids()[2])).length, 0, 'plus de volet');
+assert.match(texts(body(ids()[2])).join('\n'), /\*\*<:k_ville:\d+> Abandoned Ward\*\*\n<a:k_pulse_rouge:3> \*\*01\*\*/);
+assert.equal((await sql("SELECT COUNT(*) AS n FROM meta WHERE k = 'dcs:nocol'"))[0].n, 1);
+const legacyRun = count(/^PATCH \/channels/);
+reset(); rep = await cron();
+assert.equal(count(/channels/), 0, 'pas de nouvel essai avant 24 h'); assert.equal(rep.legacy, true);
+D.noCol = false;
+await RAW.prepare("UPDATE meta SET at = ? WHERE k = 'dcs:nocol'").bind(Date.now() - 25 * H).run();
+reset(); rep = await cron();
+assert.equal(rep.legacy, false); assert.ok(vols(body(ids()[2])).length > 0, 'volets remis'); assert.equal(rep.err, '');
+step(`volets refusés (400) : ancienne mise en page tout de suite (${legacyRun} modifications), gardée 24 h sans nouvel essai, volets remis ensuite`);
+
+/* 12 ter. saisie sur le site : le site demande la mise à jour (action stockSalon), faite en tâche de fond juste après la réponse */
+const { sha256 } = await import('../src/util.js');
+const SID = 'ab'.repeat(32);
+await RAW.batch([RAW.prepare('INSERT INTO sessions (h, ukey, at) VALUES (?, ?, ?)').bind(await sha256(SID), 'd:1001', Date.now()),
+  RAW.prepare("INSERT INTO meta (k, v, at) VALUES ('war', ?, 0) ON CONFLICT (k) DO NOTHING").bind(JSON.stringify({ n: 120, active: true, start: now - 7 * 24 * H }))]);
+await RAW.prepare('UPDATE piles SET refresh_at = ? WHERE id = ?').bind(Date.now() - 30 * H, IE10).run();   // saisie faite sur le site
+const site = async (action, sid = SID) => {
+  const w = [];
+  const r = await (await worker.fetch(new Request('http://krgg-api.test/', { method: 'POST', body: JSON.stringify({ action, session: sid }) }), env, { waitUntil: p => w.push(p) })).json();
+  await Promise.all(w);
+  return r;
+};
+reset();
+const sr = await site('stockSalon');
+assert.deepEqual(sr, { ok: true, data: { queued: true } });
+assert.equal(count(/^PATCH \/channels/), 1, 'Deadlands modifié aussitôt');
+assert.match(texts(body(ids()[2])).join('\n'), /<a:k_pulse_orange:2> \*\*10\*\*/);
+reset();
+assert.equal((await site('stockSalon')).ok, true); assert.equal(count(/channels/), 0, 'rien de changé : aucun appel');
+assert.equal((await site('stockSalon', 'cd'.repeat(32))).ok, false, 'session inconnue refusée');
+assert.deepEqual(await site('stockSalon', 'pas-une-session'), { ok: false, error: 'auth' });
+step('saisie sur le site : stockSalon remet le salon à jour aussitôt (tâche de fond), rien si rien ne change, session exigée');
+
 /* 13. salon changé : anciens messages supprimés, nouveaux envoyés */
 const env2 = { ...env, STOCK_CHANNEL: CH2 };
 reset(); rep = await cron(env2);
@@ -311,7 +361,7 @@ reset();
 const w = []; await worker.scheduled({}, { ...env, DISCORD_BOT_TOKEN: '' }, { waitUntil: p => w.push(p) }); await Promise.all(w);
 assert.equal(D.calls.length, 0);
 const ping = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env2)).json();
-assert.equal(ping.data.rev, 5); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
+assert.equal(ping.data.rev, 6); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
 assert.ok(!JSON.stringify(ping).includes('jeton-du-bot') && !JSON.stringify(ping).includes(CH2));
 step('aucun réservé : message d’attente ; sans jeton : aucun envoi ; /ping : réglages présents et dernier passage, sans valeur secrète');
 

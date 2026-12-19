@@ -40,7 +40,20 @@ export async function call(action, p = {}) {
   let j;
   try { j = await r.json(); } catch (e) { throw new ApiError('network'); }
   if (!j.ok) throw new ApiError(j.error || 'other');
+  salonPing(action);
   return j.data;
+}
+
+// saisie de stockpile ou d'Engine Room enregistrée : le Worker remet aussitôt le salon Discord à jour (sinon : Cron, 5 min) ;
+// appel à part, sans attendre, un seul pour plusieurs saisies rapprochées
+const SALON_W = [['stock', /^stock(Save|Edit|Refresh|Hex|Delete)$/], ['er', /^er(Create|Edit|Level|Conso|Move|Delete)$/]];
+const SALON_T = {};
+function salonPing(action) {
+  if (!CONFIG.LOGI_API) return;
+  const w = SALON_W.find(x => x[1].test(action));
+  if (!w) return;
+  clearTimeout(SALON_T[w[0]]);
+  SALON_T[w[0]] = setTimeout(() => { call(w[0] + 'Salon').catch(() => {}); }, 1500);
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */

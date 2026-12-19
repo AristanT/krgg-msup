@@ -1,7 +1,8 @@
 // Banc de test : le vrai site dans Chrome sans interface, branché (1) sur le script Google simulé seul (LOGI_API vide),
 // puis (2) sur le Worker dans workerd pour la logistique (LOGI_API rempli). Mêmes données des deux côtés : le texte des pages
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
-// les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2).
+// les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
+// salon Discord demandée juste après une saisie (stockSalon).
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -156,6 +157,10 @@ await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'worker-clics', asyn
     const done = calls.worker.slice(n0).includes('stockRefresh');
     console.log((done ? '✓' : '✗') + ' Liste : bouton refresh -> stockRefresh envoyé au Worker');
     if (!done) BAD++;
+    await page.waitForTimeout(2000);
+    const ping = calls.worker.slice(n0).filter(a => a === 'stockSalon').length;
+    console.log((ping === 1 ? '✓' : '✗') + ` Liste : salon Discord remis à jour juste après la saisie (stockSalon envoyé ${ping} fois au Worker)`);
+    if (ping !== 1) BAD++;
   } else { console.log('✗ Liste : bouton refresh introuvable'); BAD++; }
   await page.screenshot({ path: path.join(OUT, 'worker-clic-refresh.png') });
   const piles = await mf.query("SELECT name, refresh_by FROM piles WHERE refresh_by <> ''");
