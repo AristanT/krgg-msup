@@ -44,9 +44,9 @@ export async function call(action, p = {}) {
   return j.data;
 }
 
-// saisie de stockpile ou d'Engine Room enregistrée : le Worker remet aussitôt le salon Discord à jour (sinon : Cron, 5 min) ;
+// saisie de stockpile, d'Engine Room ou de todolist enregistrée : le Worker remet aussitôt le salon Discord à jour (sinon : Cron, 5 min) ;
 // appel à part, sans attendre, un seul pour plusieurs saisies rapprochées
-const SALON_W = [['stock', /^stock(Save|Edit|Refresh|Hex|Delete)$/], ['er', /^er(Create|Edit|Level|Conso|Move|Delete)$/]];
+const SALON_W = [['stock', /^stock(Save|Edit|Refresh|Hex|Delete)$/], ['er', /^er(Create|Edit|Level|Conso|Move|Delete)$/], ['todo', /^todo(Save|Validate|Undo|Delete)$/]];
 const SALON_T = {};
 function salonPing(action) {
   if (!CONFIG.LOGI_API) return;

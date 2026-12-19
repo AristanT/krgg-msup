@@ -17,7 +17,8 @@
 // Réglages du Worker (Paramètres > Variables et secrets, type Secret) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL.
 // Sans eux, rien n'est envoyé. Table meta : dcs:msgs (messages du salon), dcs:last (dernier passage, visible dans /ping),
 // dcs:emo (emojis du bot), dcs:lock (un passage à la fois), dcs:want (clic arrivé pendant un passage), dcu:<jeton> (à annuler).
-// Le salon des Engine Rooms (salon-er.js) passe par les mêmes fonctions (syncSalon, discordRoute) avec ses propres réglages.
+// Le salon des Engine Rooms (salon-er.js) passe par les mêmes fonctions (syncSalon, discordRoute) avec ses propres réglages, comme
+// celui des todolists (salon-todo.js), qui a aussi des fenêtres de saisie (custom_id skm:…, voir discordRoute).
 // Volets (demande d'Ari du 19 décembre 2026, composant Collapsible de Discord du 17 décembre 2026) : une ville = un volet, titre
 // en texte brut (Discord n'y accepte pas les emojis du bot) avec un rond de couleur Unicode par stockpile, ouvert d'office si un
 // stockpile est rouge, orange ou jamais rafraîchi. Discord refuse un message avec volets (erreur 400) : ancienne mise en page
@@ -412,7 +413,7 @@ export async function syncSalon(env, now, opt, cfg) {
     rep.legacy = !!(nc && now - Number(nc.at) < NOCOL_MS);
     for (let pass = 0, t = now; pass < 2; pass++) {
       const sent = rep.sent;
-      try { await apply(env, run, st, await cfg.target(env, run, t, opt.peek, rep.legacy), rep); }
+      try { const msgs = await cfg.target(env, run, t, opt.peek, rep.legacy); if (msgs.extra) Object.assign(rep, msgs.extra); await apply(env, run, st, msgs, rep); }
       catch (err) {
         if (rep.legacy || !refused(err)) throw err;
         console.warn(cfg.label + ' : volets refusés par Discord (' + String(err.message).slice(0, 160) + '), ancienne mise en page pendant 24 h');
@@ -532,7 +533,9 @@ async function handle(env, run, i, now) {
 }
 
 // POST /discord : clic transmis par le relais, signature de Discord vérifiée ; le salon est mis à jour après la réponse.
-// extra : autres salons [{ re, handle(env, run, i, now), sync(env, now, opt) }] (Engine Rooms : custom_id skr:er:… et sku:er:…)
+// extra : autres salons [{ re, handle(env, run, i, now), sync(env, now, opt), modal? }] (Engine Rooms : custom_id skr:er:… et sku:er:… ;
+// todolists : skr:td:…, sku:td:… et skm:td:…). Bouton skm: (type 3) : fenêtre de saisie rendue tout de suite par modal(env, i, now),
+// que le relais renvoie telle quelle à Discord (réponse type 9) ; saisie envoyée (type 5, même custom_id) : comme un clic.
 export async function discordRoute(env, request, ctx, extra = []) {
   const body = await request.text(), now = Date.now();
   const sig = request.headers.get('X-Signature-Ed25519'), stamp = request.headers.get('X-Signature-Timestamp');
@@ -541,7 +544,14 @@ export async function discordRoute(env, request, ctx, extra = []) {
   let i;
   try { i = JSON.parse(body); } catch (e) { return new Response('bad request', { status: 400 }); }
   const cid = String((i.data || {}).custom_id || ''), x = extra.find(h => h.re.test(cid));
-  if (i.type !== 3 || i.guild_id !== GUILD || i.application_id !== APP || !/^sk[ru]:/.test(cid)) return new Response('ignored', { status: 400 });
+  const kind = (i.type === 3 && /^sk[rum]:/.test(cid)) || (i.type === 5 && /^skm:/.test(cid));
+  if (!kind || i.guild_id !== GUILD || i.application_id !== APP || (cid.startsWith('skm:') && !(x && x.modal))) return new Response('ignored', { status: 400 });
+  if (i.type === 3 && cid.startsWith('skm:')) {
+    let m;
+    try { m = await x.modal(env, i, now); }
+    catch (err) { console.error('fenêtre du salon : ' + (err && err.stack || err)); m = { type: 4, data: { flags: EPH, content: T[langFor(i)].err, allowed_mentions: { parse: [] } } }; }
+    return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/json' } });
+  }
   const run = runOf();
   let changed = false;
   try { changed = x ? await x.handle(env, run, i, now) : await handle(env, run, i, now); }

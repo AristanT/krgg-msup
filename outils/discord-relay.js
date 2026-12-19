@@ -20,6 +20,9 @@
 //    le compte (membre validé du site), note le refresh et répond. krgg-api muet : message d'erreur à la place de « réfléchit… ».
 //    Liaison obligatoire (Cloudflare refuse qu'un Worker appelle un autre Worker du même compte par son adresse, erreur 1042) :
 //    krgg-relais > Paramètres > Liaisons > Ajouter > Liaison de service, nom de variable LOGI, service krgg-api.
+//    Même chose pour les salons des Engine Rooms (skr:er:…) et des todolists (skr:td:…, sku:td:…). Todolists, fenêtres de saisie
+//    (custom_id skm:…, relais 4) : le bouton demande la fenêtre à krgg-api et la renvoie telle quelle à Discord (réponse type 9,
+//    sous 3 s) ; la saisie envoyée (type 5) est transmise comme un clic (« réfléchit… » privé, puis réponse de krgg-api).
 //
 // Installation du relais (déjà faite le 14/12/2026) : Workers & Pages > krgg-relais > Modifier le code > tout remplacer par ce fichier > Déployer.
 // Variables et secrets du Worker (Paramètres > Variables et secrets ; « Secret » pour les valeurs secrètes) :
@@ -36,7 +39,7 @@
 const GUILD = '815567975603109909';                        // serveur Discord KRGG
 const APP = '1580670637133795526';                         // application Discord « KRGG HOME »
 const SITE = 'https://aristant.github.io/krgg-msup/';
-const LOGI = 'https://krgg-api.corentin210698c.workers.dev';   // Worker de la logistique : salon des stockpiles (clics skr:, sku:)
+const LOGI = 'https://krgg-api.corentin210698c.workers.dev';   // Worker de la logistique : salons Discord (clics skr:, sku:, skm:)
 const SCRIPT = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // js/config.js
 const DAPI = 'https://discord.com/api/v10';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
@@ -202,8 +205,9 @@ async function relay(req, env) {
 
 /* ---------- 2. commandes Discord ---------- */
 // à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026) ; 3 : bouton « Publier dans le
-// salon », /stock compact, icône de /tech en taille moyenne (19 décembre 2026)
-const RELAY_REV = 3;
+// salon », /stock compact, icône de /tech en taille moyenne (19 décembre 2026) ; 4 : fenêtres de saisie du salon des todolists
+// (skm:, 19 décembre 2026)
+const RELAY_REV = 4;
 let PUB = null;
 async function verify(env, sig, stamp, body) {
   const hex = String(env.DISCORD_PUBLIC_KEY || '').trim();
@@ -236,11 +240,12 @@ async function interactions(req, env, ctx) {
   let i;
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
-  // salon des stockpiles : clic transmis à krgg-api avec sa signature (krgg-api vérifie tout : signature, serveur, compte)
-  const cid = i.type === 3 ? String((i.data || {}).custom_id || '') : '';
-  if (/^sk[ru]:/.test(cid)) {
+  // salons tenus par krgg-api : clic transmis avec sa signature (krgg-api vérifie tout : signature, serveur, compte)
+  const cid = i.type === 3 || i.type === 5 ? String((i.data || {}).custom_id || '') : '';
+  if (i.type === 3 && cid.startsWith('skm:')) return json(await windowOf(req, env, body, i));   // fenêtre de saisie : celle de krgg-api
+  if (/^sk[rum]:/.test(cid)) {
     ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
-    return json(cid.startsWith('skr:') ? { type: 5, data: { flags: 64 } } : { type: 6 });   // menu : « réfléchit… » privé ; Annuler : mise à jour
+    return json(cid.startsWith('sku:') ? { type: 6 } : { type: 5, data: { flags: 64 } });   // menu, bouton, saisie : « réfléchit… » privé ; Annuler : mise à jour
   }
   const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
   const open = OPEN.has(name), why = open ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
@@ -266,6 +271,19 @@ async function salon(req, env, body, i) {
     if (!ok) console.error('krgg-api /discord ' + r.status + (env.LOGI ? '' : ' (liaison de service LOGI absente)'), (await r.text()).slice(0, 200));
   } catch (e) { console.error('krgg-api /discord', e && e.message); }
   if (!ok) await new Reply(i, true).send(errMsg(langFor(i), 'other'));   // menu : à la place de « réfléchit… » ; Annuler : à la place de la réponse
+}
+
+// fenêtre de saisie (bouton skm: du salon des todolists) : demandée à krgg-api et renvoyée telle quelle (Discord attend 3 s au plus) ;
+// krgg-api muet ou trop lent : message d'erreur privé
+async function windowOf(req, env, body, i) {
+  try {
+    const q = new Request(LOGI + '/discord', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': UA,
+      'X-Signature-Ed25519': req.headers.get('X-Signature-Ed25519') || '', 'X-Signature-Timestamp': req.headers.get('X-Signature-Timestamp') || '' } });
+    const r = await Promise.race([env.LOGI && env.LOGI.fetch ? env.LOGI.fetch(q) : fetch(q), new Promise(ok => setTimeout(() => ok(null), 2500))]);
+    if (r && r.ok) { const j = await r.json(); if (j && (j.type === 9 || j.type === 4)) return j; }
+    else console.error('krgg-api /discord (fenêtre) ' + (r ? r.status : 'trop lent'));
+  } catch (e) { console.error('krgg-api /discord (fenêtre)', e && e.message); }
+  return { type: 4, data: { flags: 64, content: T[langFor(i)].err.other, allowed_mentions: { parse: [] } } };
 }
 
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };

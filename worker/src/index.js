@@ -6,17 +6,20 @@
 //   GET  /ping    installation : version (v, rev), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
 //   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
 //                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs) ;
-//                 stockSalon et erSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js)
+//                 stockSalon, erSalon et todoSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js)
 //   POST /google  appels du script Google, clé LOGI_KEY :
 //                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
 //                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
 //                 { read: 'stock' } stockpiles, objectifs et types d'hexagone pour le bot Discord /stock (stockData_ de Code.gs)
-//   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler) et des Engine Rooms (menu
-//                 « Noter un plein », bouton Annuler), transmis par le relais krgg-relais avec la signature de Discord (salon.js, salon-er.js)
-// Cron (wrangler.jsonc, toutes les 5 min) : messages des deux salons à jour, appels réseau partagés (chacun passe en premier un coup sur deux).
+//   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler), des Engine Rooms (menu
+//                 « Noter un plein », bouton Annuler) et des todolists (Valider, fenêtres de saisie, Annuler), transmis par le relais
+//                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js)
+// Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
+// sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js).
 // Secret du Worker (Paramètres > Variables et secrets, type Secret) : LOGI_KEY, la même que la propriété LOGI_KEY du script (fonction logiCle()).
 // Salon Discord des stockpiles (type Secret aussi) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (voir salon.js) ;
-// salon des Engine Rooms : ENGINE_CHANNEL en plus, un autre salon (voir salon-er.js).
+// salon des Engine Rooms : ENGINE_CHANNEL en plus, un autre salon (voir salon-er.js) ; salon des todolists : TODO_CHANNEL (variable
+// de wrangler.jsonc, pas secrète, voir salon-todo.js).
 // Offre gratuite : 100 000 requêtes par jour pour le compte, 10 ms de calcul par requête (l'attente de D1 et du réseau ne compte pas).
 
 import { E, Raw } from './util.js';
@@ -29,6 +32,7 @@ import { engine } from './engine.js';
 import { importStep } from './import.js';
 import { syncChannel, discordRoute, lastSync, ready, runOf, CALLS } from './salon.js';
 import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-er.js';
+import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
@@ -37,8 +41,9 @@ export const V = 'etape-2';
 // 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026) ;
 // 5 : sessions mal formées refusées sans rien lire, frein sur les sessions inconnues refusées (auth.js, 19 décembre 2026) ;
 // 6 : volets dans les salons Discord (une ville = un volet, « Stock suffisant ») et salons remis à jour juste après une saisie du
-// site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026)
-export const REV = 7;
+// site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026) ;
+// 8 : salon Discord des todolists (salon-todo.js, action todoSalon, fenêtres de saisie skm:, 19 décembre 2026)
+export const REV = 8;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -48,9 +53,10 @@ function reply(out) {
   return send(JSON.stringify(out));
 }
 
-// salon Discord remis à jour à la demande du site, juste après une saisie (stockSalon : stockpiles, erSalon : Engine Rooms) ;
+// salon Discord remis à jour à la demande du site, juste après une saisie (stockSalon : stockpiles, erSalon : Engine Rooms,
+// todoSalon : todolists) ;
 // appel à part de la saisie : chacun garde ses 10 ms de calcul (offre gratuite). Passage en cours : il repasse à la fin.
-const SALON = { stockSalon: syncChannel, erSalon: syncEngineChannel };
+const SALON = { stockSalon: syncChannel, erSalon: syncEngineChannel, todoSalon: syncTodoChannel };
 
 // appel du site : mêmes étapes que route_ du script (session, compte validé, puis l'outil)
 // ctx : tâche de fond du Worker (le salon continue même si la page se ferme), absente dans les bancs de test
@@ -87,7 +93,8 @@ async function body(request) {
 async function salonInfo(env) {
   const has = k => !!String(env[k] || '').trim();
   return { ready: ready(env), token: has('DISCORD_BOT_TOKEN'), pub: has('DISCORD_PUBLIC_KEY'), channel: has('STOCK_CHANNEL'), last: env.DB ? await lastSync(env) : null,
-    engine: { ready: erReady(env), channel: has('ENGINE_CHANNEL'), last: env.DB ? await lastEngineSync(env) : null } };
+    engine: { ready: erReady(env), channel: has('ENGINE_CHANNEL'), last: env.DB ? await lastEngineSync(env) : null },
+    todo: { ready: todoReady(env), channel: has('TODO_CHANNEL'), last: env.DB ? await lastTodoSync(env) : null } };
 }
 
 export default {
@@ -96,7 +103,7 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     if (path === '/ping') return send(JSON.stringify({ ok: true, data: { name: 'krgg-api', v: V, rev: REV, db: !!env.DB, key: !!String(env.LOGI_KEY || '').trim(), salon: await salonInfo(env) } }));
     if (path === '/discord' && request.method === 'POST') {
-      try { await schema(env); return await discordRoute(env, request, ctx, [ER_CLICKS]); }
+      try { await schema(env); return await discordRoute(env, request, ctx, [ER_CLICKS, TODO_CLICKS]); }
       catch (err) { console.error('krgg-api /discord : ' + (err && err.stack || err)); return new Response('error', { status: 500 }); }
     }
     if (request.method !== 'POST') return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
@@ -116,13 +123,14 @@ export default {
     }
     return reply(out);
   },
-  // Cron (toutes les 5 min) : salons Discord des stockpiles et des Engine Rooms, CALLS appels réseau pour les deux (offre gratuite :
-  // 50 par appel du Worker) ; chacun passe en premier un coup sur deux, pour qu'un gros envoi de l'un ne bloque pas l'autre
+  // Cron (toutes les 5 min) : salons Discord des stockpiles, des Engine Rooms et des todolists, CALLS appels réseau pour les trois
+  // (offre gratuite : 50 par appel du Worker) ; chacun passe en premier un coup sur trois, pour qu'un gros envoi de l'un ne bloque
+  // pas les autres ; todolists : seulement s'il y a quelque chose à faire (todoCron)
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await schema(env);
-      const run = runOf(CALLS), list = [syncChannel, syncEngineChannel];
-      if (Math.floor(Date.now() / 3e5) % 2) list.reverse();
+      const run = runOf(CALLS), all = [syncChannel, syncEngineChannel, todoCron], k = Math.floor(Date.now() / 3e5) % 3;
+      const list = [...all.slice(k), ...all.slice(0, k)];
       for (const f of list) await f(env, Date.now(), { run }).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
     })().catch(err => console.error('krgg-api cron : ' + (err && err.stack || err))));
   }

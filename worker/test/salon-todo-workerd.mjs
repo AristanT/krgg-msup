@@ -1,0 +1,121 @@
+// Salon Discord des todolists dans workerd (le moteur de Cloudflare) avec une vraie base D1 locale : données du site (stock.json,
+// couts.json) chargées par le Worker, requêtes du passage (empreinte, todolists envoyées et terminées), clic Valider signé,
+// fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping. API Discord simulée par un petit serveur local.
+// Lancer : node worker/test/salon-todo-workerd.mjs
+import assert from 'node:assert/strict';
+import { flat } from './volets.mjs';
+import http from 'node:http';
+import { start } from './miniflare.mjs';
+
+const APP = '1580670637133795526', GUILD = '815567975603109909', CT = '1447588913366437980';
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+
+/* ---------- Discord simulé ---------- */
+const D = { msgs: new Map(), order: [], calls: [], eph: [], next: 9000 };
+const srv = http.createServer((req, res) => {
+  let b = '';
+  req.on('data', c => { b += c; });
+  req.on('end', () => {
+    const p = req.url.replace(/^\/api\/v10/, '').replace(/\?.*$/, ''), m = req.method, body = b ? JSON.parse(b) : null;
+    D.calls.push(m + ' ' + p);
+    const send = (o, st = 200) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(o === null ? '' : JSON.stringify(o)); };
+    if (p.startsWith('/webhooks/')) { D.eph.push({ m, p, body }); return send({ id: 'e1' }); }
+    if (req.headers.authorization !== 'Bot jeton') return send({ message: '401' }, 401);
+    if (p === `/applications/${APP}/emojis`) return send(m === 'GET' ? { items: [] } : { message: 'non' }, m === 'GET' ? 200 : 400);
+    const mm = p.match(/^\/channels\/(\d+)\/messages(?:\/(\w+))?$/);
+    if (!mm || mm[1] !== CT) return send({ message: 'inattendu ' + p }, 400);
+    if (m === 'GET') return send(D.order.slice().reverse().map(id => ({ id, author: { id: APP }, components: D.msgs.get(id).components })));
+    if (m === 'POST') { const id = String(D.next++); D.msgs.set(id, body); D.order.push(id); return send({ id }); }
+    if (!D.msgs.has(mm[2])) return send({ message: 'Unknown Message' }, 404);
+    if (m === 'PATCH') { D.msgs.set(mm[2], body); return send({ id: mm[2] }); }
+    if (m === 'DELETE') { D.msgs.delete(mm[2]); D.order = D.order.filter(x => x !== mm[2]); return send(null, 204); }
+    send({ message: '?' }, 400);
+  });
+});
+await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+const vars = { DISCORD_BOT_TOKEN: 'jeton', DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey('raw', kp.publicKey)), TODO_CHANNEL: CT,
+  DISCORD_API: `http://127.0.0.1:${srv.address().port}/api/v10` };
+const mf = await start({ KEY: 'cle', outbound: async () => null, vars });
+let ok = 0;
+const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
+const cron = () => mf.raw('/__cron', 'POST', '', 0, 0);
+const kids = id => D.msgs.get(id).components[0].components;
+const top = id => kids(id).filter(c => c.type === 10).map(c => c.content).join('\n');
+const vols = id => kids(id).filter(c => c.type === 24).flatMap(c => c.items);
+const waitFor = async (f, what) => { for (let k = 0; k < 100; k++) { if (f()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error('attendu : ' + what); };
+const q = s => mf.query(s);
+async function post(i) {
+  const b = JSON.stringify(i), stamp = String(Math.floor(Date.now() / 1000));
+  const sig = hex(await crypto.subtle.sign('Ed25519', kp.privateKey, new TextEncoder().encode(stamp + b)));
+  const r = await fetch(mf.url + '/discord', { method: 'POST', body: b, headers: { 'X-Signature-Ed25519': sig, 'X-Signature-Timestamp': stamp } });
+  return { status: r.status, text: await r.text() };
+}
+const member = uid => ({ user: { id: uid, username: 'u' + uid, global_name: 'Vosk' }, roles: [] });
+
+try {
+  /* 1. Cron, base vide : message d'attente */
+  await cron();
+  assert.equal(D.order.length, 1); assert.match(top(D.order[0]), /Aucune todolist en cours/);
+  step('Cron dans workerd : tables créées, message d’attente du salon des todolists');
+
+  /* 2. une todolist craft envoyée (150 caisses de filtres en Factory) : volets, barre, « Quand valider ? » */
+  const now = Date.now();
+  await q(`INSERT INTO todos (id, ttype, title, note, state, src, dst, place, lines, created_at, created_by, updated_at, updated_by, sent_at, done_at, war, ver) VALUES
+    ('T1', 'craft', 'Gaz pour le front', '', 'open', '', '', '', '${JSON.stringify([{ key: 'GasMaskFilter:c', n: 150, fac: true, mpf: false, urgent: true }, { key: 'RifleAmmo:c', n: 27, mpf: true, fac: false }])}',
+    ${now - 60000}, 'd:3001', ${now - 60000}, 'd:3001', ${now - 60000}, 0, 120, 0)`);
+  await q(`INSERT INTO meta (k, v, at) VALUES ('users', '${JSON.stringify([['d:3001', 'Ari', 'admin']])}', 0), ('war', '${JSON.stringify({ n: 120, active: true })}', 0)`);
+  D.calls = [];
+  await cron();
+  assert.equal(D.order.length, 1, 'message d’attente réutilisé');
+  const t = top(D.order[0]).split('\n');
+  assert.match(t[0], /^## 📋 Gaz pour le front$/);
+  assert.match(t[1], /^`▱{10}` \*\*0 %\*\* · 0 \/ 177 caisses · 0 \/ 41 commandes$/);
+  assert.equal(t[3], '**Quand valider ?** Dès que tu lances la commande à la MPF ou à la Factory.');
+  assert.deepEqual(vols(D.order[0]).map(v => v.description), ['0 / 38 commandes · 0 / 150 caisses · Factory · urgent', '0 / 3 commandes · 0 / 27 caisses · MPF']);
+  step('Cron : todolist envoyée affichée (données du site chargées dans workerd, empreinte lue dans la vraie D1)');
+
+  /* 3. clic Valider signé : validation dans la vraie D1, réponse privée, salon mis à jour après la réponse */
+  const cid = vols(D.order[0])[0].components[1].components[0].custom_id;
+  D.calls = []; D.eph = [];
+  let r = await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: cid, component_type: 2 }, member: member('2001') });
+  assert.equal(r.status, 200);
+  let v = await q("SELECT list, line, q, email, pseudo, typeof(at) AS t FROM vals");
+  assert.deepEqual(v, [{ list: 'T1', line: 'GasMaskFilter:c', q: 4, email: 'd:2001', pseudo: 'Vosk', t: 'integer' }]);
+  assert.match(JSON.stringify(D.eph[0].body), /Commande 1 validée · Filtre de Masque à Gaz/);
+  await waitFor(() => D.calls.some(c => c.startsWith('PATCH /channels/' + CT)), 'salon mis à jour');
+  assert.equal(vols(D.order[0])[0].description, '1 / 38 commandes · 4 / 150 caisses · Factory · urgent');
+  step('clic dans workerd : signature, validation au nom Discord, réponse privée, volet à jour');
+
+  /* 4. fenêtre rendue tout de suite (réponse JSON type 9), puis saisie « 2 » (2 commandes) */
+  const m = vols(D.order[0])[0].components[1].components[1].custom_id;
+  r = await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: m, component_type: 2 }, member: member('2001') });
+  const w = JSON.parse(r.text);
+  assert.equal(w.type, 9); assert.equal(w.data.title, 'Filtre de Masque à Gaz'); assert.equal(w.data.components[0].component.max_length, 2);
+  D.eph = [];
+  r = await post({ type: 5, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: m, components: [{ type: 18, component: { type: 4, custom_id: 'n', value: '2' } }] }, member: member('2001') });
+  v = await q("SELECT q FROM vals ORDER BY rowid");
+  assert.deepEqual(v.map(x => x.q), [4, 8]);
+  assert.match(JSON.stringify(D.eph[0].body), /2 commandes validées/);
+  step('fenêtre de saisie immédiate (type 9) et saisie d’un nombre dans workerd');
+
+  /* 5. Annuler ; Cron calme ensuite ; /ping */
+  const undo = D.eph[0].body.components[0].components.find(c => c.type === 1).components[0].custom_id;
+  D.eph = [];
+  await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: undo, component_type: 2 }, member: member('2001') });
+  assert.deepEqual((await q("SELECT q FROM vals")).map(x => x.q), [4]);
+  await waitFor(() => vols(D.order[0])[0].description.startsWith('1 / 38'), 'salon remis');
+  await new Promise(r2 => setTimeout(r2, 300));
+  D.calls = [];
+  await cron();
+  assert.equal(D.calls.filter(c => c.includes('/channels/')).length, 0, 'Cron calme : rien de changé');
+  const ping = JSON.parse(await mf.raw('/ping', 'GET'));
+  assert.equal(ping.data.rev, 8); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
+  assert.ok(!JSON.stringify(ping).includes('jeton'));
+  step('Annuler dans workerd ; Cron calme ensuite (aucun message touché) ; /ping : salon des todolists prêt, sans valeur secrète');
+} finally {
+  await mf.stop();
+  srv.close();
+}
+void flat;
+console.log(`\n${ok} étapes, 0 échec (workerd)`);

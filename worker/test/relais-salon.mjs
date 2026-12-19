@@ -55,4 +55,30 @@ r = await send({ ...click('stk:x'), member: { user: { id: '1001' }, roles: [] } 
 assert.equal(got.length, 0);
 assert.equal(r.j.type, 4, 'autres boutons : règles du relais inchangées (rang d’officier vérifié)');
 step('autres clics : pas transmis, règles inchangées');
+/* salon des todolists (relais 4) : bouton Valider comme un clic ; fenêtre de saisie demandée à krgg-api et renvoyée telle quelle ;
+   saisie envoyée (type 5) transmise comme un clic ; krgg-api muet ou trop lent : message d'erreur privé à la place de la fenêtre */
+got = []; out.length = 0;
+r = await send(click('skr:td:v:T1:0:0:0'));
+assert.deepEqual(r.j, { type: 5, data: { flags: 64 } }); assert.equal(got.length, 1);
+const MODAL = { type: 9, data: { custom_id: 'skm:td:n:T1:0:0', title: 'Filtre de Masque à Gaz', components: [{ type: 18, label: 'Commandes lancées', component: { type: 4, custom_id: 'n', style: 1 } }] } };
+const envM = { ...env, LOGI: { fetch: async (req) => { got.push({ url: req.url, body: await req.text(), sig: req.headers.get('X-Signature-Ed25519') }); return new Response(JSON.stringify(MODAL), { status: 200, headers: { 'Content-Type': 'application/json' } }); } } };
+got = [];
+r = await send(click('skm:td:n:T1:0:0'), envM);
+assert.deepEqual(r.j, MODAL, 'fenêtre de krgg-api renvoyée telle quelle (réponse type 9)');
+assert.equal(got.length, 1); assert.equal(got[0].body, r.b); assert.equal(got[0].sig, r.sig);
+got = [];
+const sub = { ...click('skm:td:n:T1:0:0'), type: 5, data: { custom_id: 'skm:td:n:T1:0:0', components: [{ type: 18, component: { type: 4, custom_id: 'n', value: '3' } }] } };
+r = await send(sub);
+assert.deepEqual(r.j, { type: 5, data: { flags: 64 } }, 'saisie : « réfléchit… » privé'); assert.equal(got.length, 1); assert.equal(got[0].body, r.b);
+got = []; out.length = 0;
+r = await send(click('sku:td:V1'));
+assert.deepEqual(r.j, { type: 6 }); assert.equal(got.length, 1);
+const slow = { ...env, LOGI: { fetch: () => new Promise(ok => setTimeout(() => ok(new Response('{}')), 4000)) } };
+const t0 = Date.now();
+r = await send(click('skm:td:n:T1:0:0'), slow);
+assert.ok(Date.now() - t0 < 3500, 'réponse avant 3 s'); assert.equal(r.j.type, 4); assert.equal(r.j.data.flags, 64);
+r = await send(click('skm:td:n:T1:0:0'), { ...env, LOGI: { fetch: async () => new Response('error', { status: 500 }) } });
+assert.equal(r.j.type, 4); assert.match(r.j.data.content, /Erreur|erreur/);
+step('todolists : Valider transmis, fenêtre de krgg-api renvoyée telle quelle, saisie transmise, Annuler ; krgg-api lent ou en erreur : message privé avant 3 s');
+
 console.log(`\n${ok} étapes, 0 échec`);

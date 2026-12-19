@@ -70,7 +70,7 @@ step('me', 'ari', 'me', {}, { expect: true });
 step('history', 'vosk', 'history', {}, { expect: true });
 step('action inconnue tech', 'vosk', 'techFoo', {}, { expect: 'unknown_action' });
 // sec : repère des corrections de sécurité (19/12/2026, banc securite.mjs), absent de l'ancien script
-{ const g = B.get(1); if (g.sec !== 1) fail('doGet de B sans sec'); const gb = { ...g }; delete gb.sec; eq('doGet identique (hors sec)', A.get(1), gb); }
+{ const g = B.get(1); if (g.sec !== 1) fail('doGet de B sans sec'); const gb = { ...g }; delete gb.sec; delete gb.msup; eq('doGet identique (hors sec et msup)', A.get(1), gb); }
 eq('onglet Tech identique', sheetRows(A, 'Tech'), sheetRows(B, 'Tech'));
 
 /* ---------------- 2) techTier (nouveau script) ---------------- */

@@ -1,6 +1,7 @@
 // Todolists : portage de la partie « Todolists » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
 // Créées par les admins (brouillon puis envoyée), vues et validées par tous les membres ; terminée quand tout est fait,
 // affichée encore 30 min puis masquée (gardée dans la base).
+// Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
 import { db, all } from './db.js';
@@ -9,10 +10,10 @@ import { scope } from './stock.js';
 
 const TODO_TYPES = ['craft', 'farm', 'move'];
 const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
-const TODO_SHOW_DONE = 30 * 6e4;
+export const TODO_SHOW_DONE = 30 * 6e4;
 const RETRY = 8;
 
-function todoOf(r) {
+export function todoOf(r) {
   return {
     id: String(r.id), type: String(r.ttype), title: String(r.title || ''), note: String(r.note || ''), state: String(r.state || 'draft'),
     from: String(r.src || ''), to: String(r.dst || ''), place: String(r.place || ''), lines: arr(r.lines),
@@ -20,7 +21,7 @@ function todoOf(r) {
     sentAt: Number(r.sent_at) || 0, doneAt: Number(r.done_at) || 0, war: Number(r.war) || 0, ver: Number(r.ver) || 0
   };
 }
-const valOf = r => ({ id: String(r.id), list: String(r.list), line: String(r.line), q: Number(r.q) || 0, at: Number(r.at) || 0, email: String(r.email || ''), pseudo: String(r.pseudo || '') });
+export const valOf = r => ({ id: String(r.id), list: String(r.list), line: String(r.line), q: Number(r.q) || 0, at: Number(r.at) || 0, email: String(r.email || ''), pseudo: String(r.pseudo || '') });
 
 const TCOLS = ['ttype', 'title', 'note', 'state', 'src', 'dst', 'place', 'lines', 'created_at', 'created_by', 'updated_at', 'updated_by', 'sent_at', 'done_at', 'war'];
 const tvals = x => [x.type, x.title, x.note, x.state, x.from, x.to, x.place, JSON.stringify(x.lines), x.createdAt || 0, x.createdBy || '', x.updatedAt || 0,
@@ -29,9 +30,9 @@ const insertTodo = (d, x) => d.prepare(`INSERT INTO todos (id, ${TCOLS.join(', '
 const updateTodo = (d, x) => d.prepare(`UPDATE todos SET ${TCOLS.map(c => c + ' = ?').join(', ')}, ver = ver + 1 WHERE id = ? AND ver = ?`).bind(...tvals(x), x.id, x.ver);
 
 // quantité à atteindre : caisses (craft, move), ressource à ramener (farm, calculée par le site à la création)
-const todoTarget = (x, l) => (x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0);
+export const todoTarget = (x, l) => (x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0);
 
-function todoDone(x, vals) {
+export function todoDone(x, vals) {
   const done = {};
   vals.forEach(v => { if (v.list === x.id) done[v.line] = (done[v.line] || 0) + v.q; });
   return done;
@@ -72,7 +73,7 @@ export async function todo(env, c, a, req, now) {
   throw E('unknown_action');
 }
 
-async function lists(d) {
+export async function lists(d) {
   const [tr, vr] = await d.batch([d.prepare('SELECT * FROM todos ORDER BY rowid'), d.prepare('SELECT * FROM vals ORDER BY rowid')]);
   return { lists: (tr.results || []).map(todoOf), vals: (vr.results || []).map(valOf) };
 }
@@ -174,27 +175,38 @@ async function todoDelete(env, c, req) {
 // un joueur déclare ce qu'il a fait : caisses lancées (craft), déplacées (move), ressource ramenée (farm)
 async function todoValidate(env, c, req, now) {
   const q = Math.round(num(req.q, 1, 1e9));
-  const line = str(req.line, 1, 80);
-  const d = db(env), u = c.u;
-  const x = await find(d, req.id);
+  const s = await addVal(env, c.u, req.id, str(req.line, 1, 80), q, now);
+  return todoPub(s.x, s.vals, c.u, whoOf(c.names));
+}
+// validation notée au nom de u ({ email, pseudo }) : site et salon Discord ; rend la todolist à jour, ses validations et l'identifiant de la nouvelle
+export async function addVal(env, u, id, line, q, now) {
+  const d = db(env);
+  const x = await find(d, id);
   if (x.state === 'draft') throw E('not_found');
   if (!x.lines.some(l => l.key === line)) throw E('not_found');
+  const vid = newId('V', now);
   const res = await d.batch([
-    d.prepare('INSERT INTO vals (id, list, line, q, at, email, pseudo) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(newId('V', now), x.id, line, q, now, u.email, u.pseudo),
+    d.prepare('INSERT INTO vals (id, list, line, q, at, email, pseudo) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(vid, x.id, line, q, now, u.email, u.pseudo),
     d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
   ]);
   const s = await settle(d, x, (res[1].results || []).map(valOf), now);
   if (!s.x) throw E('not_found');
-  return todoPub(s.x, s.vals, u, whoOf(c.names));
+  return { x: s.x, vals: s.vals, vid };
 }
 
 // annuler une validation : la sienne, ou n'importe laquelle pour un admin
 async function todoUndo(env, c, req, now) {
-  const d = db(env), u = c.u;
-  const r = await d.prepare('SELECT * FROM vals WHERE id = ?').bind(String(req.id || '')).first();
+  const u = c.u;
+  const s = await dropVal(env, req.id, now, v => { if (v.email !== u.email && u.role !== 'admin') throw E('forbidden'); });
+  return s.x ? todoPub(s.x, s.vals, u, whoOf(c.names)) : true;
+}
+// validation retirée si check(v) ne lève pas d'erreur (site : la sienne ou admin ; Discord : la sienne, 10 min) ; rend { v, x, vals }
+export async function dropVal(env, vid, now, check) {
+  const d = db(env);
+  const r = await d.prepare('SELECT * FROM vals WHERE id = ?').bind(String(vid || '')).first();
   if (!r) throw E('not_found');
   const v = valOf(r);
-  if (v.email !== u.email && u.role !== 'admin') throw E('forbidden');
+  check(v);
   const res = await d.batch([
     d.prepare('DELETE FROM vals WHERE id = ?').bind(v.id),
     d.prepare('SELECT * FROM todos WHERE id = ?').bind(v.list),
@@ -202,8 +214,7 @@ async function todoUndo(env, c, req, now) {
   ]);
   if (!(res[0].meta && res[0].meta.changes)) throw E('not_found');
   const t = (res[1].results || [])[0];
-  if (!t) return true;
+  if (!t) return { v, x: null, vals: [] };
   const s = await settle(d, todoOf(t), (res[2].results || []).map(valOf), now);
-  if (!s.x) return true;
-  return todoPub(s.x, s.vals, u, whoOf(c.names));
+  return { v, x: s.x, vals: s.vals };
 }

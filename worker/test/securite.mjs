@@ -1,6 +1,6 @@
 // Banc de sécurité (19 décembre 2026) : corrections de l'audit de sécurité, rejouées sans réseau.
 //   1. Worker krgg-api : session mal formée refusée sans rien lire ; frein sur les sessions inconnues (par adresse, en tout, rafale,
-//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 7
+//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 8
 //   2. Script principal : session mal formée refusée sans lire propriétés ni cache ; « me » donne l'identifiant stable du compte ;
 //      au plus 6 sessions par compte ; appel de l'ancien site vérifié avant d'être transmis au Worker
 //   3. Script Intel : auteur reconnu par l'identifiant du compte (pseudo copié : refusé), groupe d'avant réservé aux admins,
@@ -51,7 +51,7 @@ const many = async (n, from, ip) => { const out = []; for (let i = 0; i < n; i++
 const all = (list, code) => list.every(x => !x.ok && x.error === code);
 
 let r = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env)).json();
-ok(r.ok && r.data.rev === 7, '/ping : rev 7');
+ok(r.ok && r.data.rev === 8, '/ping : rev 8');
 r = await W(USERS.vosk[0], '198.51.100.1');
 ok(r.ok && google === 1, 'membre : session vérifiée par Google au premier appel');
 google = 0;
@@ -353,7 +353,7 @@ ok(await ping(relay, 0) === '200 {"type":1}' && await ping(relay, -240) === '200
 ok(await ping(relay, -360) === '401 stale' && await ping(relay, 360) === '401 stale', 'signée mais vieille de 6 min (ou datée de 6 min dans le futur) : refusée');
 ok(await ping(relay, 0, { ts: 'abc' }) === '401 stale', 'signée avec une date illisible : refusée');
 ok(await ping(relay, 0, { badSig: true }) === '401 invalid request signature', 'mauvaise signature : refusée');
-ok(await (await relay.fetch(new Request('https://krgg-relais.test/interactions'), envR, { waitUntil() {} })).text() === 'KRGG HOME (relais 3)', 'GET de /interactions : numéro du relais (3)');
+ok(await (await relay.fetch(new Request('https://krgg-relais.test/interactions'), envR, { waitUntil() {} })).text() === 'KRGG HOME (relais 4)', 'GET de /interactions : numéro du relais (4)');
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'krgg-relais-'));
   fs.writeFileSync(path.join(tmp, 'avant.mjs'), before('outils/discord-relay.js'));

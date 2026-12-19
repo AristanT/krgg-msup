@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-19',
     fr: {
+      t: 'Todolists sur Discord',
+      p: [
+        'Les todolists envoyées apparaissent dans le salon Discord des todolists : un volet par objet avec sa barre d’avancement, et la barre de toute la todolist en haut.',
+        'On valide depuis Discord : « Valider la commande » ou « Plusieurs… » pour le craft, « Noter un dépôt… » pour le farm, « Noter un déplacement… » pour un déplacement (on tape le nombre). Tout le serveur peut valider ; Annuler pendant 10 min.',
+        'En haut de chaque todolist, quand valider : craft dès que la commande est lancée, farm dès que les caisses sont déposées dans la stockpile, déplacement dès que les caisses sont arrivées.',
+        'Les grosses todolists continuent sur plusieurs messages à la suite ; site et Discord restent à jour l’un avec l’autre.'
+      ]
+    },
+    en: {
+      t: 'To-do lists on Discord',
+      p: [
+        'Sent to-do lists now show up in the Discord to-do channel: one collapsible section per item with its progress bar, and the progress bar of the whole list at the top.',
+        'Validate from Discord: “Valider la commande” (validate order) or “Plusieurs…” (several) for crafting, “Noter un dépôt…” (drop-off) for farming, “Noter un déplacement…” (move) for moves, typing the number. Anyone on the server can validate; Undo for 10 min.',
+        'At the top of each list, when to validate: crafting once the order is started, farming once the crates are in the stockpile, moves once the crates have arrived.',
+        'Big lists continue over several messages in a row; the site and Discord stay in sync.'
+      ]
+    },
+    zh: {
+      t: 'Discord 上的待办清单',
+      p: [
+        '已发布的待办清单会出现在 Discord 待办频道：每个物品一个可折叠栏并带进度条，顶部是整个清单的进度条。',
+        '可以在 Discord 上确认：生产用“Valider la commande”（确认订单）或“Plusieurs…”（多个），采集用“Noter un dépôt…”（记录存放），调运用“Noter un déplacement…”（记录调运），输入数字即可。服务器里的所有人都可以确认；10 分钟内可撤销。',
+        '每个清单顶部写明何时确认：生产在订单开始后，采集在箱子存入仓库后，调运在箱子送达后。',
+        '大型清单会连续分成多条消息显示；网站和 Discord 保持同步。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-19',
+    fr: {
       t: 'Messages Discord plus clairs, mis à jour aussitôt',
       p: [
         'Salon des stockpiles : chaque ville dans un volet repliable de la boîte de l’hexagone, avec un rond de couleur par stockpile dans son titre pour suivre sans ouvrir.',
