@@ -1,6 +1,6 @@
 // Banc de sécurité (19 décembre 2026) : corrections de l'audit de sécurité, rejouées sans réseau.
 //   1. Worker krgg-api : session mal formée refusée sans rien lire ; frein sur les sessions inconnues (par adresse, en tout, rafale,
-//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 6
+//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 7
 //   2. Script principal : session mal formée refusée sans lire propriétés ni cache ; « me » donne l'identifiant stable du compte ;
 //      au plus 6 sessions par compte ; appel de l'ancien site vérifié avant d'être transmis au Worker
 //   3. Script Intel : auteur reconnu par l'identifiant du compte (pseudo copié : refusé), groupe d'avant réservé aux admins,
@@ -51,7 +51,7 @@ const many = async (n, from, ip) => { const out = []; for (let i = 0; i < n; i++
 const all = (list, code) => list.every(x => !x.ok && x.error === code);
 
 let r = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env)).json();
-ok(r.ok && r.data.rev === 6, '/ping : rev 6');
+ok(r.ok && r.data.rev === 7, '/ping : rev 7');
 r = await W(USERS.vosk[0], '198.51.100.1');
 ok(r.ok && google === 1, 'membre : session vérifiée par Google au premier appel');
 google = 0;

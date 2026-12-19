@@ -136,7 +136,7 @@ export function build(list, now, emoMap, who, legacy = false) {
       else {
         const hot = part.filter(e => SHOWN.includes(S.get(e.id))), calm = part.filter(e => !SHOWN.includes(S.get(e.id)));
         if (hot.length) kids.push(txt(hot));
-        if (calm.length) kids.push({ type: 24, items: [{ label: CALM_LABEL, description: `${calm.length} Engine Room${calm.length > 1 ? 's' : ''} · rien à faire`,
+        if (calm.length) kids.push({ type: 24, items: [{ label: CALM_LABEL, description: `${calm.length} Engine Room${calm.length > 1 ? 's' : ''} · rien d’urgent`,
           expanded: false, components: [txt(calm)] }] });
       }
       kids.push(sep);

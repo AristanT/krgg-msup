@@ -141,7 +141,7 @@ assert.equal(select(body(ids()[2])).options[0].description, 'moins de 8 h · Cha
 assert.deepEqual(select(body(ids()[3])).options.map(o => o.value), [GARE, NEUF, SUD, COAL], 'priorités : vide, jamais renseignée, puis par heures restantes');
 assert.match(texts(body(ids()[3])).join('\n'), /\*\*ER de la gare\*\* · Callahan's Passage · /);
 // volet « Stock suffisant » : ce qui va bien replié, le reste visible
-assert.deepEqual(vols(body(ids()[1])).map(it => [it.label, it.description, it.expanded]), [['Stock suffisant', '1 Engine Room · rien à faire', false]]);
+assert.deepEqual(vols(body(ids()[1])).map(it => [it.label, it.description, it.expanded]), [['Stock suffisant', '1 Engine Room · rien d’urgent', false]]);
 assert.match(top(body(ids()[1])), /\*\*ER pattern sud\*\*/); assert.doesNotMatch(top(body(ids()[1])), /ER pattern nord/);
 assert.match(vols(body(ids()[1]))[0].components[0].content, /\*\*ER pattern nord\*\*/);
 assert.equal(vols(body(ids()[0])).length, 0, "Callahan's Passage : vide et jamais renseignée, rien de replié");
@@ -190,7 +190,7 @@ assert.match(eph(), /réservoir plein \(200 charbon\)/);
 assert.match(eph(), /sku:er:u/);
 assert.ok(count(/^PATCH \/channels/) >= 3 && count(/^(POST|DELETE) \/channels/) === 0, 'Deadlands, Westgate et les priorités modifiés sur place');
 assert.match(texts(body(ids()[1])).join('\n'), /<:k_point_or:\d+> \*\*ER pattern sud\*\* .*\n-# .* · 100 L saisis <t:\d+:R> par Kaelen/);
-assert.deepEqual(vols(body(ids()[1])).map(it => it.description), ['2 Engine Rooms · rien à faire'], 'pleine : passée dans le volet');
+assert.deepEqual(vols(body(ids()[1])).map(it => it.description), ['2 Engine Rooms · rien d’urgent'], 'pleine : passée dans le volet');
 assert.deepEqual(select(body(ids()[3])).options.map(o => o.value), [GARE, NEUF, COAL], 'le charbon plein (24 h pour 4 tirs par jour) reste sous 24 h');
 const v1 = (await sql("SELECT v FROM meta WHERE k = 'erv'"))[0].v;
 LIM('plein');

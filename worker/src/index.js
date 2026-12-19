@@ -37,8 +37,8 @@ export const V = 'etape-2';
 // 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026) ;
 // 5 : sessions mal formées refusées sans rien lire, frein sur les sessions inconnues refusées (auth.js, 19 décembre 2026) ;
 // 6 : volets dans les salons Discord (une ville = un volet, « Stock suffisant ») et salons remis à jour juste après une saisie du
-// site (actions stockSalon et erSalon, 19 décembre 2026)
-export const REV = 6;
+// site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026)
+export const REV = 7;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
