@@ -206,6 +206,7 @@ async function relay(req, env) {
 }
 
 /* ---------- 2. commandes Discord ---------- */
+const RELAY_REV = 2;   // à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026)
 let PUB = null;
 async function verify(env, sig, stamp, body) {
   const hex = String(env.DISCORD_PUBLIC_KEY || '').trim();
@@ -229,7 +230,7 @@ function denied(i) {
 }
 
 async function interactions(req, env, ctx) {
-  if (req.method !== 'POST') return text('KRGG HOME');
+  if (req.method !== 'POST') return text('KRGG HOME (relais ' + RELAY_REV + ')');   // numéro du relais collé dans Cloudflare, visible d'un simple GET
   const body = await req.text();
   const stamp = req.headers.get('X-Signature-Timestamp');
   if (!await verify(env, req.headers.get('X-Signature-Ed25519'), stamp, body)) return text('invalid request signature', 401);

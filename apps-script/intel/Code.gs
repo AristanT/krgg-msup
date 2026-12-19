@@ -33,8 +33,10 @@ function setup() {
   return 'OK';
 }
 
+// sec : niveau des corrections de sécurité (1 : auteur par identifiant du compte, textes du Sheet, 19 décembre 2026), pour vérifier
+// d'un simple GET que la version publiée est la bonne
 function doGet() {
-  return json_({ ok: true, data: 'KRGG HOME Intel API' });
+  return json_({ ok: true, data: 'KRGG HOME Intel API', sec: 1 });
 }
 
 function doPost(e) {

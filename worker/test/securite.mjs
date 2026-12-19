@@ -165,6 +165,7 @@ const row = adm.ok ? adm.data.find(x => x.pseudo === 'Vosk') : null;
 ok(me.ok && /^[0-9a-f]{20}$/.test(me.data.id) && row && row.id === me.data.id, '« me » : identifiant stable du compte (le même que dans la vue admin)');
 ok(me2.ok && me2.data.id !== me.data.id && !('email' in me.data), 'un identifiant par compte ; toujours pas d\'identifiant Discord dans la réponse');
 const VOSK_ID = me.data.id;
+ok(M.get().sec === 1 && M.get().logi.v === 2 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
 
 // connexion : Discord simulé (propriétaire de l'appli : pas besoin de fiche de membre)
 const DC = 'https://discord.com/api';
@@ -260,6 +261,7 @@ for (const s of BADS) { X.calls = 0; r = X.call(s, 'intelList'); if (r.ok || r.e
 ok(!leaks.length, `${BADS.length} sessions mal formées : auth, sans appeler le script principal` + (leaks.length ? '\n   ' + leaks.join('\n   ') : ''));
 X.calls = 0;
 ok(X.call(FAKE(9), 'intelList').error === 'auth' && X.calls === 1, 'session inventée bien formée : refusée par le script principal');
+ok(X.I.get().sec === 1, 'GET de l\'adresse du script Intel : repère « sec » 1');
 ok(X.call('rec', 'intelList').error === 'forbidden', 'compte en attente : forbidden');
 
 let gs = X.list('vosk');
@@ -351,6 +353,7 @@ ok(await ping(relay, 0) === '200 {"type":1}' && await ping(relay, -240) === '200
 ok(await ping(relay, -360) === '401 stale' && await ping(relay, 360) === '401 stale', 'signée mais vieille de 6 min (ou datée de 6 min dans le futur) : refusée');
 ok(await ping(relay, 0, { ts: 'abc' }) === '401 stale', 'signée avec une date illisible : refusée');
 ok(await ping(relay, 0, { badSig: true }) === '401 invalid request signature', 'mauvaise signature : refusée');
+ok(await (await relay.fetch(new Request('https://krgg-relais.test/interactions'), envR, { waitUntil() {} })).text() === 'KRGG HOME (relais 2)', 'GET de /interactions : numéro du relais (2)');
 {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'krgg-relais-'));
   fs.writeFileSync(path.join(tmp, 'avant.mjs'), before('outils/discord-relay.js'));
