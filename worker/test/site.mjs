@@ -16,6 +16,7 @@ const { chromium } = require(process.env.PW || 'playwright-core');
 const OUT = process.env.OUT || path.join(os.tmpdir(), 'krgg-site-test');
 fs.mkdirSync(OUT, { recursive: true });
 
+clock.set(Date.now()); // comptes créés à l'heure réelle : sinon leurs profils Discord sont « périmés » et le script ferme leurs sessions
 const G = makeGoogle(codeNew(), 'G');
 let fixed = 0; // horloge fixée pendant le remplissage des deux côtés, sinon l'heure réelle
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.gif': 'image/gif', '.ico': 'image/x-icon' };
@@ -41,10 +42,19 @@ const GAS = `http://127.0.0.1:${gport}/gas`;
 const { start } = await import('./miniflare.mjs');
 const mf = await start({ KEY, outbound: async () => null, script: GAS, war: `http://127.0.0.1:${gport}/api` });
 
-// site servi tel quel, js/config.js remplacé (adresse du script simulé ; LOGI_API vide ou adresse du Worker)
+// site servi tel quel, js/config.js remplacé (adresse du script simulé ; LOGI_API vide ou adresse du Worker).
+// index.html : sa politique CSP est gardée (scripts, styles, images : tout écart donne une erreur dans la console, donc un échec ici) ;
+// seules les deux adresses locales du banc sont ajoutées à connect-src, à la place de celles de Google et de Cloudflare
 function site(logi) {
   return listen(http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (u === '/' || u === '/index.html') {
+      const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), local = `connect-src 'self' http://127.0.0.1:${gport} ${new URL(mf.url).origin}`;
+      if (!/<meta http-equiv="Content-Security-Policy"[^>]*connect-src 'self'/.test(html)) throw new Error('index.html : politique CSP introuvable');
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(html.replace("connect-src 'self'", local));
+      return;
+    }
     if (u === '/js/config.js') {
       res.writeHead(200, { 'Content-Type': 'text/javascript' });
       res.end(`export const CONFIG = { API_URL: '${GAS}', DISCORD_ID: '1', REDIRECT: '/', INTEL_URL: '', LOGI_API: '${logi}' };\nCONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;\n`);

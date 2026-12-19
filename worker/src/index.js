@@ -33,8 +33,9 @@ export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
 // exportLogistique() de Code.gs l'attend). 1 : codes des stockpiles à 6 chiffres (16 décembre 2026) ;
 // 2 : salon Discord des stockpiles (18 décembre 2026) ; 3 : carte et salon Discord des Engine Rooms (18 décembre 2026) ;
-// 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026)
-export const REV = 4;
+// 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026) ;
+// 5 : sessions mal formées refusées sans rien lire, frein sur les sessions inconnues refusées (auth.js, 19 décembre 2026)
+export const REV = 5;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -45,9 +46,9 @@ function reply(out) {
 }
 
 // appel du site : mêmes étapes que route_ du script (session, compte validé, puis l'outil)
-export async function route(env, req, now) {
+export async function route(env, req, now, ip) {
   const a = String(req.action || '');
-  const c = await context(env, req.session, now);
+  const c = await context(env, req.session, now, ip);
   if (a.indexOf('stock') === 0) return stock(env, c, a, req, now); // stockpiles : tout membre validé ; suppression et objectifs : admins
   if (a.indexOf('todo') === 0) return todo(env, c, a, req, now);   // todolists : tout membre voit et valide, les admins gèrent
   if (a.indexOf('order') === 0) return order(env, c, a, req, now); // commandes Facilities : tout membre commande, les admins traitent
@@ -91,7 +92,7 @@ export default {
       const req = await body(request);
       if (!req || typeof req !== 'object') throw new Error('invalid_text');
       if (path === '/google') out = { ok: true, data: await fromGoogle(env, req, now) };
-      else if (path === '/' || path === '/api') out = { ok: true, data: await route(env, req, now) };
+      else if (path === '/' || path === '/api') out = { ok: true, data: await route(env, req, now, request.headers.get('CF-Connecting-IP')) };
       else return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     } catch (err) {
       const e = fail(err);

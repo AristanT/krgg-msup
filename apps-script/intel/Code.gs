@@ -1,6 +1,12 @@
 /* KRGG HOME · Intel (alpha) : API Apps Script à part, sur son propre Google Sheet.
    Groupes d'intel posés sur la carte : zones (pentagones regroupés) et icônes du menu « Renseignements » du jeu.
    Pas de compte ici : la session du site est vérifiée auprès du script principal (action « me »), réponse gardée 10 min.
+   Auteur d'un groupe (19 décembre 2026) : reconnu par l'identifiant stable de son compte (colonne auteur_id, donné par « me »),
+   plus par son pseudo, qu'un autre membre peut prendre sur Discord. Groupe d'avant (sans identifiant) : géré par les admins.
+   Textes écrits dans le Sheet (nom, auteur, données) : toujours comme du texte (apostrophe devant, invisible), jamais pris pour une
+   formule, un nombre ou une date.
+   Mise à jour d'un script déjà installé : coller ce fichier, puis Déployer > Gérer les déploiements > crayon > Nouvelle version
+   (la colonne auteur_id s'ajoute toute seule ; mettre à jour le script principal en premier).
 
    Installation :
    1. Créer un Google Sheet « KRGG HOME - Intel », puis Extensions > Apps Script, coller ce fichier, enregistrer.
@@ -11,8 +17,10 @@
 const MAIN_API = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec';
 const ROLES = ['admin', 'member'];       // membres validés (alpha ouverte à tous)
 const KINDS = ['bunker', 'diamond', 'penta', 'chevron', 'slope', 'cross', 'flag'];
-const HEAD = ['id', 'nom', 'auteur', 'cree_le', 'modifie_le', 'guerre', 'captures', 'zones', 'icones', 'data1', 'data2', 'data3', 'data4', 'data5', 'data6'];
+const HEAD = ['id', 'nom', 'auteur', 'cree_le', 'modifie_le', 'guerre', 'captures', 'zones', 'icones', 'data1', 'data2', 'data3', 'data4', 'data5', 'data6', 'auteur_id'];
 const DATA_COL = 10;                     // première colonne de données (data1)
+const ID_COL = 16;                       // auteur_id : identifiant stable du compte de l'auteur (vide : groupe d'avant le 19 décembre 2026)
+const SID_RE = /^[0-9a-f]{64}$/;         // session du site : 64 chiffres hexadécimaux ; autre chose : refusée sans appeler le script principal
 const PART = 45000;                      // caractères par cellule (limite Google : 50 000)
 const MAX_DATA = PART * 6;
 const MAX_ZONES = 400, MAX_PTS = 600, MAX_ICONS = 3000;
@@ -59,7 +67,7 @@ function route_(req) {
 
 /* ---------- membre : session vérifiée par le script principal ---------- */
 function user_(sid) {
-  if (!sid) throw new Error('auth');
+  if (typeof sid !== 'string' || !SID_RE.test(sid)) throw new Error('auth');
   const k = 'u_' + digest_(sid), c = CacheService.getScriptCache();
   const hit = c.get(k);
   if (hit) return JSON.parse(hit);
@@ -70,7 +78,8 @@ function user_(sid) {
   let j;
   try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('network'); }
   if (!j.ok) throw new Error(j.error || 'auth');
-  const u = { pseudo: String(j.data.pseudo || ''), role: String(j.data.role || '') };
+  // id : identifiant opaque et stable du compte (vide tant que le script principal n'est pas à jour)
+  const u = { pseudo: String(j.data.pseudo || ''), role: String(j.data.role || ''), id: String(j.data.id || '') };
   if (!u.pseudo) throw new Error('auth');
   c.put(k, JSON.stringify(u), USER_TTL);
   return u;
@@ -92,6 +101,11 @@ function sheet_() {
     sh.appendRow(HEAD);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, HEAD.length).setFontWeight('bold');
+  } else {
+    // colonne ajoutée par une mise à jour (auteur_id) : la feuille est élargie si besoin, l'en-tête complété, rien d'autre n'est touché
+    const mc = sh.getMaxColumns(), lc = sh.getLastColumn();
+    if (mc < HEAD.length) sh.insertColumnsAfter(mc, HEAD.length - mc);
+    if (lc < HEAD.length) sh.getRange(1, lc + 1, 1, HEAD.length - lc).setValues([HEAD.slice(lc)]).setFontWeight('bold');
   }
   SH_ = sh;
   return sh;
@@ -106,20 +120,34 @@ function obj_(r, row) {
   let data = { z: [], i: [] };
   const txt = r.slice(DATA_COL - 1, DATA_COL + 5).join('');
   if (txt) { try { data = JSON.parse(txt); } catch (e) { data = { z: [], i: [] }; } }
-  return { row: row, id: String(r[0]), name: String(r[1]), by: String(r[2]), at: ms_(r[3]), upd: ms_(r[4]), war: Number(r[5]) || 0, caps: Number(r[6]) || 1, z: data.z || [], i: data.i || [] };
+  return { row: row, id: String(r[0]), name: String(r[1]), by: String(r[2]), at: ms_(r[3]), upd: ms_(r[4]), war: Number(r[5]) || 0, caps: Number(r[6]) || 1, z: data.z || [], i: data.i || [],
+    byId: String(r[ID_COL - 1] || '') };
 }
 function line_(g) {
   const txt = JSON.stringify({ z: g.z, i: g.i });
   if (txt.length > MAX_DATA) throw new Error('too_big');
   const parts = [];
-  for (let k = 0; k < 6; k++) parts.push(txt.slice(k * PART, (k + 1) * PART));
-  return [g.id, g.name, g.by, new Date(g.at), new Date(g.upd), g.war, g.caps, g.z.length, g.i.length].concat(parts);
+  for (let k = 0; k < 6; k++) parts.push(tx_(txt.slice(k * PART, (k + 1) * PART)));
+  return [g.id, tx_(g.name), tx_(g.by), new Date(g.at), new Date(g.upd), g.war, g.caps, g.z.length, g.i.length].concat(parts, [tx_(g.byId)]);
 }
+// texte : toujours enregistré comme du texte (apostrophe devant, invisible dans la cellule et à la relecture), jamais pris pour une
+// formule, un nombre ou une date (comme evTx_ du script principal)
+function tx_(s) {
+  s = String(s === undefined || s === null ? '' : s);
+  return s ? "'" + s : '';
+}
+// auteur : identifiant stable du compte. Groupe sans identifiant : reconnu par le pseudo tant que le script principal n'en donne
+// pas (ancien script), sinon réservé aux admins (un pseudo se copie sur Discord, pas un identifiant)
+function own_(u, g) {
+  if (g.byId) return !!u.id && g.byId === u.id;
+  return !u.id && g.by === u.pseudo;
+}
+// jamais l'identifiant de l'auteur : son pseudo, et mine pour celui qui demande
 function pub_(g, u) {
-  return { id: g.id, name: g.name, by: g.by, at: g.at, upd: g.upd, war: g.war, caps: g.caps, z: g.z, i: g.i, mine: g.by === u.pseudo };
+  return { id: g.id, name: g.name, by: g.by, at: g.at, upd: g.upd, war: g.war, caps: g.caps, z: g.z, i: g.i, mine: own_(u, g) };
 }
 function can_(u, g) {
-  if (u.role !== 'admin' && g.by !== u.pseudo) throw new Error('forbidden');
+  if (u.role !== 'admin' && !own_(u, g)) throw new Error('forbidden');
   return g;
 }
 function find_(id) {
@@ -132,7 +160,7 @@ function find_(id) {
 function list_(u, req) {
   let L = cacheGet_('L');
   if (!L) {
-    const all = rows_().map(function (g) { return { id: g.id, name: g.name, by: g.by, at: g.at, upd: g.upd, war: g.war, caps: g.caps, z: g.z, i: g.i }; });
+    const all = rows_().map(function (g) { return { id: g.id, name: g.name, by: g.by, at: g.at, upd: g.upd, war: g.war, caps: g.caps, z: g.z, i: g.i, byId: g.byId }; });
     L = { v: hash_(JSON.stringify(all)), groups: all };
     cachePut_('L', L);
   }
@@ -190,7 +218,7 @@ function save_(u, req) {
       sheet_().getRange(g.row, 1, 1, HEAD.length).setValues([line_(g)]);
       return pub_(g, u);
     }
-    const g = { id: 'G' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36), name: name_(req.name), by: u.pseudo, at: now, upd: now,
+    const g = { id: 'G' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36), name: name_(req.name), by: u.pseudo, byId: u.id || '', at: now, upd: now,
       war: Math.max(0, Math.round(Number(req.war) || 0)), caps: Math.max(1, Math.round(Number(req.caps) || 1)), z: d.z, i: d.i };
     sheet_().appendRow(line_(g));
     return pub_(g, u);
@@ -202,7 +230,7 @@ function rename_(u, req) {
   return locked_(function () {
     const g = can_(u, find_(req.id));
     g.name = name; g.upd = Date.now();
-    sheet_().getRange(g.row, 2).setValue(name);
+    sheet_().getRange(g.row, 2).setValue(tx_(name));
     sheet_().getRange(g.row, 5).setValue(new Date(g.upd));
     return pub_(g, u);
   });

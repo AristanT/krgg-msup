@@ -76,7 +76,12 @@ async function getJSON(u) {
   if (!r.ok) throw new Error('war_api_' + r.status);
   return r.json();
 }
-export async function warNumber() { return (await getJSON(WAR_API + '/worldconquest/war')).warNumber; }
+// numéro de la guerre : entier seulement (donnée d'un autre site, affichée dans la page Admin) ; autre chose : comme si l'API ne répondait pas
+export async function warNumber() {
+  const n = Number((await getJSON(WAR_API + '/worldconquest/war')).warNumber);
+  if (!Number.isInteger(n) || n < 1 || n > 1e6) throw new Error('war_api');
+  return n;
+}
 
 export async function loadItems(meta) {
   const regions = {};

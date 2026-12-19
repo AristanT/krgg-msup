@@ -26,6 +26,8 @@ const DC_NAMES = { '1063679626884436050': 'Admin', '1447590668083003493': 'Modo'
 const DC_SYNC = 30 * 6e4;                                   // profil Discord relu au plus toutes les 30 min (action me, appelee en arriere-plan par le site)
 const DC_SYNC_MAX = 2 * 36e5;                               // autres actions : profil relu seulement s'il date de plus de 2 h (le site n'attend pas Discord)
 const SESSION_DAYS = 30;
+const SESSION_MAX = 6;                                      // sessions gardees par compte (appareils connectes) : a la connexion suivante, les plus anciennes sont fermees
+const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chiffres hexadecimaux (login_) ; autre chose : refusee sans rien lire
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 /* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
@@ -116,11 +118,19 @@ function route_(req) {
   if (a === 'login') return login_(req);
   if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
   if (a === 'logiWho') return logiWho_(req); // Worker de la logistique (Cloudflare krgg-api) : session d'un membre, cle LOGI_KEY
-  if (LOGI_RE.test(String(a)) && logiOn_()) return logiForward_(req); // apres la bascule : logistique sur Cloudflare (appel de l'ancien site transmis)
+  // apres la bascule : logistique sur Cloudflare (appel de l'ancien site transmis). Session verifiee ici d'abord (19 decembre 2026) :
+  // session inventee ou compte pas encore valide : refuse ici, sans appel au Worker (memes erreurs que lui : auth, blocked, forbidden...)
+  if (LOGI_RE.test(String(a)) && logiOn_()) {
+    prefetch_(req.session, 'logi');
+    const w = auth_(req.session, DC_SYNC_MAX);
+    if (w.role !== 'member' && w.role !== 'admin') throw new Error('forbidden');
+    return logiForward_(req);
+  }
   prefetch_(req.session, a);
-  // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour
+  // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour ;
+  // id : identifiant opaque et stable du compte (meme que la vue admin), pour l'outil Intel (auteur d'un groupe)
   const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
-  if (a === 'me') { touch_(u); return pub_(u); }
+  if (a === 'me') { touch_(u); const me = pub_(u); me.id = uid_(u.email); return me; }
   // boot : demarrage du site, utilisateur et liste en un seul appel
   if (a === 'boot') return { user: pub_(u), list: u.role === 'member' || u.role === 'admin' ? list_(u, req) : null, api: API_V };
   if (a === 'logout') { dropSession_(req.session); return true; }
@@ -182,7 +192,7 @@ function login_(req) {
     }
     u = dcApply_(u, pr);
     if (u.role === 'blocked') throw new Error('blocked');
-    purgeSessions_();
+    purgeSessions_(key);
     const sid = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
     const raw = JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 });
     PropertiesService.getScriptProperties().setProperty('s_' + sid, raw);
@@ -193,7 +203,7 @@ function login_(req) {
 
 // max : age au-dela duquel le profil Discord est relu (DC_SYNC pour me, DC_SYNC_MAX pour le reste)
 function auth_(sid, max) {
-  if (!sid) throw new Error('auth');
+  if (typeof sid !== 'string' || !SID_RE.test(sid)) throw new Error('auth'); // mal formee : aucune lecture du cache ni des proprietes
   const s = session_(sid);
   if (!s) throw new Error('auth');
   if (s.x < Date.now()) { dropSession_(sid); throw new Error('auth'); }
@@ -221,16 +231,20 @@ function dropSession_(sid) {
   try { cache_().remove('s_' + sid); } catch (e) { /* expire tout seul */ }
 }
 
-function purgeSessions_() {
+// a chaque connexion : sessions expirees effacees ; email : compte qui se connecte, ses sessions les plus anciennes sont fermees
+// pour qu'il n'en garde pas plus de SESSION_MAX avec la nouvelle (les proprietes du script ont une taille limitee)
+function purgeSessions_(email) {
   const p = PropertiesService.getScriptProperties();
   const all = p.getProperties();
-  const now = Date.now(), gone = [];
+  const now = Date.now(), gone = [], mine = [];
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('s_') !== 0) return;
-    let dead = true;
-    try { dead = JSON.parse(all[k]).x < now; } catch (e) { dead = true; }
-    if (dead) { p.deleteProperty(k); gone.push(k); }
+    let s = null;
+    try { s = JSON.parse(all[k]); } catch (e) { s = null; }
+    if (!s || s.x < now) { p.deleteProperty(k); gone.push(k); return; }
+    if (email && s.e === email) mine.push([k, Number(s.x) || 0]);
   });
+  mine.sort(function (a, b) { return b[1] - a[1]; }).slice(SESSION_MAX - 1).forEach(function (m) { p.deleteProperty(m[0]); gone.push(m[0]); });
   if (gone.length) { try { cache_().removeAll(gone); } catch (e) { /* expire tout seul */ } }
 }
 
@@ -3408,7 +3422,7 @@ function prefetch_(sid, a) {
   else if (a === 'techList') fam.push('TK', 'TT');
   else if (a === 'eventList') fam.push('EV');
   const keys = ['dc_roles'];
-  if (sid) keys.push('s_' + sid);
+  if (typeof sid === 'string' && SID_RE.test(sid)) keys.push('s_' + sid);
   fam.forEach(function (k) { cacheKeys_(k).forEach(function (x) { keys.push(x); }); });
   try {
     PRE_ = cache_().getAll(keys) || {};

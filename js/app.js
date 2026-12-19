@@ -3091,7 +3091,7 @@ function renderAdmin() {
   box.innerHTML = `${demoBar()}
     <section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
       ${S.war.active ? `<p>${te('admin.warOn', { n: S.war.n, d: S.war.start ? fday(S.war.start) : '?' })}</p><div class="inline">${facSel('facsel')}<button class="btn danger" id="warend">${te('admin.warEnd')}</button></div>`
-      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${S.apiWar || (S.war.n ? S.war.n + 1 : '')}"></label>${facSel('')}<button class="btn brass">${te('admin.warStart')}</button></form>`}
+      : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${esc(S.apiWar || (S.war.n ? S.war.n + 1 : ''))}"></label>${facSel('')}<button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
     <section class="plate"><div class="in"><h3>${te('admin.requests')}${pend.length ? `<span class="count">${pend.length}</span>` : ''}</h3>
       ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div class="rq-id">${avatarHTML(u, 'lg')}<div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : ''}${rankHTML(u.rank)}</div></div>

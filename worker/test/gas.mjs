@@ -22,7 +22,11 @@ export function prng(seed) {
 const norm = v => (typeof v === 'string' && v.charAt(0) === "'" ? v.slice(1) : v); // apostrophe devant : texte (invisible dans la cellule)
 
 class Range {
-  constructor(sh, r, c, nr = 1, nc = 1) { Object.assign(this, { sh, r, c, nr, nc }); }
+  // sh.maxCols (posé par un banc : feuille réduite à la main) : au-delà, erreur comme dans Sheets
+  constructor(sh, r, c, nr = 1, nc = 1) {
+    if (sh.maxCols && c + nc - 1 > sh.maxCols) throw new Error('Those columns are out of bounds.');
+    Object.assign(this, { sh, r, c, nr, nc });
+  }
   getValues() {
     const out = [];
     for (let i = 0; i < this.nr; i++) {
@@ -58,6 +62,8 @@ class Sheet {
   setName(n) { this.name = n; return this; }
   getLastRow() { let n = this.rows.length; while (n > 0 && !(this.rows[n - 1] || []).some(v => v !== '' && v !== undefined && v !== null)) n--; return n; }
   getLastColumn() { let m = 0; this.rows.forEach(r => { for (let j = r.length; j > m; j--) if (r[j - 1] !== '' && r[j - 1] !== undefined && r[j - 1] !== null) { m = j; break; } }); return m; }
+  getMaxColumns() { return this.maxCols || Math.max(26, this.getLastColumn()); }   // feuille neuve : 26 colonnes
+  insertColumnsAfter(c, n) { if (this.maxCols) this.maxCols += n; }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
   appendRow(a) { const n = this.getLastRow(); this.rows.splice(n, this.rows.length - n, a.map(norm)); return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); }

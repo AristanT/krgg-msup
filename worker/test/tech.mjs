@@ -29,6 +29,10 @@ function step(name, user, action, payload = {}, { expect, dt } = {}) {
     if (!Array.isArray(b.data.tiers)) fail(name + ' : B sans tiers');
     bb = { ...b, data: { ...b.data } }; delete bb.data.tiers; delete bb.data.pk;   // pk : P.KIT (18/12/2026, banc proto.mjs)
   }
+  if (action === 'me' && b.ok) {   // id : identifiant stable du compte (19/12/2026, banc securite.mjs), absent de l'ancien script
+    if (!/^[0-9a-f]{20}$/.test(b.data.id)) fail(name + ' : B sans id');
+    bb = { ...b, data: { ...b.data } }; delete bb.data.id;
+  }
   const d = diff(a, bb);
   if (d.length) fail(`${name} (A/B)\n   ` + d.slice(0, 8).join('\n   ')); else pass();
   if (expect !== undefined) { const got = a.ok ? true : a.error; if (got !== expect) fail(`${name} : attendu ${expect}, obtenu ${got}`); }

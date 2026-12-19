@@ -2,6 +2,9 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- Liste blanche appliquée par le navigateur (CSP) : scripts du site seulement (aucun script en ligne ni gestionnaire onclick), images du site et
+     de Discord, appels vers le script Google, le Worker krgg-api et l'API Foxhole. Nouvelle adresse appelée par le site : l'ajouter à connect-src. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.discordapp.com; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://krgg-api.corentin210698c.workers.dev https://war-service-live.foxholeservices.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KRGG HOME</title>
 <meta name="description" content="Suivi des MSUP du régiment KRGG sur la carte de Foxhole.">

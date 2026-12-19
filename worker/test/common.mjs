@@ -14,15 +14,18 @@ export const SELF = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHz
 export const KEY = 'cle-de-test-logistique';
 export const OWNER = 'd:882630896421863524';
 
+// session au format du script (login_ de Code.gs : 64 chiffres hexadécimaux), une par numéro
+export const sess = n => 'c0de'.repeat(15) + String(n).padStart(4, '0');
+
 // comptes de test : session, clé, pseudo, rôle enregistré
 export const USERS = {
-  ari: ['sess-ari-0001', OWNER, 'Ari', 'admin'],
-  kae: ['sess-kae-0002', 'd:1001', 'Kaelen', 'admin'],
-  vosk: ['sess-vos-0003', 'd:1002', 'Vosk', 'member'],
-  mira: ['sess-mir-0004', 'd:1003', 'Mira', 'member'],
-  rec: ['sess-rec-0005', 'd:1004', 'Recrue_42', 'pending'],
-  ban: ['sess-ban-0006', 'd:1005', 'Banni', 'blocked'],
-  old: ['sess-old-0007', 'vieux@example.com', 'Ancien', 'member'] // ancien compte Google : session refusée (auth)
+  ari: [sess(1), OWNER, 'Ari', 'admin'],
+  kae: [sess(2), 'd:1001', 'Kaelen', 'admin'],
+  vosk: [sess(3), 'd:1002', 'Vosk', 'member'],
+  mira: [sess(4), 'd:1003', 'Mira', 'member'],
+  rec: [sess(5), 'd:1004', 'Recrue_42', 'pending'],
+  ban: [sess(6), 'd:1005', 'Banni', 'blocked'],
+  old: [sess(7), 'vieux@example.com', 'Ancien', 'member'] // ancien compte Google : session refusée (auth)
 };
 
 // API Foxhole simulée : 3 lieux « Major » (et un mineur) par hexagone ; Callahan's Passage ne répond pas (ville : celle de l'export)

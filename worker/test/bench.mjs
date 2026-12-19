@@ -127,6 +127,7 @@ await step('stockList admin', 'kae', 'stockList', {}, { expect: true });
 await step('stockList en attente', 'rec', 'stockList', {}, { expect: 'forbidden' });
 await step('stockList bloqué', 'ban', 'stockList', {}, { expect: 'blocked' });
 await step('stockList session inconnue', 'sess-inconnue', 'stockList', {}, { expect: 'auth' });
+await step('stockList session inconnue bien formée', 'f'.repeat(64), 'stockList', {}, { expect: 'auth' });
 await step('stockList ancien compte Google', 'old', 'stockList', {}, { expect: 'auth' });
 await step('stockList sans session', '', 'stockList', {}, { expect: 'auth' });
 await step('stockFoo membre', 'vosk', 'stockFoo', {}, { expect: 'forbidden' });

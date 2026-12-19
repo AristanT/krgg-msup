@@ -65,7 +65,8 @@ function ago(ms) {
 }
 const isAdmin = () => ctx.isAdmin();
 const me = () => (ctx.user() || {}).pseudo || '';
-const canEdit = g => isAdmin() || g.by === me();
+// auteur d'un groupe : décidé par le script (mine, d'après l'identifiant stable du compte) ; sans mine (démo) : le pseudo
+const canEdit = g => isAdmin() || (typeof g.mine === 'boolean' ? g.mine : g.by === me());
 const warN = () => (ctx.war() || {}).n || 0;
 const shown = () => (DATA ? DATA.groups : []).filter(g => OLD || !warN() || g.war === warN() || !g.war);
 const older = () => (DATA ? DATA.groups : []).filter(g => warN() && g.war && g.war !== warN()).length;

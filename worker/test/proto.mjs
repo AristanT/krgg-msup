@@ -31,7 +31,11 @@ function step(name, user, action, payload = {}, { expect, dt } = {}) {
   const req = { action, session: sid(user), ...payload }, seed = ++SEED;
   const a = A.call(req, seed), b = B.call(req, seed);
   N++;
-  const bb = action === 'techList' || action === 'techTier' ? strip(b) : b;
+  let bb = action === 'techList' || action === 'techTier' ? strip(b) : b;
+  if (action === 'me' && b.ok) {   // id : identifiant stable du compte (19/12/2026, banc securite.mjs), absent de l'ancien script
+    if (!/^[0-9a-f]{20}$/.test(b.data.id)) fail(name + ' : B sans id');
+    bb = { ...b, data: { ...b.data } }; delete bb.data.id;
+  }
   const d = diff(a, bb);
   if (d.length) fail(`${name} (A/B)\n   ` + d.slice(0, 8).join('\n   ')); else pass();
   if (expect !== undefined) { const got = a.ok ? true : a.error; if (got !== expect) fail(`${name} : attendu ${expect}, obtenu ${got}`); }

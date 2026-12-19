@@ -11,6 +11,33 @@ const CHECK = 10 * 6e4;   // session revérifiée auprès de Google après 10 mi
 const GRACE = 24 * 36e5;  // Google ne répond pas : session déjà vérifiée acceptée jusqu'à 24 h
 const KEEP = 26 * 36e5;   // sessions effacées de la table après 26 h sans vérification
 const WAR0 = { n: 0, active: false, start: 0, faction: 'W' };
+const SID_RE = /^[0-9a-f]{64}$/;   // session du script Google : 64 chiffres hexadécimaux (login_ de Code.gs) ; autre chose : refusée sans rien lire
+
+/* Frein sur les sessions inconnues (19 décembre 2026) : sans lui, chaque session inventée coûte un appel au script Google (1 s).
+   Compté dans la mémoire de cette instance du Worker, remis à zéro chaque minute : une session inconnue prend une place avant
+   l'appel à Google (les appels en rafale sont donc comptés aussi), au plus BRAKE_IP par adresse (IPv6 : par préfixe /64) et
+   BRAKE_ALL en tout. La place est rendue si Google reconnaît la session, gardée s'il la refuse ou ne répond pas. Plus de place :
+   erreur busy sans appeler Google (le site garde la session et réessaie). Une session déjà vérifiée (table sessions) n'est jamais
+   freinée. BRAKE_IP : assez pour plusieurs membres derrière la même adresse qui ouvrent le site en même temps (quelques appels
+   chacun). Limite : chaque instance du Worker a son propre compteur (c'est un frein, pas un mur). */
+const BRAKE_MS = 6e4, BRAKE_IP = 20, BRAKE_ALL = 120;
+const brake = { at: 0, all: 0, ip: new Map() };
+const ipKey = ip => { ip = String(ip || '?'); return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip; };
+// place prise pour vérifier une session inconnue ; null : plus de place cette minute
+function take(ip, now) {
+  if (now - brake.at >= BRAKE_MS || now < brake.at) { brake.at = now; brake.all = 0; brake.ip.clear(); }
+  const k = ipKey(ip), n = brake.ip.get(k) || 0;
+  if (brake.all >= BRAKE_ALL || n >= BRAKE_IP) return null;
+  brake.all++; brake.ip.set(k, n + 1);
+  return { at: brake.at, k };
+}
+// place rendue (même minute seulement : après la remise à zéro, il n'y a plus rien à rendre)
+function give(h) {
+  if (!h || h.at !== brake.at) return;
+  brake.all = Math.max(0, brake.all - 1);
+  const n = (brake.ip.get(h.k) || 0) - 1;
+  if (n > 0) brake.ip.set(h.k, n); else brake.ip.delete(h.k);
+}
 
 export function keyOk(env, k) {
   const key = String(env.LOGI_KEY || '').trim();
@@ -73,9 +100,10 @@ function people(list) {
 }
 
 /* Contexte d'un appel du site : u = { email (clé du compte, d:<id Discord>), pseudo, role }, guerre, noms des comptes.
-   Mêmes erreurs que le script : auth (session inconnue ou expirée), blocked, no_role, not_member ; forbidden pour un compte pas encore validé. */
-export async function context(env, sid, now) {
-  if (!sid) throw E('auth');
+   Mêmes erreurs que le script : auth (session inconnue ou expirée), blocked, no_role, not_member ; forbidden pour un compte pas encore validé.
+   ip : adresse de l'appelant (en-tête CF-Connecting-IP), pour le frein sur les sessions inconnues refusées. */
+export async function context(env, sid, now, ip) {
+  if (typeof sid !== 'string' || !SID_RE.test(sid)) throw E('auth');
   const d = db(env), h = await sha256(sid);
   const [sr, mr] = await d.batch([
     d.prepare('SELECT ukey, at FROM sessions WHERE h = ?').bind(h),
@@ -91,12 +119,15 @@ export async function context(env, sid, now) {
   const okRole = known && (P.roles[ukey] === 'member' || P.roles[ukey] === 'admin');
   if (!sess || !okRole || !war || now - sess.at >= CHECK) {
     if (!String(env.LOGI_KEY || '').trim()) throw E('logi_key');
+    const hold = sess ? null : take(ip, now);        // session inconnue : une place du frein, prise avant l'appel
+    if (!sess && !hold) throw E('busy');             // trop de sessions inconnues refusées depuis une minute : Google n'est pas appelé
     const j = await script(env, { action: 'logiWho', key: env.LOGI_KEY, session: sid });
     if (!j) {
       // Google muet : session déjà vérifiée gardée jusqu'à 24 h
       if (!(sess && okRole && war && now - sess.at < GRACE)) throw E('network');
     } else if (!j.ok) {
       const code = String(j.error || 'auth');
+      if (code !== 'auth') give(hold);               // session inventée (auth) : sa place reste prise jusqu'à la fin de la minute
       if (code === 'auth' || code === 'blocked' || code === 'no_role' || code === 'not_member') {
         if (sess) await d.prepare('DELETE FROM sessions WHERE h = ?').bind(h).run();
         throw E(code);
@@ -104,6 +135,7 @@ export async function context(env, sid, now) {
       console.error('logiWho refusé par le script Google : ' + code);
       throw E(code === 'forbidden' ? 'logi_key' : code);
     } else {
+      give(hold);
       const x = j.data || {};
       ukey = String(x.key || '').toLowerCase();
       if (!ukey) throw E('auth');

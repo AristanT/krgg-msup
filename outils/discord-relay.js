@@ -231,7 +231,10 @@ function denied(i) {
 async function interactions(req, env, ctx) {
   if (req.method !== 'POST') return text('KRGG HOME');
   const body = await req.text();
-  if (!await verify(env, req.headers.get('X-Signature-Ed25519'), req.headers.get('X-Signature-Timestamp'), body)) return text('invalid request signature', 401);
+  const stamp = req.headers.get('X-Signature-Timestamp');
+  if (!await verify(env, req.headers.get('X-Signature-Ed25519'), stamp, body)) return text('invalid request signature', 401);
+  // requête signée mais vieille de plus de 5 min : refusée (une commande captée ne peut pas être rejouée plus tard), comme krgg-api
+  if (!(Math.abs(Date.now() - Number(stamp) * 1000) < 5 * 6e4)) return text('stale', 401);
   let i;
   try { i = JSON.parse(body); } catch (e) { return text('bad request', 400); }
   if (i.type === 1) return json({ type: 1 });                                   // PING de Discord (vérification de l'adresse)
