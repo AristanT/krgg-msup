@@ -29,6 +29,7 @@ const SESSION_DAYS = 30;
 const SESSION_MAX = 6;                                      // sessions gardees par compte (appareils connectes) : a la connexion suivante, les plus anciennes sont fermees
 const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chiffres hexadecimaux (login_) ; autre chose : refusee sans rien lire
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
+const MSUP_V = 1;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; rendu par doGet
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 /* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
@@ -83,8 +84,9 @@ function setup() {
 /* ---------- Points d'entree ---------- */
 function doGet() {
   // logi : version de ce script pour la logistique et date de la bascule vers Cloudflare (0 = pas faite), verifiees par exportLogistique()
-  // sec : niveau des corrections de securite (SEC_V), pour verifier d'un simple GET que la version publiee est la bonne
-  return json_({ ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 }, sec: SEC_V });
+  // sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP (MSUP_V), pour verifier d'un simple GET
+  // que la version publiee est la bonne
+  return json_({ ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 }, sec: SEC_V, msup: MSUP_V });
 }
 
 function doPost(e) {
