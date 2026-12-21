@@ -13,6 +13,7 @@ import * as CM from './commandes.js';
 import * as EV from './events.js';
 import * as AR from './arbre.js';
 import * as ER from './engine.js';
+import * as MO from './mot.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -256,6 +257,7 @@ async function boot() {
   ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
     I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle,
     apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => { if (S.page === 'home') pageHome(); } });
+  MO.init({ toast, now, refresh: () => { if ($('.wrap.home')) pageHome(); } });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && S.page === 'engine' && !$('.modal') && !e.target.closest('#search')) { ER.escape(); return; }
@@ -1069,12 +1071,13 @@ function pageHome() {
   const okbar = list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : '';
   const recent = S.recent.length ? S.recent.slice(0, 4).map(actRow).join('') : `<p class="empty">${te('home.noRecent')}</p>`;
   const rfHead = D.rf ? `<a class="link" href="#/stock/liste">${te('home.rfAll')}</a>` : '';
-  // bandeau : titre MSUP et dernière mise à jour ; évènements des 48 h (s'il y en a) ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
+  // bandeau : titre MSUP et dernière mise à jour ; mot du jour (js/mot.js) ; évènements des 48 h (s'il y en a) ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
     <section class="hero hhero"><div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
       <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
       <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
       ${majBox()}</section>
+    ${MO.homeHTML()}
     ${EV.homeStrip()}
     <div class="hgrid">
       <section class="box hbox"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>${okbar}</div>${sorted.length ? sorted.slice(0, 5).map(prioRow).join('') : `<p class="empty">${te('home.none')}</p>`}</section>
@@ -1084,6 +1087,7 @@ function pageHome() {
       <section class="box hbox hact"><div class="shead"><h2>${te('home.activity')}</h2></div>${recent}</section>
     </div></div>`;
   ER.homeBind($('#view'));
+  MO.homeBind($('#view'));
   $$('[data-go]').forEach(el => {
     const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(el.dataset.go); };
     el.addEventListener('click', go);
