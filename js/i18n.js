@@ -209,7 +209,7 @@ const D = {
     'home.rfNever1': '1 stockpile réservé jamais rafraîchi sur le site.', 'home.rfNeverN': '{n} stockpiles réservés jamais rafraîchis sur le site.',
     'home.tdSub': 'Urgentes en premier', 'home.tdAll': 'Voir les todolists', 'home.tdNone': 'Aucune todolist en cours.', 'home.tdHot': 'Urgent : {s}',
     'home.majNew': 'Nouveau', 'home.majTitle': 'Dernière mise à jour', 'home.okbar': '{a} sur {b} au vert', 'home.activity': 'Activité',
-    'mo.title': 'Mot du jour', 'mo.next': 'Nouveau mot dans {t}', 'mo.mode': 'Mode', 'mo.m.foxhole': 'Foxhole', 'mo.m.normal': 'Normal', 'mo.d.foxhole': 'Un mot lié au jeu', 'mo.d.normal': 'Un mot de tous les jours',
+    'mo.title': 'Mot du jour', 'mo.next': 'Nouveau mot dans {t}', 'mo.mode': 'Mode', 'mo.m.foxhole': 'Foxhole', 'mo.m.normal': 'Normal', 'mo.d.foxhole': 'Un mot lié au jeu', 'mo.d.normal': 'Un mot courant',
     'mo.play': 'Jouer', 'mo.cont': 'Continuer', 'mo.see': 'Voir', 'mo.run': 'Essai {n} sur 6', 'mo.win': 'Trouvé en {n} essais', 'mo.win1': 'Trouvé du premier coup', 'mo.row': '{n} jours de suite', 'mo.was': 'Le mot était : {w}',
     'mo.num': 'Mot n° {n}', 'mo.len': '{n} lettres', 'mo.l.fr': 'sans les accents', 'mo.l.zh': 'en pinyin, sans les tons', 'mo.lang': 'Langue du mot', 'mo.locked': 'La langue est fixée après le premier essai.', 'mo.try': 'Essai {n}',
     'mo.k2': 'bien placée', 'mo.k1': 'mal placée', 'mo.k0': 'absente', 'mo.short': 'Il manque des lettres.', 'mo.unk': 'Ce mot n’est pas dans la liste.', 'mo.unkPy': 'Ce n’est pas du pinyin.', 'mo.dup': 'Tu as déjà essayé ce mot.', 'mo.ok': 'Valider', 'mo.del': 'Effacer', 'mo.close': 'Fermer',
