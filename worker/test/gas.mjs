@@ -98,9 +98,11 @@ class Spreadsheet {
 // onLock(S) : appelé quand le script attend le verrou (waitLock), pour simuler ce qui se passe pendant l'attente
 // slides : service Google Slides API ajouté (cartes du message Discord des MSUP), sinon absent comme sans le service
 // S.docBusy : verrou du document pris par une autre exécution (tryLock refusé) ; S.triggers : déclencheurs (noms des fonctions)
+// S.pcalls : appels aux propriétés du script (« get CLÉ », « set CLÉ », « del CLÉ », « all »), que Google compte par jour ; S.slides.reqs :
+// dernières demandes de dessin envoyées à Slides
 export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } = {}) {
-  const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [], triggers: [], docBusy: false,
-    slides: { pres: new Map(), batch: 0, thumbs: 0 } };
+  const S = { books: new Map(), props: new Map(), cache: new Map(), uuid: 0, logs: [], pushes: [], triggers: [], docBusy: false, pcalls: [],
+    slides: { pres: new Map(), batch: 0, thumbs: 0, reqs: [] } };
   const main = new Spreadsheet('MAIN', 'KRGG HOME');
   S.books.set(main.id, main);
   let seq = 0;
@@ -115,10 +117,10 @@ export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } =
       flush: () => {}
     },
     PropertiesService: { getScriptProperties: () => ({
-      getProperty: k => (S.props.has(k) ? S.props.get(k) : null),
-      setProperty: (k, v) => { S.props.set(k, String(v)); },
-      deleteProperty: k => { S.props.delete(k); },
-      getProperties: () => Object.fromEntries(S.props)
+      getProperty: k => { S.pcalls.push('get ' + k); return S.props.has(k) ? S.props.get(k) : null; },
+      setProperty: (k, v) => { S.pcalls.push('set ' + k); S.props.set(k, String(v)); },
+      deleteProperty: k => { S.pcalls.push('del ' + k); S.props.delete(k); },
+      getProperties: () => { S.pcalls.push('all'); return Object.fromEntries(S.props); }
     }) },
     CacheService: { getScriptCache: () => {
       const get = k => { const e = S.cache.get(k); if (!e) return null; if (e.exp < NOW) { S.cache.delete(k); return null; } return e.v; };
@@ -156,21 +158,22 @@ export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } =
     console: { log: m => S.logs.push(String(m)), warn: m => S.logs.push('W ' + m), error: m => S.logs.push('E ' + m), info: () => {} },
     Session: { getActiveUser: () => ({ getEmail: () => '' }) }
   };
-  const opt = ['logiCle', 'exportLogistique', 'logiRetour', 'botSetup', 'discordSetup', 'discordStop', 'discordSync'].map(n => `${n}: typeof ${n} === "function" ? ${n} : null`).join(', ');
+  const opt = ['stockSetup', 'logiCle', 'exportLogistique', 'logiRetour', 'botSetup', 'discordSetup', 'discordStop', 'discordSync', 'evenementsSync'].map(n => `${n}: typeof ${n} === "function" ? ${n} : null`).join(', ');
   // Google Slides API simulé : présentations (diapositives), mises à jour et vignettes comptées
-  const page = { width: { magnitude: 720, unit: 'PT' }, height: { magnitude: 405, unit: 'PT' } };
+  const page = S.slides.page = { width: { magnitude: 720, unit: 'PT' }, height: { magnitude: 405, unit: 'PT' } };
   const SL = { Presentations: {
     get: id => { const p = S.slides.pres.get(id); if (!p) throw new Error('Requested entity was not found.'); return { presentationId: id, pageSize: page, slides: p.slides.map(o => ({ objectId: o })) }; },
     create: () => { const id = 'PRES' + (++seq); S.slides.pres.set(id, { slides: [] }); return { presentationId: id, pageSize: page, slides: [] }; },
     batchUpdate: (req, id) => {
       S.slides.batch++;
+      S.slides.reqs = req.requests;
       const p = S.slides.pres.get(id);
       req.requests.forEach(r => { if (r.createSlide) p.slides.push(r.createSlide.objectId); if (r.deleteObject) p.slides = p.slides.filter(o => o !== r.deleteObject.objectId); });
       return {};
     },
     Pages: { getThumbnail: (id, sid) => { S.slides.thumbs++; return { contentUrl: 'https://lh3.googleusercontent.com/vignette/' + sid }; } }
   } };
-  const script = new vm.Script(code + `\n;({ doGet, doPost, setup, stockSetup, viderCache, ${opt} })`, { filename: label + '/Code.gs' });
+  const script = new vm.Script(code + `\n;({ doGet, doPost, setup, viderCache, ${opt} })`, { filename: label + '/Code.gs' });
   function context(rand) {
     const ctx = { ...G, ...(slides ? { Slides: SL } : {}), Date: FakeDate, Math: Object.assign(Object.create(Math), { random: rand }), JSON, String, Number, Object, Array, RegExp, Error, isFinite, parseInt, parseFloat, Infinity, NaN, Set, Map };
     vm.createContext(ctx);
@@ -186,6 +189,7 @@ export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } =
     },
     // GET sur l'adresse du script publié (doGet) ; p : paramètres de l'adresse
     get(seed = 1, p = {}) { const fns = context(prng(seed)); return JSON.parse(fns.doGet({ parameter: p }).getContent()); },
-    run(name, seed = 1, arg) { const fns = context(prng(seed)); return fns[name](arg); }
+    run(name, seed = 1, arg) { const fns = context(prng(seed)); return fns[name](arg); },
+    has(name) { return !!context(prng(1))[name]; }   // fonction présente dans ce script
   };
 }

@@ -38,7 +38,7 @@ const jourDe = v => Math.floor((v.getTime() + 12 * 36e5) / JOUR);
     ['vosk', 'delete', { id: st.id }], ['ari', 'warEnd'], ['ari', 'warStart', { n: 144, faction: 'W' }], ['ari', 'boot'], ['mira', 'logout'], ['mira', 'list']]) pas(u, a, p);
   // ancien script : le site reçoit forbidden (membre) ou unknown_action (admin) et garde ses mots, sans classement
   eq([call(A, 'vosk', 'motJour'), call(A, 'ari', 'motJour')], ['forbidden', 'unknown_action'], 'ancien script : mot du jour refusé');
-  const g = B.get(), h = A.get(); delete g.mot; eq(g, h, 'GET : même réponse, plus mot');
+  const g = B.get(), h = A.get(); eq([g.data, g.sec, g.msup], [h.data, h.sec, h.msup], 'GET : même réponse, plus mot');
   eq(B.get().mot, 2, 'GET : version du mot du jour');
 }
 

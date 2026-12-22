@@ -3,7 +3,7 @@
    Connexion par Discord : propriete du script DISCORD_CLIENT_SECRET (et DISCORD_BOT_TOKEN, facultatif : noms et couleurs des roles,
    evenements du serveur), jamais dans le repo.
    Commandes Discord /stock et /tech : partie « Bot Discord » plus bas (relais Cloudflare outils/discord-relay.js, cle DISCORD_RELAY_KEY).
-   Logistique sur Cloudflare (migration en cours) : partie « Logistique (Cloudflare) » plus bas (Worker krgg-api, cle LOGI_KEY). */
+   Stockpiles, todolists et commandes Facilities : sur Cloudflare (Worker krgg-api), partie « Logistique (Cloudflare) » plus bas (cle LOGI_KEY). */
 
 /* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
    (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
@@ -32,9 +32,8 @@ const SEC_V = 1;                                            // 1 : corrections d
 const MSUP_V = 1;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; rendu par doGet
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
-/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech, mot du jour.
-   Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
-   dans le Sheet des stockpiles : visible au plus tard apres CACHE_TTL, ou tout de suite en lancant viderCache() depuis l'editeur. */
+/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, releves tech, tiers de l'arbre tech, evenements, mot du jour.
+   Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet : cache vide tout seul (onEdit). */
 const CACHE_TTL = 600;                                      // 10 min
 const CACHE_PART = 30000;                                   // caracteres par morceau (CacheService : 100 Ko par cle)
 const CACHE_MAX = 40;                                       // morceaux au plus par donnee
@@ -59,7 +58,7 @@ const HEAD = {
 /* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  PropertiesService.getScriptProperties().setProperty('SHEET_ID', ss.getId());
+  propSet_('SHEET_ID', ss.getId());
   Object.keys(HEAD).forEach(function (n) {
     const sh = ss.getSheetByName(n) || ss.insertSheet(n);
     if (sh.getLastRow() === 0) {
@@ -86,10 +85,9 @@ function setup() {
 
 /* ---------- Points d'entree ---------- */
 function doGet(e) {
-  // logi : version de ce script pour la logistique et date de la bascule vers Cloudflare (0 = pas faite), verifiees par exportLogistique()
-  // sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP (MSUP_V), mot : version du mot du jour (MOT_V),
-  // pour verifier d'un simple GET que la version publiee est la bonne
-  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 }, sec: SEC_V, msup: MSUP_V, mot: MOT_V };
+  // logi : version de la partie logistique (LOGI_V), sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP
+  // (MSUP_V), mot : version du mot du jour (MOT_V), pour verifier d'un simple GET que la version publiee est la bonne
+  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V }, sec: SEC_V, msup: MSUP_V, mot: MOT_V };
   if (e && e.parameter && e.parameter.mots) out.mots = motsRemplir_().length; // ?mots=1 : onglet Mots rempli s'il est vide, et son nombre de lignes
   return json_(out);
 }
@@ -112,10 +110,10 @@ function onEdit() {
   try { viderCache(); } catch (err) { /* le cache expire tout seul apres CACHE_TTL */ }
 }
 
-// a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
+// tout le cache vide (peut aussi etre lance a la main depuis l'editeur)
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'TT', 'FO', 'EV', 'MT', 'MO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'L', 'TK', 'TT', 'EV', 'ES', 'MT', 'MO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -129,14 +127,6 @@ function route_(req) {
   if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
   if (a === 'logiWho') return logiWho_(req); // Worker de la logistique (Cloudflare krgg-api) : session d'un membre, cle LOGI_KEY
   if (a === 'motVeille') return motVeille_(req); // annonce Discord du mot du jour (meme Worker, meme cle, sans session)
-  // apres la bascule : logistique sur Cloudflare (appel de l'ancien site transmis). Session verifiee ici d'abord (19 decembre 2026) :
-  // session inventee ou compte pas encore valide : refuse ici, sans appel au Worker (memes erreurs que lui : auth, blocked, forbidden...)
-  if (LOGI_RE.test(String(a)) && logiOn_()) {
-    prefetch_(req.session, 'logi');
-    const w = auth_(req.session, DC_SYNC_MAX);
-    if (w.role !== 'member' && w.role !== 'admin') throw new Error('forbidden');
-    return logiForward_(req);
-  }
   prefetch_(req.session, a);
   // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour ;
   // id : identifiant opaque et stable du compte (meme que la vue admin), pour l'outil Intel (auteur d'un groupe)
@@ -146,6 +136,7 @@ function route_(req) {
   if (a === 'boot') return { user: pub_(u), list: u.role === 'member' || u.role === 'admin' ? list_(u, req) : null, api: API_V };
   if (a === 'logout') { dropSession_(req.session); return true; }
   if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
+  if (LOGI_RE.test(String(a))) return logiForward_(req); // logistique : sur Cloudflare ; appel d'un ancien site garde par un navigateur, transmis
   if (a === 'list') return list_(u, req);
   if (a === 'update') return update_(u, req);
   if (a === 'link') return link_(u, req);
@@ -155,9 +146,6 @@ function route_(req) {
   if (a === 'edit') return edit_(u, req);
   if (a === 'move') return move_(u, req);
   if (a === 'delete') return delete_(u, req);
-  if (String(a).indexOf('stock') === 0) return logiOr_(req, function () { return stock_(u, a, req); }); // stockpiles : roles verifies dans stock_
-  if (String(a).indexOf('todo') === 0) return logiOr_(req, function () { return todo_(u, a, req); });   // todolists : tout membre voit et valide, les admins gerent
-  if (String(a).indexOf('order') === 0) return logiOr_(req, function () { return order_(u, a, req); }); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages et arbre de la guerre, tout membre enregistre
   if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
   if (String(a).indexOf('mot') === 0) return mot_(u, a, req);     // mot du jour : mots, parties finies et classement, tout membre joue
@@ -207,7 +195,7 @@ function login_(req) {
     purgeSessions_(key);
     const sid = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
     const raw = JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 });
-    PropertiesService.getScriptProperties().setProperty('s_' + sid, raw);
+    props_().setProperty('s_' + sid, raw);
     try { cache_().put('s_' + sid, raw, 21600); } catch (e) { /* relue dans les proprietes */ }
     return { session: sid, user: pub_(u) };
   });
@@ -231,7 +219,7 @@ function session_(sid) {
   const k = 's_' + sid;
   let raw = cacheGet1_(k);
   if (!raw) {
-    raw = PropertiesService.getScriptProperties().getProperty(k);
+    raw = props_().getProperty(k);
     if (raw) { try { cache_().put(k, raw, 21600); } catch (e) { /* relue la prochaine fois */ } }
   }
   if (!raw) return null;
@@ -239,14 +227,14 @@ function session_(sid) {
 }
 
 function dropSession_(sid) {
-  PropertiesService.getScriptProperties().deleteProperty('s_' + sid);
+  props_().deleteProperty('s_' + sid);
   try { cache_().remove('s_' + sid); } catch (e) { /* expire tout seul */ }
 }
 
 // a chaque connexion : sessions expirees effacees ; email : compte qui se connecte, ses sessions les plus anciennes sont fermees
 // pour qu'il n'en garde pas plus de SESSION_MAX avec la nouvelle (les proprietes du script ont une taille limitee)
 function purgeSessions_(email) {
-  const p = PropertiesService.getScriptProperties();
+  const p = props_();
   const all = p.getProperties();
   const now = Date.now(), gone = [], mine = [];
   Object.keys(all).forEach(function (k) {
@@ -261,7 +249,7 @@ function purgeSessions_(email) {
 }
 
 function killSessions_(email) {
-  const p = PropertiesService.getScriptProperties();
+  const p = props_();
   const all = p.getProperties(), gone = [];
   Object.keys(all).forEach(function (k) {
     if (k.indexOf('s_') !== 0) return;
@@ -347,7 +335,7 @@ function usersHead_() {
 /* ---------- Discord : appels a l'API, fiche de membre, jetons ---------- */
 function dcFetch_(url, o) {
   const h = { 'User-Agent': 'DiscordBot (https://aristant.github.io/krgg-msup, 1.0)' };
-  if (o.bot) h.Authorization = 'Bot ' + String(PropertiesService.getScriptProperties().getProperty('DISCORD_BOT_TOKEN') || '').trim();
+  if (o.bot) h.Authorization = 'Bot ' + dcBot_();
   if (o.bearer) h.Authorization = 'Bearer ' + o.bearer;
   if (o.basic) h.Authorization = 'Basic ' + Utilities.base64Encode(o.basic);
   const opt = { method: o.method || 'get', headers: h, muteHttpExceptions: true };
@@ -365,7 +353,7 @@ function dcFetch_(url, o) {
 /* Test de la connexion Discord : editeur Apps Script > choisir discordTest dans la liste des fonctions > Executer,
    puis lire le journal d'execution (chaque ligne dit OK ou PROBLEME et quoi faire). */
 function discordTest() {
-  const all = PropertiesService.getScriptProperties().getProperties();
+  const all = props_().getProperties();
   const sec = String(all.DISCORD_CLIENT_SECRET || '').trim(), tok = String(all.DISCORD_BOT_TOKEN || '').trim();
   const say = function (ok, txt) { Logger.log((ok ? 'OK - ' : 'PROBLEME - ') + txt); return ok; };
   Logger.log('Proprietes du script (hors sessions et jetons) : ' + Object.keys(all).filter(function (k) { return k.indexOf('s_') !== 0 && k.indexOf('dt_') !== 0; }).sort().join(', '));
@@ -403,9 +391,9 @@ function discordTest() {
   Logger.log('Fin du test : si tout est OK, reconnecte-toi sur le site.');
 }
 
-const dcSecret_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_CLIENT_SECRET') || '').trim();
-const dcBot_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_BOT_TOKEN') || '').trim();
-const dcRelayUrl_ = () => String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY') || '').trim().replace(/\/+$/, '');
+const dcSecret_ = () => prop_('DISCORD_CLIENT_SECRET');
+const dcBot_ = () => prop_('DISCORD_BOT_TOKEN');
+const dcRelayUrl_ = () => prop_('DISCORD_RELAY').replace(/\/+$/, '');
 const dcBotOn_ = () => !!(dcBot_() || dcRelayUrl_());
 const dcBlocked_ = r => !!r && r.code === 403 && !!r.json && r.json.code === 40333;
 const dcVia_ = r => (r && r.via === 'relay' ? ' (par le relais)' : '');
@@ -417,7 +405,7 @@ const dcWhy_ = r => (dcBlocked_(r) ? 'Discord bloque le bot appele depuis le scr
    Relais facultatif : Cloudflare Worker (outils/discord-relay.js) qui garde le token du bot ; proprietes DISCORD_RELAY (adresse du Worker)
    et DISCORD_RELAY_KEY (cle partagee avec le Worker). Appel direct bloque : relais seul pendant 6 h. */
 function dcBotGet_(path) {
-  const relay = dcRelayUrl_(), key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  const relay = dcRelayUrl_(), key = prop_('DISCORD_RELAY_KEY');
   let r = null;
   if (dcBot_() && !(relay && cacheGet1_('dc_direct_ko'))) {
     r = dcFetch_(DC_API + path, { bot: true });
@@ -462,10 +450,10 @@ function dcProfile_(id, user, m) {
 
 // jeton Discord de la personne, garde dans les proprietes du script (dt_<id>) pour relire sa fiche ; renouvele avant expiration
 function dcTokSave_(id, j) {
-  PropertiesService.getScriptProperties().setProperty('dt_' + id, JSON.stringify({ a: j.access_token, r: j.refresh_token || '', x: Date.now() + (Number(j.expires_in) || 604800) * 1000 }));
+  props_().setProperty('dt_' + id, JSON.stringify({ a: j.access_token, r: j.refresh_token || '', x: Date.now() + (Number(j.expires_in) || 604800) * 1000 }));
 }
 function dcTok_(id) {
-  const P = PropertiesService.getScriptProperties(), raw = P.getProperty('dt_' + id);
+  const P = props_(), raw = P.getProperty('dt_' + id);
   let t = null;
   try { t = JSON.parse(raw || 'null'); } catch (e) { t = null; }
   if (!t) return null;
@@ -552,7 +540,7 @@ function dcApply_(u, pr) {
 // acces retire si la personne quitte le serveur ou perd son grade
 function dcFresh_(u, max) {
   if (Date.now() - u.sync < max) return u;
-  const id = u.email.slice(2), own = u.email === owner_(), P = PropertiesService.getScriptProperties();
+  const id = u.email.slice(2), own = u.email === owner_(), P = props_();
   let rd;
   try {
     const tok = dcTok_(id);
@@ -597,14 +585,9 @@ function dcFresh_(u, max) {
   });
 }
 
-let SALT_ = null;
 function uid_(email) {
-  if (SALT_ === null) {
-    const p = PropertiesService.getScriptProperties();
-    SALT_ = p.getProperty('UID_SALT');
-    if (!SALT_) { SALT_ = Utilities.getUuid(); p.setProperty('UID_SALT', SALT_); }
-  }
-  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, SALT_ + '|' + email, Utilities.Charset.UTF_8)
+  if (!prop_('UID_SALT')) propSet_('UID_SALT', Utilities.getUuid());
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, prop_('UID_SALT') + '|' + email, Utilities.Charset.UTF_8)
     .slice(0, 10).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
 
@@ -997,7 +980,7 @@ function warEnd_() {
   return locked_(function () {
     const w = war_();
     if (!w.active) throw new Error('war_inactive');
-    dirty_('L', 'TK', 'TT', 'SK', 'TD');
+    dirty_('L', 'TK', 'TT');
     const ss = ss_();
     ['Structures', 'Historique', 'Points', 'Tech', 'TechTiers'].forEach(function (n) {
       let name = 'Guerre ' + w.n + ' - ' + n;
@@ -1008,7 +991,6 @@ function warEnd_() {
       if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
     });
     setConfig_('guerre_active', false);
-    stockWarEnd_(w.n);
     return war_();
   });
 }
@@ -1369,891 +1351,25 @@ function motJourOk_(req) {
   return Math.round(num_(req.day, auj - 1, auj));
 }
 
-/* ---------- Stockpiles (beta, ouverte a tous les membres valides ; suppression et objectifs : admins) ----------
-   Sheet a part « KRGG HOME - Stockpiles », cree par stockSetup() (lancer une fois depuis l'editeur ;
-   son identifiant va dans la propriete du script STOCK_SHEET_ID). Onglets :
-     Stockpiles : un stockpile par ligne, contenu actuel en JSON (lu par l'app)
-     Journal    : une ligne par saisie, avec les objets qui ont change (avant, apres)
-     Objectifs  : minimum de caisses voulu par objet : partout, dans un hexagone (H:nom) ou une ville (V:hexagone|ville)
-     Todolists, Validations : todolists des admins (craft, farm, deplacement) et ce que les joueurs disent avoir fait
-     Hexagones  : type de chaque hexagone (Front, Midline, Backline, farm), applique a tous ses stockpiles
-     puis un onglet par stockpile : une ligne par objet deja vu, une colonne par saisie (la plus recente a gauche).
-   Une saisie = l'export du jeu colle dans l'app : il remplace tout le contenu du stockpile. */
-const STOCK_ROLES = ['admin', 'member']; // tous les membres valides depuis le 12/12/2026 (toujours en beta)
-const STOCK_HEAD = {
-  Stockpiles: ['id', 'cle', 'hexagone', 'ville', 'batiment', 'nom', 'code', 'note', 'x', 'y', 'maj_jeu', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'onglet', 'contenu', 'saisies', 'type', 'lieu',
-    'createur', 'refresh_le', 'refresh_par', 'refresh_avant'],
-  Journal: ['date', 'date_jeu', 'stockpile_id', 'stockpile', 'email', 'pseudo', 'action', 'objets', 'caisses', 'changements', 'guerre'],
-  Objectifs: ['cle', 'objectif', 'maj_le', 'maj_par', 'portee'],
-  Todolists: ['id', 'type', 'titre', 'note', 'etat', 'depart', 'arrivee', 'lieu', 'lignes', 'cree_le', 'cree_par', 'maj_le', 'maj_par', 'envoyee_le', 'terminee_le', 'guerre'],
-  Validations: ['id', 'todolist', 'ligne', 'quantite', 'date', 'email', 'pseudo'],
-  Hexagones: ['hexagone', 'type', 'maj_le', 'maj_par'],
-  Commandes: ['id', 'etat', 'objets', 'pour_le', 'livraison', 'stockpile_id', 'commentaire', 'cree_le', 'cree_par', 'demandeur', 'maj_le', 'maj_par',
-    'acceptee_le', 'acceptee_par', 'production_le', 'production_par', 'livree_le', 'livree_par', 'annulee_le', 'annulee_par', 'motif', 'guerre']
-};
-const STOCK_ROLE = ['', 'front', 'mid', 'back', 'farm']; // type d'hexagone (avant le 12/12/2026 : de stockpile) : Front, Midline, Backline, zone de farm
-const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole) ; site et bot Discord
-const STOCK_FIXED = 4; // colonnes fixes d'un onglet de stockpile : ordre, cle, objet, categorie
-const STOCK_KEEP = 200; // saisies gardees en colonnes dans l'onglet d'un stockpile (le journal garde tout)
-const STOCK_BAT = { StorageFacility: 'Dépôt', Seaport: 'Port', AircraftDepot: 'Entrepôt à Avions' };
-
-function stockSetup() {
-  const p = PropertiesService.getScriptProperties();
-  let ss = null;
-  const id = p.getProperty('STOCK_SHEET_ID');
-  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
-  if (!ss) {
-    ss = SpreadsheetApp.create('KRGG HOME - Stockpiles');
-    p.setProperty('STOCK_SHEET_ID', ss.getId());
-  }
-  STOCK_SS_ = ss;
-  Object.keys(STOCK_HEAD).forEach(function (n) { stockSheet_(n); });
-  ss.getSheets().forEach(function (sh) {
-    if (!STOCK_HEAD[sh.getName()] && sh.getLastRow() === 0 && ss.getSheets().length > 3) ss.deleteSheet(sh);
-  });
-  viderCache();
-  Logger.log('OK - Sheet des stockpiles : ' + ss.getUrl());
-}
-
-let STOCK_SS_ = null;
-function stockSs_() {
-  if (!STOCK_SS_) {
-    const id = PropertiesService.getScriptProperties().getProperty('STOCK_SHEET_ID');
-    if (!id) throw new Error('stock_setup');
-    STOCK_SS_ = SpreadsheetApp.openById(id);
-  }
-  return STOCK_SS_;
-}
-
-const STOCK_CHECKED_ = {};
-function stockSheet_(n) {
-  const ss = stockSs_();
-  let sh = ss.getSheetByName(n);
-  if (!sh) {
-    sh = ss.insertSheet(n);
-    sh.appendRow(STOCK_HEAD[n]);
-    sh.setFrozenRows(1);
-    sh.getRange(1, 1, 1, STOCK_HEAD[n].length).setFontWeight('bold');
-  } else if (!STOCK_CHECKED_[n] && sh.getLastColumn() < STOCK_HEAD[n].length) {
-    // colonnes ajoutees par une mise a jour : on complete la ligne d'en-tete, sans toucher aux donnees
-    sh.getRange(1, 1, 1, STOCK_HEAD[n].length).setValues([STOCK_HEAD[n]]).setFontWeight('bold');
-  }
-  STOCK_CHECKED_[n] = true;
-  return sh;
-}
-
-function stockRows_(n) {
-  const sh = stockSheet_(n);
-  const lr = sh.getLastRow();
-  if (lr < 2) return [];
-  return sh.getRange(2, 1, lr - 1, STOCK_HEAD[n].length).getValues();
-}
-
-function stock_(u, a, req) {
-  if (STOCK_ROLES.indexOf(u.role) < 0) throw new Error('forbidden');
-  const admin = u.role === 'admin';
-  if (a === 'stockList') return stockList_(u);
-  if (a === 'stockSave') return stockSave_(u, req);
-  if (a === 'stockEdit') return stockEdit_(u, req);
-  if (a === 'stockHistory') return stockHistory_(req);
-  if (a === 'stockRefresh') return stockRefresh_(u, req);
-  if (a === 'stockHex') return stockHex_(u, req);
-  if (!admin) throw new Error('forbidden');
-  if (a === 'stockDelete') return stockDelete_(u, req);
-  if (a === 'stockGoal') return stockGoal_(u, req);
-  throw new Error('unknown_action');
-}
-
-function stockPiles_() {
-  return stockRows_('Stockpiles').map(function (r, i) {
-    let items = {};
-    try { items = JSON.parse(r[16] || '{}') || {}; } catch (e) { items = {}; }
-    return {
-      row: i + 2, id: String(r[0]), key: String(r[1]), hex: String(r[2]), town: String(r[3]), type: String(r[4]), name: String(r[5]),
-      code: String(r[6]), note: String(r[7]), x: Number(r[8]) || 0, y: Number(r[9]) || 0, at: ms_(r[10]), savedAt: ms_(r[11]),
-      by: String(r[12] || ''), createdAt: ms_(r[13]), createdBy: String(r[14] || ''), tab: String(r[15]), items: items, saves: Number(r[17]) || 0,
-      role: STOCK_ROLE.indexOf(String(r[18] || '')) > 0 ? String(r[18]) : '', place: String(r[19] || ''),
-      creator: String(r[20] || ''), refreshAt: ms_(r[21]), refreshBy: String(r[22] || ''), refreshPrev: String(r[23] || '')
-    };
-  }).filter(function (p) { return p.id; });
-}
-
-function stockRow_(p) {
-  return [p.id, p.key, safe_(p.hex), safe_(p.town), safe_(p.type), safe_(p.name), safe_(p.code), safe_(p.note), p.x, p.y,
-    p.at ? new Date(p.at) : '', p.savedAt ? new Date(p.savedAt) : '', safe_(p.by), p.createdAt ? new Date(p.createdAt) : '',
-    safe_(p.createdBy), p.tab, JSON.stringify(p.items), p.saves, p.role || '', safe_(p.place || ''),
-    safe_(p.creator || ''), p.refreshAt ? new Date(p.refreshAt) : '', safe_(p.refreshBy || ''), p.refreshPrev || ''];
-}
-
-function stockPub_(p) {
-  return { id: p.id, hex: p.hex, town: p.town, type: p.type, name: p.name, code: p.code, note: p.note, x: p.x, y: p.y,
-    at: p.at, savedAt: p.savedAt, by: who_(p.by), createdAt: p.createdAt, items: p.items, saves: p.saves, role: p.role || '', place: p.place || '',
-    creator: p.creator || '', refreshAt: p.refreshAt || 0, refreshBy: p.refreshBy ? who_(p.refreshBy) : '' };
-}
-
-// objectifs : [{ key, scope, n }] ; scope vide = tous les stockpiles, H:hexagone, V:hexagone|ville
-function stockGoals_() {
-  return stockRows_('Objectifs').filter(function (r) { return r[0] && Number(r[1]) > 0; })
-    .map(function (r) { return { key: String(r[0]), scope: String(r[4] || ''), n: Number(r[1]) }; });
-}
-
-// stockpiles, objectifs et types d'hexagone en cache (cle SK) ; noms et membres relus a chaque appel
-// apres la bascule : lus dans Cloudflare (bot Discord /stock ; le site, lui, n'appelle plus ce script pour la logistique)
-function stockData_() {
-  if (logiOn_()) return logiPost_({ key: logiKey_(), read: 'stock' });
-  return cached_('SK', function () {
-    let piles = stockPiles_();
-    if (piles.some(function (p) { return !p.place; })) piles = stockMigrate_();
-    return { piles: piles, goals: stockGoals_(), hexes: stockHexes_() };
-  });
-}
-function stockList_(u) {
-  const d = stockData_();
-  return { now: Date.now(), war: war_(), piles: d.piles.map(stockPub_), goals: d.goals, hexes: d.hexes, members: stockMembers_(),
-    expire: STOCK_EXPIRE_H, admin: u.role === 'admin' };
-}
-
-// type de chaque hexagone, applique a tous ses stockpiles : [{ hex, role }] (role vide = aucun, choisi expres)
-function stockHexes_() {
-  return stockRows_('Hexagones').filter(function (r) { return r[0]; })
-    .map(function (r) { return { hex: String(r[0]), role: STOCK_ROLE.indexOf(String(r[1] || '')) > 0 ? String(r[1]) : '' }; });
-}
-
-// pseudos des membres valides : autocompletion du createur d'un stockpile
-function stockMembers_() {
-  const seen = {};
-  return usersRows_().map(function (r, i) { return userObj_(r, i + 2); })
-    .filter(function (x) { return x.email && x.pseudo && (x.role === 'admin' || x.role === 'member'); })
-    .map(function (x) { return x.pseudo; })
-    .filter(function (n) { const k = n.toLowerCase(); if (seen[k]) return false; seen[k] = true; return true; })
-    .sort(function (a, b) { return a.localeCompare(b); });
-}
-
-/* Ville d'un stockpile : lieu « Major » le plus proche (API Foxhole, comme les messages Discord).
-   L'export du jeu donne le lieu le plus proche, parfois un lieu-dit : il est garde dans la colonne lieu. */
-function stockRegion_(meta, hex) {
-  if (!meta) return null;
-  if (meta.byName[hex]) return meta.byName[hex];
-  const n = stockNorm_(hex);
-  const k = Object.keys(meta.byName).filter(function (name) { return stockNorm_(name) === n; })[0];
-  return k ? meta.byName[k] : null;
-}
-function stockTown_(hex, x, y) {
-  try {
-    const meta = discordMeta_();
-    const reg = stockRegion_(meta, hex);
-    if (!reg) return '';
-    const majors = discordMajors_(reg, meta);
-    if (!majors.length) return '';
-    return discordSub_({ x: reg.cx - meta.hexW / 2 + x * meta.hexW, y: reg.cy - meta.hexH / 2 + y * meta.hexH }, majors);
-  } catch (err) {
-    console.warn('Stockpiles, ville : ' + err);
-    return '';
-  }
-}
-
-// stockpiles enregistres avant la colonne lieu : ville recalculee une fois (nouvel essai plus tard si l'API ne repond pas)
-function stockMigrate_() {
-  return locked_(function () {
-    dirty_('SK');
-    const all = stockPiles_();
-    const sh = stockSheet_('Stockpiles');
-    const ss = stockSs_();
-    all.forEach(function (p) {
-      if (p.place) return;
-      const t = stockTown_(p.hex, p.x, p.y);
-      const meta = t ? null : discordMeta_();
-      if (!t && !(meta && !stockRegion_(meta, p.hex))) return; // API Foxhole muette : nouvel essai plus tard
-      p.place = p.town || t || p.hex;
-      p.town = t || p.town || p.hex;
-      stockRetab_(ss, p);
-      sh.getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
-    });
-    return all;
-  });
-}
-
-function stockNorm_(s) {
-  return String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-}
-
-// un stockpile = un batiment (hexagone + position exacte donnee par l'export) + le nom du stockpile (Public ou reserve)
-function stockKey_(hex, x, y, name) {
-  return stockNorm_(hex) + '|' + Number(x).toFixed(4) + '|' + Number(y).toFixed(4) + '|' + stockNorm_(name);
-}
-
-function stockItems_(o) {
-  const out = {};
-  if (!o || typeof o !== 'object') throw new Error('invalid_text');
-  const keys = Object.keys(o);
-  if (keys.length > 800) throw new Error('invalid_text');
-  keys.forEach(function (k) {
-    if (k.length < 1 || k.length > 80) throw new Error('invalid_text');
-    const n = Math.round(num_(o[k], 0, 1e7));
-    if (n > 0) out[k] = n;
-  });
-  return out;
-}
-
-function stockTabBase_(p) {
-  return [p.town || p.hex, STOCK_BAT[p.type] || p.type, p.name].join(' · ').replace(/[\[\]\*\?\/\\:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
-}
-function stockTabName_(ss, p) {
-  const base = stockTabBase_(p);
-  let name = base, k = 2;
-  while (ss.getSheetByName(name) || STOCK_HEAD[name]) name = base + ' (' + (k++) + ')';
-  return name;
-}
-
-/* req.piles : [{ hex, town, type, name, x, y, at, items: {cle: caisses}, meta: {cle: [ordre, objet, categorie]} }]
-   Chaque stockpile est traite a part : le resultat dit, pour chacun, s'il est enregistre ou pourquoi il ne l'est pas. */
-// onglet renomme quand la ville du stockpile change (ville « Major » au lieu du lieu-dit de l'export)
-function stockRetab_(ss, p) {
-  const sh = p.tab ? ss.getSheetByName(p.tab) : null;
-  if (!sh || p.tab.indexOf(stockTabBase_(p)) === 0) return;
-  p.tab = stockTabName_(ss, p);
-  sh.setName(p.tab);
-}
-
-function stockSave_(u, req) {
-  const list = Array.isArray(req.piles) ? req.piles : [];
-  if (!list.length || list.length > 20) throw new Error('invalid_text');
-  // ville (API Foxhole) cherchee avant de prendre le verrou : les autres saisies n'attendent pas l'API
-  const towns = list.map(function (q) {
-    try { return stockTown_(str_(q.hex, 1, 60), num_(q.x, 0, 1), num_(q.y, 0, 1)); } catch (e) { return ''; }
-  });
-  return locked_(function () {
-    dirty_('SK');
-    const ss = stockSs_();
-    const all = stockPiles_();
-    const now = Date.now();
-    const w = war_().n;
-    return list.map(function (q, qi) {
-      try {
-        const v = {
-          hex: str_(q.hex, 1, 60), town: str_(q.town, 0, 60), place: str_(q.place || q.town, 0, 60), type: str_(q.type, 1, 60), name: str_(q.name, 1, 60),
-          x: num_(q.x, 0, 1), y: num_(q.y, 0, 1), at: Math.round(num_(q.at, 0, 1e14)), items: stockItems_(q.items)
-        };
-        const town = towns[qi];
-        if (v.at > now + 6e5 || v.at < now - 30 * 864e5) v.at = now; // heure de l'export illisible : heure de la saisie
-        const key = stockKey_(v.hex, v.x, v.y, v.name);
-        let p = all.filter(function (o) { return o.key === key; })[0];
-        if (p && v.at < p.at - 6e4) return { ok: false, error: 'stock_old', id: p.id };
-        const fresh = !p;
-        if (fresh) {
-          p = { id: 'K' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), key: key, hex: v.hex, town: town || v.town || v.place, type: v.type,
-            name: v.name, code: '', note: '', x: v.x, y: v.y, at: 0, savedAt: 0, by: '', createdAt: now, createdBy: u.email, tab: '', items: {}, saves: 0, role: '', place: v.place || town || v.hex,
-            creator: '', refreshAt: 0, refreshBy: '', refreshPrev: '' };
-          p.tab = stockTabName_(ss, p);
-        } else {
-          p.town = town || p.town; // API Foxhole muette : la ville deja connue reste
-          p.place = v.place || p.place || p.town;
-          stockRetab_(ss, p);
-        }
-        const changes = {};
-        Object.keys(p.items).concat(Object.keys(v.items)).forEach(function (k) {
-          const a = p.items[k] || 0, b = v.items[k] || 0;
-          if (a !== b) changes[k] = [a, b];
-        });
-        p.items = v.items;
-        p.at = v.at;
-        p.savedAt = now;
-        p.by = u.email;
-        p.saves++;
-        if (fresh) {
-          const sh = stockSheet_('Stockpiles');
-          sh.appendRow(stockRow_(p));
-          p.row = sh.getLastRow();
-          all.push(p);
-        } else {
-          stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
-        }
-        stockTab_(ss, p, q.meta || {}, now, u);
-        let crates = 0;
-        Object.keys(v.items).forEach(function (k) { crates += v.items[k]; });
-        stockSheet_('Journal').appendRow([new Date(now), new Date(v.at), p.id, safe_(p.tab), u.email, safe_(u.pseudo), fresh ? 'creation' : 'saisie',
-          Object.keys(v.items).length, crates, JSON.stringify(changes), w]);
-        return { ok: true, fresh: fresh, pile: stockPub_(p), changes: changes };
-      } catch (err) {
-        return { ok: false, error: String((err && err.message) || err) };
-      }
-    });
-  });
-}
-
-// onglet du stockpile : nouvelle colonne a gauche des saisies precedentes, lignes ajoutees pour les objets jamais vus
-function stockTab_(ss, p, meta, now, u) {
-  let sh = ss.getSheetByName(p.tab);
-  if (!sh) {
-    sh = ss.insertSheet(p.tab);
-    sh.getRange(1, 1, 1, STOCK_FIXED).setValues([['ordre', 'cle', 'objet', 'categorie']]).setFontWeight('bold');
-    sh.setFrozenRows(1);
-    sh.setFrozenColumns(STOCK_FIXED);
-  }
-  const lr = sh.getLastRow();
-  const keys = lr > 1 ? sh.getRange(2, 2, lr - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
-  const add = Object.keys(p.items).filter(function (k) { return keys.indexOf(k) < 0; });
-  if (add.length) {
-    sh.getRange(lr + 1, 1, add.length, STOCK_FIXED).setValues(add.map(function (k) {
-      const m = Array.isArray(meta[k]) ? meta[k] : [];
-      return [Number(m[0]) >= 0 && m[0] !== '' && m[0] !== undefined ? Number(m[0]) : 9999, k, safe_(String(m[1] || k).slice(0, 80)), safe_(String(m[2] || '').slice(0, 30))];
-    }));
-    sh.getRange(2, 1, keys.length + add.length, Math.max(sh.getLastColumn(), STOCK_FIXED)).sort(1);
-  }
-  const n = sh.getLastRow() - 1;
-  sh.insertColumnBefore(STOCK_FIXED + 1);
-  const head = Utilities.formatDate(new Date(p.at || now), 'Etc/UTC', 'yyyy-MM-dd HH:mm') + ' UTC · ' + (u.pseudo || '?');
-  sh.getRange(1, STOCK_FIXED + 1).setValue(safe_(head)).setFontWeight('bold');
-  if (n > 0) {
-    const rows = sh.getRange(2, 2, n, 1).getValues();
-    sh.getRange(2, STOCK_FIXED + 1, n, 1).setValues(rows.map(function (r) { return [p.items[String(r[0])] || 0]; }));
-  }
-  const max = STOCK_FIXED + STOCK_KEEP;
-  if (sh.getLastColumn() > max) sh.deleteColumns(max + 1, sh.getLastColumn() - max);
-}
-
-function stockFind_(id) {
-  const all = stockPiles_();
-  for (let i = 0; i < all.length; i++) if (all[i].id === String(id)) return all[i];
-  throw new Error('not_found');
-}
-
-// createur en jeu, code d'acces (stockpile reserve) et note : toute personne qui a acces aux stockpiles
-// (le type se regle par hexagone depuis le 12/12/2026 ; role n'est change que s'il est envoye)
-function stockEdit_(u, req) {
-  const code = str_(req.code, 0, 20);
-  const note = str_(req.note, 0, 200);
-  const creator = req.creator === undefined ? null : str_(req.creator, 0, 40);
-  const role = req.role === undefined ? null : String(req.role || '');
-  if (role !== null && STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
-  return locked_(function () {
-    dirty_('SK');
-    const p = stockFind_(req.id);
-    p.code = code;
-    p.note = note;
-    if (creator !== null) p.creator = creator;
-    if (role !== null) p.role = role;
-    stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
-    return stockPub_(p);
-  });
-}
-
-// refresh d'un stockpile reserve, fait en jeu et note ici ; undo : annule son propre refresh des 10 dernieres minutes
-function stockRefresh_(u, req) {
-  return locked_(function () {
-    dirty_('SK');
-    const p = stockFind_(req.id);
-    if (req.undo) {
-      if (p.refreshBy !== u.email || Date.now() - p.refreshAt > 10 * 6e4) throw new Error('forbidden');
-      let prev = {};
-      try { prev = JSON.parse(p.refreshPrev || '{}') || {}; } catch (e) { prev = {}; }
-      p.refreshAt = Number(prev.at) || 0;
-      p.refreshBy = String(prev.by || '');
-      p.refreshPrev = '';
-    } else {
-      p.refreshPrev = JSON.stringify({ at: p.refreshAt || 0, by: p.refreshBy || '' });
-      p.refreshAt = Date.now();
-      p.refreshBy = u.email;
-    }
-    stockSheet_('Stockpiles').getRange(p.row, 1, 1, STOCK_HEAD.Stockpiles.length).setValues([stockRow_(p)]);
-    return stockPub_(p);
-  });
-}
-
-// type d'un hexagone (vide = aucun) : { hex, role } -> liste des types
-function stockHex_(u, req) {
-  const hex = str_(req.hex, 1, 60);
-  const role = String(req.role || '');
-  if (STOCK_ROLE.indexOf(role) < 0) throw new Error('invalid_text');
-  return locked_(function () {
-    dirty_('SK');
-    const sh = stockSheet_('Hexagones');
-    const rows = stockRows_('Hexagones');
-    const n = stockNorm_(hex);
-    let i = -1;
-    for (let j = 0; j < rows.length; j++) if (stockNorm_(rows[j][0]) === n) { i = j; break; }
-    const v = [safe_(hex), role, new Date(), safe_(u.pseudo)];
-    if (i >= 0) sh.getRange(i + 2, 1, 1, 4).setValues([v]); else sh.appendRow(v);
-    return stockHexes_();
-  });
-}
-
-function stockDelete_(u, req) {
-  return locked_(function () {
-    dirty_('SK');
-    const p = stockFind_(req.id);
-    const ss = stockSs_();
-    stockSheet_('Stockpiles').deleteRow(p.row);
-    const sh = ss.getSheetByName(p.tab);
-    if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
-    stockSheet_('Journal').appendRow([new Date(), '', p.id, safe_(p.tab), u.email, safe_(u.pseudo), 'suppression', 0, 0, '{}', war_().n]);
-    return true;
-  });
-}
-
-// portee d'un objectif : vide (tous les stockpiles), H:hexagone ou V:hexagone|ville
-function stockScope_(s) {
-  s = String(s === undefined || s === null ? '' : s).trim();
-  if (s && !/^H:[^|]{1,60}$/.test(s) && !/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new Error('invalid_text');
-  return s;
-}
-
-// objectifs : { key, scope, n } (n = 0 retire l'objectif) ou { goals: [{ key, scope, n }] }
-function stockGoal_(u, req) {
-  const list = Array.isArray(req.goals) ? req.goals : [{ key: req.key, scope: req.scope, n: req.n }];
-  if (!list.length || list.length > 500) throw new Error('invalid_text');
-  const set = list.map(function (g) { return { key: str_(g.key, 1, 80), scope: stockScope_(g.scope), n: Math.round(num_(g.n, 0, 1e6)) }; });
-  return locked_(function () {
-    dirty_('SK');
-    const sh = stockSheet_('Objectifs');
-    const rows = stockRows_('Objectifs');
-    const del = {};
-    set.forEach(function (g) {
-      let i = -1;
-      for (let j = 0; j < rows.length; j++) if (String(rows[j][0]) === g.key && String(rows[j][4] || '') === g.scope && !del[j + 2]) { i = j; break; }
-      if (i >= 0 && !g.n) del[i + 2] = true;
-      else if (i >= 0) sh.getRange(i + 2, 2, 1, 4).setValues([[g.n, new Date(), safe_(u.pseudo), g.scope]]);
-      else if (g.n) { sh.appendRow([safe_(g.key), g.n, new Date(), safe_(u.pseudo), g.scope]); rows.push([g.key, g.n, '', '', g.scope]); }
-    });
-    Object.keys(del).map(Number).sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
-    return stockGoals_();
-  });
-}
-
-// saisies d'un stockpile (id) ou de tous (sans id), de la plus recente a la plus ancienne
-function stockHistory_(req) {
-  const id = String(req.id || '');
-  const lim = Math.min(5000, Math.max(1, Number(req.limit) || 30));
-  const out = [];
-  const rows = stockRows_('Journal');
-  for (let i = rows.length - 1; i >= 0 && out.length < lim; i--) {
-    const r = rows[i];
-    if (id && String(r[2]) !== id) continue;
-    let ch = {};
-    try { ch = JSON.parse(r[9] || '{}') || {}; } catch (e) { ch = {}; }
-    out.push([ms_(r[0]), ms_(r[1]), String(r[2]), String(r[3]), names_()[String(r[4]).toLowerCase()] || who_(r[5]) || '?', String(r[6]),
-      Number(r[7]) || 0, Number(r[8]) || 0, ch, Number(r[10]) || 0]);
-  }
-  return { now: Date.now(), rows: out };
-}
-
-/* Fin de guerre : copie du Sheet des stockpiles (« ... - Guerre N »), puis remise a zero (les objectifs restent ; types d'hexagone remis a zero).
-   Si la copie echoue, rien n'est efface. */
-function stockWarEnd_(n) {
-  if (!PropertiesService.getScriptProperties().getProperty('STOCK_SHEET_ID')) return;
-  dirty_('SK', 'TD', 'FO');
-  try {
-    const ss = stockSs_();
-    ss.copy('KRGG HOME - Stockpiles - Guerre ' + n);
-    stockPiles_().forEach(function (p) {
-      const sh = ss.getSheetByName(p.tab);
-      if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
-    });
-    ['Stockpiles', 'Journal', 'Todolists', 'Validations', 'Hexagones', 'Commandes'].forEach(function (name) {
-      const sh = stockSheet_(name);
-      if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
-    });
-  } catch (err) {
-    console.error('Stockpiles, fin de guerre : ' + err);
-  }
-}
-
-/* ---------- Todolists ----------
-   Creees par les admins, visibles et validees par tous les membres. Trois types :
-     craft : objets a produire (caisses), en MPF et/ou en Factory, urgent ou non
-     farm  : bmat, emat, hemat ou rmat a obtenir ; les joueurs declarent la ressource ramenee (salvage, soufre, composants)
-     move  : objets a deplacer d'une ville a une autre (villes des stockpiles)
-   Une ligne = un objet (cle du catalogue des stockpiles). Brouillon (admins) -> envoyee -> terminee quand tout est fait :
-   une todolist terminee reste 30 min a l'ecran puis n'est plus affichee (elle reste dans le Sheet). */
-const TODO_TYPES = ['craft', 'farm', 'move'];
-const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
-const TODO_SHOW_DONE = 30 * 6e4;
-
-function todo_(u, a, req) {
-  switch (a) {
-    case 'todoList': return todoList_(u, req);
-    case 'todoStats': return todoStats_(u, req);
-    case 'todoValidate': return todoValidate_(u, req);
-    case 'todoUndo': return todoUndo_(u, req);
-  }
-  if (u.role !== 'admin') throw new Error('forbidden');
-  switch (a) {
-    case 'todoSave': return todoSave_(u, req);
-    case 'todoDelete': return todoDelete_(u, req);
-  }
-  throw new Error('unknown_action');
-}
-
-function todoLists_() {
-  return stockRows_('Todolists').map(function (r, i) {
-    let lines = [];
-    try { lines = JSON.parse(r[8] || '[]'); } catch (e) { lines = []; }
-    return {
-      row: i + 2, id: String(r[0]), type: String(r[1]), title: String(r[2] || ''), note: String(r[3] || ''), state: String(r[4] || 'draft'),
-      from: String(r[5] || ''), to: String(r[6] || ''), place: String(r[7] || ''), lines: Array.isArray(lines) ? lines : [],
-      createdAt: ms_(r[9]), createdBy: String(r[10] || ''), updatedAt: ms_(r[11]), updatedBy: String(r[12] || ''),
-      sentAt: ms_(r[13]), doneAt: ms_(r[14]), war: Number(r[15]) || 0
-    };
-  }).filter(function (x) { return x.id; });
-}
-
-function todoRow_(x) {
-  return [x.id, x.type, safe_(x.title), safe_(x.note), x.state, safe_(x.from), safe_(x.to), safe_(x.place), JSON.stringify(x.lines),
-    x.createdAt ? new Date(x.createdAt) : '', safe_(x.createdBy), x.updatedAt ? new Date(x.updatedAt) : '', safe_(x.updatedBy),
-    x.sentAt ? new Date(x.sentAt) : '', x.doneAt ? new Date(x.doneAt) : '', x.war];
-}
-
-function todoVals_() {
-  return stockRows_('Validations').map(function (r, i) {
-    return { row: i + 2, id: String(r[0]), list: String(r[1]), line: String(r[2]), q: Number(r[3]) || 0, at: ms_(r[4]), email: String(r[5] || ''), pseudo: String(r[6] || '') };
-  }).filter(function (v) { return v.id; });
-}
-
-function todoFind_(id) {
-  const x = todoLists_().filter(function (t) { return t.id === String(id || ''); })[0];
-  if (!x) throw new Error('not_found');
-  return x;
-}
-
-// quantite a atteindre : caisses (craft, move), ressource a ramener (farm, calculee par le site a la creation)
-function todoTarget_(x, l) { return x.type === 'farm' ? Number(l.raw) || 0 : Number(l.n) || 0; }
-
-function todoDone_(x, vals) {
-  const done = {};
-  vals.forEach(function (v) { if (v.list === x.id) done[v.line] = (done[v.line] || 0) + v.q; });
-  return done;
-}
-
-// envoyee <-> terminee selon ce qui a ete valide ; ecrit la ligne si l'etat change
-function todoState_(x, vals, now) {
-  if (x.state === 'draft') return false;
-  const done = todoDone_(x, vals);
-  const full = x.lines.length > 0 && x.lines.every(function (l) { return (done[l.key] || 0) >= todoTarget_(x, l); });
-  const was = x.state;
-  if (full && x.state !== 'done') { x.state = 'done'; x.doneAt = now; }
-  if (!full && x.state === 'done') { x.state = 'open'; x.doneAt = 0; }
-  return was !== x.state;
-}
-
-function todoPub_(x, vals, u) {
-  const mine = vals.filter(function (v) { return v.list === x.id; });
-  return {
-    id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
-    createdAt: x.createdAt, by: who_(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: todoDone_(x, vals),
-    vals: mine.map(function (v) { return { id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo || who_(v.email), mine: v.email === u.email }; })
-  };
-}
-
-// brouillons pour les admins, todolists envoyees, terminees depuis moins de 30 min ; all : toutes (export des admins)
-// todolists et validations en cache (cle TD) ; filtre et noms a chaque appel
-function todoList_(u, req) {
-  const d = cached_('TD', function () { return { lists: todoLists_(), vals: todoVals_() }; });
-  const admin = u.role === 'admin', all = admin && !!req.all, now = Date.now(), vals = d.vals;
-  const lists = d.lists.filter(function (x) {
-    if (x.state === 'draft') return admin;
-    if (x.state === 'done') return all || now - x.doneAt < TODO_SHOW_DONE;
-    return true;
-  });
-  return { now: now, war: war_(), admin: admin, lists: lists.map(function (x) { return todoPub_(x, vals, u); }) };
-}
-
-// statistiques des stockpiles (tout membre) : validations des todolists envoyees, terminees comprises (todoList ne les montre que 30 min)
-// rows : [date, pseudo, type de la todolist, objet, quantite] ; from : seulement les validations depuis cette date (ms)
-function todoStats_(u, req) {
-  const d = cached_('TD', function () { return { lists: todoLists_(), vals: todoVals_() }; });
-  const from = Math.max(0, Number(req.from) || 0), type = {};
-  d.lists.forEach(function (x) { if (x.state !== 'draft') type[x.id] = x.type; });
-  return { now: Date.now(), rows: d.vals.filter(function (v) { return type[v.list] && v.at >= from; }).map(function (v) {
-    return [v.at, v.pseudo || who_(v.email), type[v.list], v.line, v.q];
-  }) };
-}
-
-// lieu d'une todolist : ville d'un stockpile, au format des objectifs (V:hexagone|ville)
-function todoPlace_(v) {
-  const s = stockScope_(v);
-  if (s.indexOf('V:') !== 0) throw new Error('invalid_text');
-  return s;
-}
-
-function todoSave_(u, req) {
-  const type = String(req.type || '');
-  if (TODO_TYPES.indexOf(type) < 0) throw new Error('invalid_text');
-  const raw = Array.isArray(req.lines) ? req.lines : [];
-  if (!raw.length || raw.length > 80) throw new Error('invalid_text');
-  const seen = {};
-  const lines = raw.map(function (l) {
-    const key = str_(l && l.key, 1, 80);
-    if (seen[key] || (type === 'farm' && TODO_FARM.indexOf(key) < 0)) throw new Error('invalid_text');
-    seen[key] = true;
-    const o = { key: key, n: Math.round(num_(l.n, 1, 1e7)) };
-    if (type === 'craft') {
-      o.urgent = !!l.urgent; o.mpf = !!l.mpf; o.fac = !!l.fac;
-      if (!o.mpf && !o.fac) throw new Error('invalid_text');
-      if (l.mode === 'b') { if (o.mpf === o.fac) throw new Error('invalid_text'); o.mode = 'b'; } // mode batiment : nombre de commandes, une seule usine
-    }
-    if (type === 'farm') o.raw = Math.round(num_(l.raw, 1, 1e9));
-    return o;
-  });
-  const v = {
-    title: str_(req.title, 0, 80), note: str_(req.note, 0, 300),
-    from: type === 'move' ? todoPlace_(req.from) : '', to: type === 'move' ? todoPlace_(req.to) : '', place: type === 'farm' && req.place ? todoPlace_(req.place) : ''
-  };
-  if (type === 'move' && v.from === v.to) throw new Error('invalid_text');
-  return locked_(function () {
-    dirty_('TD');
-    const now = Date.now();
-    let x = null;
-    if (req.id) { x = todoFind_(req.id); if (x.type !== type) throw new Error('invalid_text'); }
-    else x = { id: 'T' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), type: type, state: 'draft', createdAt: now, createdBy: u.email, sentAt: 0, doneAt: 0, war: war_().n };
-    x.title = v.title; x.note = v.note; x.from = v.from; x.to = v.to; x.place = v.place; x.lines = lines;
-    x.updatedAt = now; x.updatedBy = u.email;
-    if (req.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
-    const vals = todoVals_();
-    todoState_(x, vals, now);
-    const sh = stockSheet_('Todolists');
-    if (x.row) sh.getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
-    else sh.appendRow(todoRow_(x));
-    return todoPub_(x, vals, u);
-  });
-}
-
-function todoDelete_(u, req) {
-  return locked_(function () {
-    dirty_('TD');
-    const x = todoFind_(req.id);
-    const sv = stockSheet_('Validations');
-    todoVals_().filter(function (v) { return v.list === x.id; }).map(function (v) { return v.row; })
-      .sort(function (a, b) { return b - a; }).forEach(function (r) { sv.deleteRow(r); });
-    stockSheet_('Todolists').deleteRow(x.row);
-    return true;
-  });
-}
-
-// un joueur declare ce qu'il a fait : caisses lancees (craft), deplacees (move), ressource ramenee (farm)
-function todoValidate_(u, req) {
-  const q = Math.round(num_(req.q, 1, 1e9));
-  const line = str_(req.line, 1, 80);
-  return locked_(function () {
-    dirty_('TD');
-    const x = todoFind_(req.id);
-    if (x.state === 'draft') throw new Error('not_found');
-    if (!x.lines.some(function (l) { return l.key === line; })) throw new Error('not_found');
-    const now = Date.now();
-    stockSheet_('Validations').appendRow(['V' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), x.id, line, q, new Date(now), u.email, safe_(u.pseudo)]);
-    const vals = todoVals_();
-    if (todoState_(x, vals, now)) stockSheet_('Todolists').getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
-    return todoPub_(x, vals, u);
-  });
-}
-
-// annuler une validation : la sienne, ou n'importe laquelle pour un admin
-function todoUndo_(u, req) {
-  return locked_(function () {
-    dirty_('TD');
-    const all = todoVals_();
-    const v = all.filter(function (a) { return a.id === String(req.id || ''); })[0];
-    if (!v) throw new Error('not_found');
-    if (v.email !== u.email && u.role !== 'admin') throw new Error('forbidden');
-    stockSheet_('Validations').deleteRow(v.row);
-    const rest = all.filter(function (a) { return a.id !== v.id; });
-    const x = todoLists_().filter(function (t) { return t.id === v.list; })[0];
-    if (!x) return true;
-    if (todoState_(x, rest, Date.now())) stockSheet_('Todolists').getRange(x.row, 1, 1, STOCK_HEAD.Todolists.length).setValues([todoRow_(x)]);
-    return todoPub_(x, rest, u);
-  });
-}
-
-/* ---------- Commandes Facilities ----------
-   Tout membre valide passe des commandes pour lui : objets fabriques en installations (materiaux, munitions, vehicules, trains, navires...),
-   plusieurs objets avec leur quantite (cle du catalogue des stockpiles, ou code du jeu pour ce que les stockpiles ne gardent pas),
-   une date souhaitee (au moins 20 h apres la commande), un lieu de livraison (stockpile, facultatif) et un commentaire (facultatif).
-   Les admins les traitent : en attente -> acceptee -> en production -> livree (retour en arriere possible), ou annulee (motif facultatif).
-   Le demandeur modifie ou annule sa commande tant qu'elle est en attente ; un admin modifie une commande pas encore livree.
-   Onglet Commandes du Sheet des stockpiles (cache FO). Livree ou annulee : affichee 7 jours, puis seulement dans le Sheet.
-   Fin de guerre : copiee avec le Sheet des stockpiles, puis videe. */
-const ORDER_STEPS = ['pending', 'accepted', 'production', 'delivered']; // + cancelled (annulee)
-const ORDER_MIN_H = 20;            // delai minimum entre la commande et la date souhaitee
-const ORDER_MAX_D = 60;            // date souhaitee au plus 60 jours apres la commande
-const ORDER_LINES = 40;            // objets au plus par commande
-const ORDER_SHOW_DONE = 7 * 864e5; // livree ou annulee : affichee 7 jours
-
-function order_(u, a, req) {
-  switch (a) {
-    case 'orderList': return orderList_(u, req);
-    case 'orderSave': return orderSave_(u, req);     // nouvelle commande ; modifier : le demandeur (en attente) ou un admin
-    case 'orderCancel': return orderCancel_(u, req); // le demandeur (en attente) ou un admin
-  }
-  if (u.role !== 'admin') throw new Error('forbidden');
-  switch (a) {
-    case 'orderStep': return orderStep_(u, req);
-    case 'orderDelete': return orderDelete_(u, req);
-  }
-  throw new Error('unknown_action');
-}
-
-function orders_() {
-  return stockRows_('Commandes').map(function (r, i) {
-    let lines = [];
-    try { lines = JSON.parse(r[2] || '[]'); } catch (e) { lines = []; }
-    return {
-      row: i + 2, id: String(r[0]), state: String(r[1] || 'pending'), lines: Array.isArray(lines) ? lines : [], due: ms_(r[3]),
-      place: String(r[4] || ''), placeId: String(r[5] || ''), note: String(r[6] || ''),
-      createdAt: ms_(r[7]), createdBy: String(r[8] || ''), pseudo: String(r[9] || ''), updatedAt: ms_(r[10]), updatedBy: String(r[11] || ''),
-      steps: { accepted: [ms_(r[12]), String(r[13] || '')], production: [ms_(r[14]), String(r[15] || '')], delivered: [ms_(r[16]), String(r[17] || '')], cancelled: [ms_(r[18]), String(r[19] || '')] },
-      reason: String(r[20] || ''), war: Number(r[21]) || 0
-    };
-  }).filter(function (x) { return x.id; });
-}
-
-function orderRow_(x) {
-  const S = x.steps, d = function (v) { return v ? new Date(v) : ''; };
-  return [x.id, x.state, JSON.stringify(x.lines), d(x.due), safe_(x.place), safe_(x.placeId), safe_(x.note), d(x.createdAt), safe_(x.createdBy), safe_(x.pseudo),
-    d(x.updatedAt), safe_(x.updatedBy), d(S.accepted[0]), safe_(S.accepted[1]), d(S.production[0]), safe_(S.production[1]),
-    d(S.delivered[0]), safe_(S.delivered[1]), d(S.cancelled[0]), safe_(S.cancelled[1]), safe_(x.reason), x.war];
-}
-
-// jamais d'adresse ni d'identifiant Discord : le nom sur le serveur (celui de la commande si le compte n'existe plus)
-function orderPub_(x, u) {
-  const st = {};
-  ['accepted', 'production', 'delivered', 'cancelled'].forEach(function (k) { const s = x.steps[k]; if (s[0]) st[k] = { at: s[0], by: who_(s[1]) }; });
-  const by = who_(x.createdBy);
-  return { id: x.id, state: x.state, lines: x.lines, due: x.due, place: x.place, placeId: x.placeId, note: x.note, createdAt: x.createdAt,
-    by: by === '?' ? (x.pseudo || '?') : by, mine: x.createdBy === u.email, updatedAt: x.updatedAt, steps: st, reason: x.reason };
-}
-
-function orderFind_(id) {
-  const x = orders_().filter(function (o) { return o.id === String(id || ''); })[0];
-  if (!x) throw new Error('not_found');
-  return x;
-}
-
-const orderClosed_ = function (x) { return x.state === 'delivered' || x.state === 'cancelled'; };
-
-function orderWrite_(x) {
-  const sh = stockSheet_('Commandes');
-  if (x.row) sh.getRange(x.row, 1, 1, STOCK_HEAD.Commandes.length).setValues([orderRow_(x)]);
-  else sh.appendRow(orderRow_(x));
-}
-
-// en cours, puis livrees ou annulees depuis moins de 7 jours ; all : toutes (admins)
-function orderList_(u, req) {
-  const list = cached_('FO', orders_);
-  const now = Date.now(), admin = u.role === 'admin', all = admin && !!req.all;
-  return {
-    now: now, war: war_(), admin: admin, min: ORDER_MIN_H,
-    orders: list.filter(function (x) {
-      if (!orderClosed_(x)) return true;
-      return all || now - (x.state === 'delivered' ? x.steps.delivered[0] : x.steps.cancelled[0]) < ORDER_SHOW_DONE;
-    }).map(function (x) { return orderPub_(x, u); })
-  };
-}
-
-function orderLines_(raw) {
-  if (!Array.isArray(raw) || !raw.length || raw.length > ORDER_LINES) throw new Error('invalid_text');
-  const seen = {};
-  return raw.map(function (l) {
-    const key = str_(l && l.key, 1, 80);
-    if (seen[key]) throw new Error('invalid_text');
-    seen[key] = true;
-    return { key: key, n: Math.round(num_(l && l.n, 1, 1e6)) };
-  });
-}
-
-function orderSave_(u, req) {
-  const lines = orderLines_(req.lines);
-  const v = { place: str_(req.place, 0, 120), placeId: str_(req.placeId, 0, 60), note: str_(req.note, 0, 500), due: Math.round(num_(req.due, 1, 1e15)) };
-  return locked_(function () {
-    dirty_('FO');
-    const now = Date.now();
-    let x;
-    if (req.id) {
-      x = orderFind_(req.id);
-      if (orderClosed_(x)) throw new Error('order_closed');
-      if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw new Error('forbidden');
-    } else {
-      x = { id: 'O' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), state: 'pending', createdAt: now, createdBy: u.email, pseudo: u.pseudo,
-        steps: { accepted: [0, ''], production: [0, ''], delivered: [0, ''], cancelled: [0, ''] }, reason: '', war: war_().n };
-    }
-    // date souhaitee : au moins 20 h apres la commande (2 min de marge pour l'horloge du navigateur), au plus 60 jours
-    if (v.due < x.createdAt + ORDER_MIN_H * 36e5 - 12e4 || v.due > x.createdAt + ORDER_MAX_D * 864e5) throw new Error('order_due');
-    x.lines = lines; x.due = v.due; x.place = v.place; x.placeId = v.place ? v.placeId : ''; x.note = v.note;
-    x.updatedAt = now; x.updatedBy = u.email;
-    orderWrite_(x);
-    return orderPub_(x, u);
-  });
-}
-
-function orderCancel_(u, req) {
-  const reason = str_(req.reason, 0, 200);
-  return locked_(function () {
-    dirty_('FO');
-    const x = orderFind_(req.id);
-    if (orderClosed_(x)) throw new Error('order_closed');
-    if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw new Error('forbidden');
-    const now = Date.now();
-    x.state = 'cancelled'; x.steps.cancelled = [now, u.email]; x.reason = reason; x.updatedAt = now; x.updatedBy = u.email;
-    orderWrite_(x);
-    return orderPub_(x, u);
-  });
-}
-
-// etape choisie par un admin, en avant ou en arriere (une commande annulee repart a cette etape) :
-// date et auteur gardes pour les etapes atteintes, effaces pour celles d'apres
-function orderStep_(u, req) {
-  const to = String(req.to || ''), k = ORDER_STEPS.indexOf(to);
-  if (k < 0) throw new Error('invalid_text');
-  return locked_(function () {
-    dirty_('FO');
-    const x = orderFind_(req.id);
-    if (x.state === to) return orderPub_(x, u);
-    const now = Date.now();
-    ORDER_STEPS.slice(1).forEach(function (s, i) {
-      if (i < k) { if (!x.steps[s][0]) x.steps[s] = [now, u.email]; }
-      else x.steps[s] = [0, ''];
-    });
-    x.steps.cancelled = [0, '']; x.reason = '';
-    x.state = to; x.updatedAt = now; x.updatedBy = u.email;
-    orderWrite_(x);
-    return orderPub_(x, u);
-  });
-}
-
-function orderDelete_(u, req) {
-  return locked_(function () {
-    dirty_('FO');
-    const x = orderFind_(req.id);
-    stockSheet_('Commandes').deleteRow(x.row);
-    return true;
-  });
-}
-
 /* ---------- Logistique (Cloudflare) ----------
-   Migration en cours (page Obsidian « Migration Cloudflare ») : Stockpile all, Todolist et Commande Facilities passent sur le Worker
-   Cloudflare krgg-api (dossier worker du repo, base D1 krgg). Le site lui envoie les actions stock*, todo* et order* quand LOGI_API
-   est rempli dans js/config.js ; vide : ce script, comme avant (parties Stockpiles, Todolists et Commandes ci-dessus, inchangees).
+   Stockpile all, Todolist et Commande Facilities sont sur le Worker Cloudflare krgg-api (dossier worker du repo, base D1 krgg) depuis le
+   16 decembre 2026 (page Obsidian « Migration Cloudflare ») : le site lui envoie directement les actions stock*, todo* et order*
+   (LOGI_API dans js/config.js). Une de ces actions qui arrive encore ici (ancien site garde par un navigateur) lui est transmise (logiForward_).
    Le Worker fait verifier la session des membres ici (action logiWho) et recoit la guerre et les comptes (cle, pseudo, role) :
    dans la reponse de logiWho, et envoyes par logiPush_ apres un changement (debut ou fin de guerre, faction, role d'un membre).
+   Le bot Discord (/stock) lit les stockpiles dans le Worker (stockData_, partie « Bot Discord »).
    Cle partagee : propriete du script LOGI_KEY = secret LOGI_KEY du Worker (logiCle() la cree et l'affiche dans le journal).
-   Etape 2, bascule : exportLogistique() copie le Sheet des stockpiles dans la base D1 sous le verrou, puis regle la propriete LOGI_ON.
-   Ensuite rien n'est plus ecrit dans le Sheet des stockpiles (garde intact en secours) : les actions stock*, todo* et order* qui arrivent
-   encore ici (ancien site garde par un onglet ouvert) sont transmises au Worker (logiForward_), et le bot Discord lit les stockpiles
-   dans le Worker (stockData_). logiRetour() annule la bascule (gros probleme seulement, voir sa note). */
+   Ancien Sheet « KRGG HOME - Stockpiles » : plus lu ni ecrit, garde intact. */
 const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
-const LOGI_V = 2;                      // logistique de ce script : 2 = bascule possible (transmission au Worker), lu par exportLogistique() dans doGet
+const LOGI_V = 3;                       // 2 : bascule possible (transmission au Worker) ; 3 : ancienne logistique retiree de ce script ; rendu par doGet
 const LOGI_RE = /^(stock|todo|order)/;  // actions de la logistique
-const LOGI_SELF = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // ce script publie (API_URL de js/config.js)
-const LOGI_PART = 200000;              // caracteres de lignes par envoi au Worker (D1 : 2 Mo au plus par valeur)
-let LOGI_ON_ = null;                   // bascule faite (propriete LOGI_ON), lue une fois par appel
-let LOGI_W_ = false;                   // action de la logistique en cours : locked_ verifie la bascule une fois le verrou obtenu
 
-function logiKey_() { return String(PropertiesService.getScriptProperties().getProperty('LOGI_KEY') || '').trim(); }
+function logiKey_() { return prop_('LOGI_KEY'); }
 
 // a lancer depuis l'editeur : cree la cle partagee si besoin et l'affiche (a coller dans Cloudflare : krgg-api > Variables et secrets > LOGI_KEY)
 function logiCle() {
-  const p = PropertiesService.getScriptProperties();
-  let k = p.getProperty('LOGI_KEY');
-  if (!k) { k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); p.setProperty('LOGI_KEY', k); }
-  Logger.log(k);
+  if (!logiKey_()) propSet_('LOGI_KEY', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
+  Logger.log(logiKey_());
 }
 
 // session d'un membre, demandee par le Worker : cle du compte, pseudo, role (memes erreurs que les autres actions : auth, blocked...),
@@ -2275,27 +1391,13 @@ function logiUsers_() {
 // guerre et comptes envoyes au Worker apres un changement ; Worker injoignable : il les relit au plus tard 10 min apres (logiWho)
 function logiPush_() {
   const key = logiKey_();
-  if (!key || !LOGI_URL) return;
+  if (!key) return;
   try {
     const r = UrlFetchApp.fetch(LOGI_URL + '/google', { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ key: key, war: war_(), users: logiUsers_() }), muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) console.warn('Logistique (Cloudflare) : HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
   } catch (e) { console.warn('Logistique (Cloudflare) : ' + e); }
 }
 function logiAfter_(out) { logiPush_(); return out; }
-
-function logiOn_(fresh) {
-  if (fresh || LOGI_ON_ === null) LOGI_ON_ = !!PropertiesService.getScriptProperties().getProperty('LOGI_ON');
-  return LOGI_ON_;
-}
-
-// action stock*, todo* ou order* : faite ici tant que la bascule n'est pas faite ; faite pendant l'attente du verrou : transmise au Worker
-function logiOr_(req, fn) {
-  LOGI_W_ = true;
-  try { return fn(); } catch (e) {
-    if (e && e.message === 'logi_moved') return logiForward_(req);
-    throw e;
-  } finally { LOGI_W_ = false; }
-}
 
 // appel de l'ancien site transmis au Worker tel quel (session comprise) : meme reponse que si le site l'avait appele lui-meme
 function logiForward_(req) {
@@ -2316,161 +1418,6 @@ function logiPost_(body) {
   if (!j || typeof j !== 'object') throw new Error('Worker : HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
   if (!j.ok) throw new Error('Worker : ' + j.error);
   return j.data;
-}
-
-/* ETAPE 2 - a lancer UNE fois depuis l'editeur, APRES avoir publie la nouvelle version du deploiement (Deployer > Gerer les deploiements).
-   Sous le verrou du script (aucune saisie ne passe pendant la copie) : les 7 onglets du Sheet des stockpiles sont envoyes au Worker,
-   qui vide d'abord ses tables ; totaux compares ; s'ils sont identiques, bascule (propriete LOGI_ON). Le Sheet n'est pas modifie. */
-function exportLogistique() {
-  const p = PropertiesService.getScriptProperties(), key = logiKey_();
-  if (!key) { Logger.log('PROBLEME - cle LOGI_KEY absente : lancer logiCle() (page Migration Cloudflare, etape 0)'); return; }
-  const on = Number(p.getProperty('LOGI_ON')) || 0;
-  if (on) { Logger.log('RIEN A FAIRE - bascule deja faite le ' + new Date(on) + ' : rien n\'est recopie (les saisies faites depuis sont dans Cloudflare).'); return; }
-  // Worker a jour (route d'import) et nouvelle version de ce script publiee (sinon l'ancien site ecrirait encore dans le Sheet apres la bascule)
-  let ping = null, self = null, why = '';
-  try { ping = JSON.parse(UrlFetchApp.fetch(LOGI_URL + '/ping', { muteHttpExceptions: true }).getContentText()).data; } catch (e) { ping = null; }
-  if (!ping || ping.v !== 'etape-2' || !ping.db || !ping.key) { Logger.log('PROBLEME - Worker krgg-api pas pret : ' + JSON.stringify(ping) + ' (attendu : v etape-2, db et key a true). Attendre 3 min et relancer.'); return; }
-  try {
-    const s = UrlFetchApp.fetch(LOGI_SELF, { muteHttpExceptions: true });
-    why = 'HTTP ' + s.getResponseCode() + ' ' + s.getContentText().slice(0, 150);
-    self = JSON.parse(s.getContentText()).logi;
-  } catch (e) { why = why || String(e); self = null; }
-  if (!self || self.v !== LOGI_V) { Logger.log('PROBLEME - nouvelle version du script pas encore publiee : Deployer > Gerer les deploiements > crayon > Version : Nouvelle version > Deployer, puis relancer exportLogistique(). (Reponse du script publie : ' + why + ')'); return; }
-  try {
-    locked_(function () {
-      if (logiOn_(true)) throw new Error('bascule deja faite');
-      const D = logiDump_();
-      logiPost_({ key: key, import: { step: 'start' } });
-      Object.keys(D.rows).forEach(function (t) { logiSendRows_(key, t, D.rows[t]); });
-      const ck = logiCheck_(D, logiPost_({ key: key, import: { step: 'end' } }));
-      D.notes.forEach(function (n) { ck.lines.push('Note : ' + n); });
-      if (!ck.ok) { Logger.log(ck.lines.join('\n') + '\n\nPROBLEME - totaux differents : bascule annulee, la logistique reste sur le Sheet. Envoyer ce journal a Claude.'); return; }
-      p.setProperty('LOGI_ON', String(Date.now()));
-      LOGI_ON_ = true;
-      Logger.log(ck.lines.join('\n') + '\n\nOK - bascule faite : la logistique est sur Cloudflare (le Sheet des stockpiles n\'est plus ecrit, il reste intact en secours).');
-    });
-  } catch (e) {
-    Logger.log('PROBLEME - ' + ((e && e.message) || e) + ' : bascule annulee, la logistique reste sur le Sheet. Envoyer ce journal a Claude.');
-  }
-}
-
-// les 7 onglets lus comme le script les lit (memes fonctions), colonnes dans l'ordre de la base D1 (IMPORT de worker/src/import.js) ;
-// dates en millisecondes ; contenus et lignes en objets ou tableaux (illisibles : {} ou []). Doublons : comme le script, le premier compte.
-function logiDump_() {
-  const notes = [], R = {};
-  const obj = function (v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
-  const once = function () { const s = {}; return function (k) { if (Object.prototype.hasOwnProperty.call(s, k)) return false; s[k] = true; return true; }; };
-  let fresh = once();
-  const keys = {};
-  R.piles = [];
-  stockPiles_().forEach(function (p) {
-    if (!fresh(p.id)) { notes.push('stockpile ' + p.id + ' en double (ligne ' + p.row + ') : ignore'); return; }
-    // meme batiment et meme nom qu'un stockpile plus haut : garde a part (les saisies vont au premier, comme dans le script)
-    let k = p.key;
-    if (keys[k]) { let i = 2; while (keys[k + '#' + i]) i++; k = k + '#' + i; notes.push('stockpile ' + p.tab + ' : meme batiment et meme nom qu\'un autre, garde a part'); }
-    keys[k] = true;
-    R.piles.push([p.id, k, p.hex, p.town, p.type, p.name, p.code, p.note, p.x, p.y, p.at, p.savedAt, p.by, p.createdAt, p.createdBy, p.tab,
-      obj(p.items), p.saves, p.role, p.place, p.creator, p.refreshAt, p.refreshBy, p.refreshPrev]);
-  });
-  R.journal = [];
-  stockRows_('Journal').forEach(function (r) {
-    if (!r.some(function (v) { return v !== '' && v !== null; })) return; // ligne videe a la main
-    let ch = {};
-    try { ch = JSON.parse(r[9] || '{}'); } catch (e) { ch = {}; }
-    R.journal.push([R.journal.length + 1, ms_(r[0]), ms_(r[1]), String(r[2]), String(r[3]), String(r[4]), String(r[5]), String(r[6]),
-      Number(r[7]) || 0, Number(r[8]) || 0, obj(ch), Number(r[10]) || 0]);
-  });
-  // objectifs a 0 gardes (caches, comme dans le script) ; en double : celui qui s'affiche (le premier > 0), a la place du premier
-  const gi = {};
-  R.goals = [];
-  stockRows_('Objectifs').forEach(function (r) {
-    const k = String(r[0] || ''), sc = String(r[4] || ''), n = Number(r[1]) || 0, id = k + '|' + sc;
-    if (!k) return; // sans objet : jamais lu par le script
-    const row = [k, sc, n, ms_(r[2]), String(r[3] || '')];
-    if (!Object.prototype.hasOwnProperty.call(gi, id)) { gi[id] = R.goals.length; R.goals.push(row); return; }
-    if (!(R.goals[gi[id]][2] > 0) && n > 0) R.goals[gi[id]] = row;
-    notes.push('objectif ' + k + (sc ? ' ' + sc : '') + ' en double : un seul garde');
-  });
-  fresh = once();
-  R.hexes = [];
-  stockRows_('Hexagones').forEach(function (r) {
-    if (!r[0]) return;
-    const n = stockNorm_(r[0]);
-    if (!fresh(n)) { notes.push('hexagone ' + r[0] + ' en double : le premier est garde'); return; }
-    R.hexes.push([n, String(r[0]), String(r[1] || ''), ms_(r[2]), String(r[3] || '')]);
-  });
-  fresh = once();
-  R.todos = [];
-  todoLists_().forEach(function (x) {
-    if (!fresh(x.id)) { notes.push('todolist ' + x.id + ' en double : la premiere est gardee'); return; }
-    R.todos.push([x.id, x.type, x.title, x.note, x.state, x.from, x.to, x.place, x.lines, x.createdAt, x.createdBy, x.updatedAt, x.updatedBy, x.sentAt, x.doneAt, x.war]);
-  });
-  fresh = once();
-  R.vals = [];
-  todoVals_().forEach(function (v) {
-    if (!fresh(v.id)) { notes.push('validation ' + v.id + ' en double : la premiere est gardee'); return; }
-    R.vals.push([v.id, v.list, v.line, v.q, v.at, v.email, v.pseudo]);
-  });
-  fresh = once();
-  R.orders = [];
-  orders_().forEach(function (x) {
-    if (!fresh(x.id)) { notes.push('commande ' + x.id + ' en double : la premiere est gardee'); return; }
-    const S = x.steps;
-    R.orders.push([x.id, x.state, x.lines, x.due, x.place, x.placeId, x.note, x.createdAt, x.createdBy, x.pseudo, x.updatedAt, x.updatedBy,
-      S.accepted[0], S.accepted[1], S.production[0], S.production[1], S.delivered[0], S.delivered[1], S.cancelled[0], S.cancelled[1], x.reason, x.war]);
-  });
-  return { rows: R, notes: notes };
-}
-
-// lignes d'un onglet envoyees par paquets (texte JSON lu par D1 elle-meme)
-function logiSendRows_(key, t, rows) {
-  let part = [], size = 0, n = 0;
-  const send = function () {
-    if (!part.length) return;
-    n += Number(logiPost_({ key: key, import: { step: 'rows', table: t, rows: JSON.stringify(part) } }).n) || 0;
-    part = []; size = 0;
-  };
-  rows.forEach(function (r) {
-    const s = JSON.stringify(r).length + 1;
-    if (part.length && size + s > LOGI_PART) send();
-    part.push(r); size += s;
-  });
-  send();
-  if (n !== rows.length) throw new Error(t + ' : ' + n + ' lignes ecrites dans Cloudflare sur ' + rows.length);
-}
-
-// totaux du Sheet (lignes envoyees) et de la base D1 (reponse de la fin de l'import) : lignes par table, caisses par objet, journal, validations
-function logiCheck_(D, end) {
-  const R = D.rows, lines = [];
-  const NAMES = { piles: 'Stockpiles', journal: 'Journal', goals: 'Objectifs', hexes: 'Hexagones', todos: 'Todolists', vals: 'Validations', orders: 'Commandes' };
-  let ok = true;
-  const line = function (good, txt) { if (!good) ok = false; lines.push((good ? 'OK     ' : 'ECART  ') + txt); };
-  Object.keys(NAMES).forEach(function (t) {
-    const a = R[t].length, b = Number(end.n && end.n[t]);
-    line(a === b, NAMES[t] + ' : ' + a + ' dans le Sheet, ' + b + ' dans Cloudflare');
-  });
-  const crates = {}, got = end.crates || {}, all = {};
-  R.piles.forEach(function (r) { Object.keys(r[16]).forEach(function (k) { const v = Number(r[16][k]); if (isFinite(v)) crates[k] = (crates[k] || 0) + v; }); });
-  Object.keys(crates).concat(Object.keys(got)).forEach(function (k) { all[k] = true; });
-  const bad = Object.keys(all).filter(function (k) { return (crates[k] || 0) !== (Number(got[k]) || 0); });
-  let total = 0, jc = 0, q = 0;
-  Object.keys(crates).forEach(function (k) { total += crates[k]; });
-  R.journal.forEach(function (r) { jc += r[9]; });
-  R.vals.forEach(function (r) { q += r[3]; });
-  line(!bad.length, 'Caisses par objet : ' + Object.keys(all).length + ' objets, ' + total + ' caisses' + (bad.length ? ' ; ecarts : ' + bad.slice(0, 10).join(', ') : ''));
-  line(jc === Number(end.journalCrates), 'Journal : ' + jc + ' caisses dans le Sheet, ' + end.journalCrates + ' dans Cloudflare');
-  line(q === Number(end.valsQ), 'Validations : ' + q + ' dans le Sheet, ' + end.valsQ + ' dans Cloudflare');
-  return { ok: ok, lines: lines };
-}
-
-// retour au Sheet, seulement en cas de gros probleme, avec LOGI_API vide dans js/config.js. Les saisies faites dans Cloudflare
-// depuis la bascule ne sont pas dans le Sheet (elles restent dans la base D1).
-function logiRetour() {
-  const p = PropertiesService.getScriptProperties(), on = Number(p.getProperty('LOGI_ON')) || 0;
-  if (!on) { Logger.log('RIEN A FAIRE - la logistique est deja sur le Sheet'); return; }
-  p.deleteProperty('LOGI_ON');
-  viderCache();
-  Logger.log('OK - logistique revenue sur le Sheet (bascule du ' + new Date(on) + ' annulee). Vider aussi LOGI_API dans js/config.js. Les saisies faites dans Cloudflare depuis la bascule ne sont pas dans le Sheet.');
 }
 
 /* ---------- Evenements ----------
@@ -2562,26 +1509,31 @@ function evWrite_(x) {
 // etat de la derniere lecture de Discord (propriete EV_SYNC) : at (reussie), try (essai), ok, err, n (evenements lus), trig (par le declencheur)
 function evState_() {
   let st = null;
-  try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty('EV_SYNC') || 'null'); } catch (e) { st = null; }
+  try { st = JSON.parse(prop_('EV_SYNC') || 'null'); } catch (e) { st = null; }
   return st && typeof st === 'object' ? st : {};
 }
 function evSave_(st) {
-  try { PropertiesService.getScriptProperties().setProperty('EV_SYNC', JSON.stringify(st)); } catch (e) { /* garde pour cet appel */ }
+  try { propSet_('EV_SYNC', JSON.stringify(st)); } catch (e) { /* garde pour cet appel */ }
+  cachePut_('ES', { st: st, on: dcBotOn_() });
   return st;
+}
+// le meme etat et « bot ou relais installe » (on), en cache (cle ES) : chaque page ouverte appelle eventList toutes les 4 min
+function evSync_() {
+  return cached_('ES', function () { return { st: evState_(), on: dcBotOn_() }; });
 }
 
 // evenements des 40 derniers jours, a venir et repetes ; sans declencheur, Discord relu ici si la derniere lecture date de plus de 15 min
 function eventList_(u) {
-  let st = evState_();
-  const now = Date.now();
-  if (dcBotOn_() && now - (Number(st.at) || 0) > EV_LAZY && now - (Number(st.try) || 0) > EV_RETRY) {
+  const now = Date.now(), sy = evSync_();
+  let st = sy.st;
+  if (sy.on && now - (Number(st.at) || 0) > EV_LAZY && now - (Number(st.try) || 0) > EV_RETRY) {
     try { st = eventsSync_(false); } catch (e) { console.warn('Evenements Discord : ' + e); }
   }
   const from = now - EV_PAST;
   const list = cached_('EV', evRows_).filter(function (x) { return x.rec || Math.max(x.start, x.end) >= from; });
   return {
     now: Date.now(), admin: u.role === 'admin',
-    sync: { on: dcBotOn_(), ok: !!st.ok, at: Number(st.at) || 0, err: String(st.err || ''), n: Number(st.n) || 0, auto: now - (Number(st.trig) || 0) < 3 * EV_EVERY_MIN * 6e4 },
+    sync: { on: sy.on, ok: !!st.ok, at: Number(st.at) || 0, err: String(st.err || ''), n: Number(st.n) || 0, auto: now - (Number(st.trig) || 0) < 3 * EV_EVERY_MIN * 6e4 },
     events: list.map(function (x) { return evPub_(x, u); })
   };
 }
@@ -2830,40 +1782,41 @@ function discordStop() {
    rapide : cartes gardees, refaites par le declencheur) : ne touche a Discord que pour les messages qui changent. */
 function discordSync(e) {
   const force = e === true, quick = !!(e && e.quick === true);
-  const hook = discordHook_();
-  const p = PropertiesService.getScriptProperties();
+  const hook = discordHook_(), p = props_();
   const lock = LockService.getDocumentLock() || LockService.getScriptLock();
   if (!lock.tryLock(quick ? 500 : 10000)) {
     if (quick) p.setProperty('DISCORD_AGAIN', String(Date.now())); // passage en cours : il repasse a la fin
     return;
   }
+  const raw = p.getProperty('DISCORD_STATE') || ''; // relu une fois le verrou obtenu, comme DISCORD_AGAIN apres chaque passage
   let st = null;
-  try { st = JSON.parse(p.getProperty('DISCORD_STATE') || 'null'); } catch (x) { st = null; }
+  try { st = JSON.parse(raw || 'null'); } catch (x) { st = null; }
   if (!st || st.w !== hook.id) st = { w: hook.id };
   try {
     if (st.v !== DISCORD_V) { if (quick) return; discordReset_(hook, st); }
     for (let pass = 0; pass < 2; pass++) {
       const t0 = Date.now();
-      discordPass_(hook, st, force && !pass, quick, p);
+      discordPass_(hook, st, force && !pass, quick);
       const again = Number(p.getProperty('DISCORD_AGAIN')) || 0;
       if (again) p.deleteProperty('DISCORD_AGAIN');
       if (again < t0) break; // saisie arrivee pendant ce passage : un passage de plus
     }
   } finally {
-    p.setProperty('DISCORD_STATE', JSON.stringify(st));
+    const s = JSON.stringify(st);
+    if (st.v && s !== raw) p.setProperty('DISCORD_STATE', s); // rien n'a change, ou salon pas encore installe : rien a ecrire
     lock.releaseLock();
   }
 }
 
 // un passage ; Discord refuse le volet « Stock suffisant » (erreur 400) : ancienne mise en page pendant 24 h, puis nouvel essai
-function discordPass_(hook, st, force, quick, p) {
-  const legacy = Date.now() - (Number(p.getProperty('DISCORD_NOCOL')) || 0) < 864e5;
+function discordPass_(hook, st, force, quick) {
+  const legacy = Date.now() - (Number(prop_('DISCORD_NOCOL')) || 0) < 864e5;
   try {
     discordSend_(hook, discordBuild_(Date.now(), legacy), st, force, quick);
   } catch (err) {
     if (legacy || !/^Discord 400\b/.test(String((err && err.message) || err))) throw err;
     console.warn('Discord : volet refuse (' + String(err.message).slice(0, 160) + '), ancienne mise en page pendant 24 h');
-    p.setProperty('DISCORD_NOCOL', String(Date.now()));
+    propSet_('DISCORD_NOCOL', String(Date.now()));
     discordSend_(hook, discordBuild_(Date.now(), true), st, force, quick);
   }
 }
@@ -2871,8 +1824,7 @@ function discordPass_(hook, st, force, quick, p) {
 // saisie sur le site (structures modifiees pendant l'appel) : messages a jour tout de suite, si le salon est installe et en marche
 function discordQuick_() {
   try {
-    const p = PropertiesService.getScriptProperties();
-    if (!p.getProperty('DISCORD_WEBHOOK') || !p.getProperty('DISCORD_STATE')) return;
+    if (!prop_('DISCORD_WEBHOOK')) return;
     if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'discordSync'; })) return; // discordStop()
     discordSync({ quick: true });
   } catch (err) { console.warn('Discord (saisie du site) : ' + err); }
@@ -2891,8 +1843,7 @@ function discordReset_(hook, st) {
 }
 
 function discordHook_() {
-  const raw = String(PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK') || '').trim();
-  const m = raw.match(/^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/(\d+)\/([\w-]+)/);
+  const m = prop_('DISCORD_WEBHOOK').match(/^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/(\d+)\/([\w-]+)/);
   if (!m) throw new Error('DISCORD_WEBHOOK absent ou invalide : Parametres du projet > Proprietes du script');
   return { id: m[1], url: 'https://discord.com/api/v10/webhooks/' + m[1] + '/' + m[2] };
 }
@@ -2901,7 +1852,7 @@ function discordHook_() {
 // emojis : codes notes a la main (DISCORD_EMOJIS, anciens krgg_*), puis emojis du serveur msup_* lus par le relais (gardes 6 h ; 15 min s'il en manque)
 function discordEmojis_() {
   const out = {};
-  const raw = String(PropertiesService.getScriptProperties().getProperty('DISCORD_EMOJIS') || '');
+  const raw = prop_('DISCORD_EMOJIS');
   const re = /<a?:(\w+):(\d+)>/g;
   let m;
   while ((m = re.exec(raw))) out[m[1].toLowerCase().replace(/^krgg_/, '')] = m[0];
@@ -2993,7 +1944,7 @@ function discordBuild_(now, legacy) {
     }
     const map = reg && slides ? {
       id: reg.id, cx: reg.cx, cy: reg.cy, hexW: meta.hexW, hexH: meta.hexH, majors: majors,
-      pins: list.map(function (x) { return { t: x.s.type, n: x.s.name, c: x.st, x: Math.round(x.s.x), y: Math.round(x.s.y) }; })
+      pins: discordPins_(list)
     } : null;
     const counts = discordCounts_(discordTally_(list), em, DISCORD_ST, false);
     const focus = (urgent[0] || list[0]).s.id;
@@ -3018,6 +1969,30 @@ function discordBuild_(now, legacy) {
   });
   return out;
 }
+
+// points de la carte. Structures fusionnees (meme position) : un seul point, comme sur le site, avec l'icone et la couleur de la plus urgente,
+// leur nombre (k) et leurs noms, la plus urgente d'abord : 44 caracteres au plus, puis « +3 » pour les autres
+function discordPins_(list) {
+  const by = {}, out = [];
+  list.forEach(function (x) {
+    const k = Math.round(x.s.x) + ',' + Math.round(x.s.y);
+    if (!by[k]) out.push(by[k] = []);
+    by[k].push(x);
+  });
+  return out.map(function (g) {
+    g.sort(function (a, b) { return a.h - b.h || a.s.name.localeCompare(b.s.name, 'fr'); });
+    const a = g[0], p = { t: a.s.type, n: a.s.name, c: a.st, x: Math.round(a.s.x), y: Math.round(a.s.y) };
+    if (g.length < 2) return p;
+    const names = g.map(function (x) { return discordCut_(x.s.name); });
+    let i = 1;
+    p.n = names[0];
+    while (i < names.length && p.n.length + names[i].length <= 41) p.n += ' · ' + names[i++];
+    if (i < names.length) p.n += ' +' + (names.length - i);
+    p.k = names.length;
+    return p;
+  });
+}
+function discordCut_(name) { return name.length > 26 ? name.slice(0, 25) + '…' : name; }
 
 // a ravitailler : rouges et oranges (la plus proche de la fin d'abord), vides (la derniere videe d'abord), puis sans saisie ;
 // en-tete (top) : rouges, oranges, vides, puis moins de 48 h, sans les structures jamais saisies
@@ -3107,7 +2082,7 @@ function discordHash_(s) {
 let DISCORD_C_ = null;
 function discordCache_() {
   if (!DISCORD_C_) {
-    try { DISCORD_C_ = JSON.parse(PropertiesService.getScriptProperties().getProperty('DISCORD_CACHE') || 'null'); } catch (x) { DISCORD_C_ = null; }
+    try { DISCORD_C_ = JSON.parse(prop_('DISCORD_CACHE') || 'null'); } catch (x) { DISCORD_C_ = null; }
     if (!DISCORD_C_ || typeof DISCORD_C_ !== 'object') DISCORD_C_ = {};
     DISCORD_C_.subs = DISCORD_C_.subs || {};
   }
@@ -3119,7 +2094,7 @@ function discordCacheSave_() {
   const old = Object.keys(c.subs).sort(function (a, b) { return c.subs[a].at - c.subs[b].at; });
   let s = JSON.stringify(c);
   while (s.length > 8500 && old.length) { delete c.subs[old.shift()]; s = JSON.stringify(c); }
-  PropertiesService.getScriptProperties().setProperty('DISCORD_CACHE', s);
+  propSet_('DISCORD_CACHE', s);
 }
 
 function discordMeta_() {
@@ -3333,14 +2308,17 @@ function discordSlide_(sid, map, P) {
     else { sp.outline = { outlineFill: { solidFill: { color: { rgbColor: rgb(line) } } }, weight: { magnitude: weight, unit: 'PT' } }; f.push('outline.outlineFill.solidFill.color', 'outline.weight'); }
     R.push({ updateShapeProperties: { objectId: o, shapeProperties: sp, fields: f.join(',') } });
   };
-  const label = function (text, cx, cy, size, fg, bg, alpha) {
-    const w = text.length * size * 0.6 + size * 1.6, h = size * 2;
-    paint(shape('ROUND_RECTANGLE', w, h, cx - w / 2, cy - h / 2), bg, alpha);
-    const o = shape('TEXT_BOX', 400 * k, h, cx - 200 * k, cy - h / 2);
+  const write = function (text, cx, cy, size, fg) {
+    const o = shape('TEXT_BOX', 400 * k, size * 2, cx - 200 * k, cy - size);
     R.push({ insertText: { objectId: o, text: text } });
     R.push({ updateTextStyle: { objectId: o, textRange: { type: 'ALL' }, style: { fontFamily: 'Onest', bold: true, fontSize: { magnitude: size, unit: 'PT' }, foregroundColor: { opaqueColor: { rgbColor: rgb(fg) } } }, fields: 'fontFamily,bold,fontSize,foregroundColor' } });
     R.push({ updateParagraphStyle: { objectId: o, textRange: { type: 'ALL' }, style: { alignment: 'CENTER' }, fields: 'alignment' } });
     R.push({ updateShapeProperties: { objectId: o, shapeProperties: { contentAlignment: 'MIDDLE' }, fields: 'contentAlignment' } });
+  };
+  const label = function (text, cx, cy, size, fg, bg, alpha) {
+    const w = text.replace(/ · /g, '·').length * size * 0.6 + size * 1.6;
+    paint(shape('ROUND_RECTANGLE', w, size * 2, cx - w / 2, cy - size), bg, alpha);
+    write(text, cx, cy, size, fg);
   };
   R.push({ createSlide: { objectId: sid, slideLayoutReference: { predefinedLayout: 'BLANK' } } });
   R.push({ updatePageProperties: { objectId: sid, pageProperties: { pageBackgroundFill: { solidFill: { color: { rgbColor: rgb(0x1c1a18) } } } }, fields: 'pageBackgroundFill.solidFill.color' } });
@@ -3352,7 +2330,11 @@ function discordSlide_(sid, map, P) {
     paint(shape('ELLIPSE', 2 * r, 2 * r, x - r, y - r), DISCORD_COLOR[p.c], 1, 0x1c1512, 1.4 * k);
     paint(shape('ELLIPSE', 2 * ri, 2 * ri, x - ri, y - ri), 0xf3eee8, 1);
     R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/krgg_' + p.t + '.png', elementProperties: el(ic, ic, x - ic / 2, y - ic / 2) } });
-    label(p.n.length > 26 ? p.n.slice(0, 25) + '…' : p.n, x, y + r + 10 * k, 9 * k, 0xffffff, 0x1c1512, 0.9);
+    label(p.k ? p.n : discordCut_(p.n), x, y + r + 10 * k, 9 * k, 0xffffff, 0x1c1512, 0.9);
+    if (!p.k) return;
+    const c = 7.5 * k, cx = x - 10.5 * k, cy = y - 10.5 * k; // structures fusionnees : leur nombre, en haut a gauche
+    paint(shape('ELLIPSE', 2 * c, 2 * c, cx - c, cy - c), 0x1c1512, 1, 0xf3eee8, 1.4 * k);
+    write(String(p.k), cx, cy, 8.5 * k, 0xffffff);
   });
   return R;
 }
@@ -3365,12 +2347,13 @@ function discordSlide_(sid, map, P) {
 const BOT_FOCUS_MAX = 10;
 const BOT_ROLES = ['front', 'mid', 'back', 'farm'];
 const BOT_TECH_FULL = 99; // carre de tech plein = 99 % (js/tech.js)
+const STOCK_EXPIRE_H = 50; // stockpile reserve supprime apres 50 h sans refresh en jeu, contenu passe en public (wiki Foxhole)
 
 function bot_(req) {
-  const key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  const key = prop_('DISCORD_RELAY_KEY');
   if (!key || String(req.key || '').trim() !== key) throw new Error('forbidden');
   const q = String(req.q || '');
-  prefetch_(null, q === 'tech' ? 'techList' : 'stockList');
+  prefetch_(null, q === 'tech' ? 'techList' : '');
   if (q === 'places') return botPlaces_();
   if (q === 'stock') return botStock_(String(req.place || 'G'));
   if (q === 'tech') return botTech_();
@@ -3380,13 +2363,13 @@ function bot_(req) {
 
 // relance a la main depuis l'editeur, apres avoir colle le nouveau relais : enregistre /stock et /tech sur le serveur et verifie les reglages du Worker
 function botSetup() {
-  const url = dcRelayUrl_(), key = String(PropertiesService.getScriptProperties().getProperty('DISCORD_RELAY_KEY') || '').trim();
+  const url = dcRelayUrl_(), key = prop_('DISCORD_RELAY_KEY');
   if (!url || !key) { Logger.log('PROBLEME - proprietes DISCORD_RELAY et DISCORD_RELAY_KEY a remplir (voir la page Bot Discord)'); return; }
   const r = UrlFetchApp.fetch(url + '/setup', { method: 'post', headers: { 'X-KRGG-Key': key }, muteHttpExceptions: true });
   Logger.log('Relais : HTTP ' + r.getResponseCode() + '\n' + r.getContentText().slice(0, 3000));
   // message MSUP : relire tout de suite les emojis msup_* du serveur et mettre les messages a jour
   try { cache_().remove('dc_msup_emo'); } catch (e) { /* relus dans 15 min au plus */ }
-  if (PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK')) {
+  if (prop_('DISCORD_WEBHOOK')) {
     try { discordSync(); Logger.log('OK - message MSUP mis a jour'); } catch (e) { Logger.log('PROBLEME - message MSUP : ' + e); }
   }
 }
@@ -3432,6 +2415,19 @@ function botFocusSave_(req) {
 }
 
 /* ---- donnees des commandes ---- */
+// stockpiles, objectifs et types d'hexagone, lus dans Cloudflare
+function stockData_() { return logiPost_({ key: logiKey_(), read: 'stock' }); }
+// nom sans accents, majuscules ni ponctuation, pour comparer les hexagones et les villes
+function stockNorm_(s) {
+  return String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+function stockRegion_(meta, hex) {
+  if (!meta) return null;
+  if (meta.byName[hex]) return meta.byName[hex];
+  const n = stockNorm_(hex);
+  const k = Object.keys(meta.byName).filter(function (name) { return stockNorm_(name) === n; })[0];
+  return k ? meta.byName[k] : null;
+}
 function botMeta_() { try { return discordMeta_(); } catch (e) { return null; } }
 // hexagone des stockpiles : nom de la carte et identifiant de la page du site (#/stock/<hexagone>)
 function botHex_(meta, hex) {
@@ -3637,9 +2633,23 @@ function botTech_() {
 }
 
 /* ---------- Outils ---------- */
+/* Reglages du script (proprietes) : prop_ lit chacun une seule fois par appel, puis le garde en memoire (Google : 50 000 lectures et ecritures de
+   proprietes par jour). Lu directement (props_) : ce qu'un autre appel peut changer entre-temps, c'est-a-dire les sessions (s_...), les jetons
+   Discord (dt_...), DISCORD_STATE et DISCORD_AGAIN. */
+const PROPS_ = {};
+function props_() { return PropertiesService.getScriptProperties(); }
+function prop_(k) {
+  if (PROPS_[k] === undefined) PROPS_[k] = String(props_().getProperty(k) || '').trim();
+  return PROPS_[k];
+}
+function propSet_(k, v) {
+  props_().setProperty(k, v);
+  PROPS_[k] = v;
+}
+
 let SS_ = null;
 function ss_() {
-  if (!SS_) SS_ = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  if (!SS_) SS_ = SpreadsheetApp.openById(prop_('SHEET_ID'));
   return SS_;
 }
 
@@ -3699,7 +2709,6 @@ function locked_(fn) {
   l.waitLock(20000);
   LOCKED_ = true;
   try {
-    if (LOGI_W_ && logiOn_(true)) throw new Error('logi_moved'); // bascule faite pendant l'attente du verrou : plus rien n'est ecrit dans le Sheet
     return fn();
   } finally {
     try { SpreadsheetApp.flush(); flushDirty_(); } catch (e) { console.warn('Cache : ' + e); }
@@ -3727,11 +2736,8 @@ function cacheKeys_(k) {
 function prefetch_(sid, a) {
   const fam = ['U', 'C'];
   if (a === 'list' || a === 'boot') fam.push('L');
-  else if (a === 'stockList') fam.push('SK');
-  else if (a === 'todoList' || a === 'todoStats') fam.push('TD');
-  else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK', 'TT');
-  else if (a === 'eventList') fam.push('EV');
+  else if (a === 'eventList') fam.push('EV', 'ES');
   else if (a === 'motJour' || a === 'motVeille') fam.push('MT', 'MO');
   else if (a === 'motVoir') fam.push('MO');
   const keys = ['dc_roles'];

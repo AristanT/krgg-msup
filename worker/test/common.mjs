@@ -54,9 +54,11 @@ export function fetchSync(url, o, S) {
   return null; // Discord et le reste : injoignables (le banc n'en a pas besoin)
 }
 
-export function codeOld() {
-  return process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8') : execSync('git show 18acb65:apps-script/Code.gs', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
-}
+const codeAt = rev => execSync(`git show ${rev}:apps-script/Code.gs`, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
+// codeOld : script d'avant Cloudflare (logistique dans le Sheet) ; codeLogi : dernier script avec l'ancienne logistique et la bascule
+// (exportLogistique, logiRetour, date de bascule LOGI_ON), retirés de Code.gs le 22 décembre 2026
+export function codeOld() { return process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8') : codeAt('18acb65'); }
+export function codeLogi() { return codeAt('5935d8a'); }
 export function codeNew() { return fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'); }
 
 // script Google prêt : onglets, Sheet des stockpiles, comptes, guerre 143 en cours (Warden), sessions des comptes de test
@@ -64,7 +66,7 @@ export function codeNew() { return fs.readFileSync(path.join(ROOT, 'apps-script/
 export function makeGoogle(code, label, withKey = true, opt = {}) {
   const G = gas(code, { fetchSync: opt.fetch || fetchSync, label, onLock: opt.onLock, slides: !!opt.slides });
   G.run('setup');
-  G.run('stockSetup');
+  if (G.has('stockSetup')) G.run('stockSetup'); // Sheet des stockpiles : anciens scripts seulement
   const us = G.main.getSheetByName('Utilisateurs');
   us.rows = [us.rows[0]];
   Object.values(USERS).forEach(([sid, key, pseudo, role]) => {

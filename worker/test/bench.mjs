@@ -1,13 +1,14 @@
 // Banc de comparaison de la migration Cloudflare (étape 1) : le même scénario rejoué sur
-//   A = ancien Code.gs (commit 18acb65), B = nouveau Code.gs, W = Worker krgg-api (base D1 simulée, sessions vérifiées par un 3e script Google C).
-// Chaque réponse de B et de W doit être identique à celle de A (même horloge, même hasard, mêmes comptes).
+//   A = ancien Code.gs (commit 18acb65, logistique dans le Sheet), W = Worker krgg-api (base D1 simulée), C = Code.gs actuel (sessions
+//   vérifiées pour W, guerre et rôles ; sa partie logistique est retirée depuis le 22 décembre 2026).
+// Chaque réponse de W (logistique) et de C (guerre, rôles) doit être identique à celle de A (même horloge, même hasard, mêmes comptes).
 // À la fin : contenu du Sheet des stockpiles de A comparé à la base D1 de W, table par table.
 // Lancer : node worker/test/bench.mjs   (Node 22 ; aucun accès au réseau)
 import { clock } from './gas.mjs';
 import { makeTarget, SCRIPT_URL } from './target.mjs';
 import { USERS, KEY, WAR, warApi, makeGoogle, freshen, diff, codeOld, codeNew } from './common.mjs';
 
-const A = makeGoogle(codeOld(), 'A', false), B = makeGoogle(codeNew(), 'B'), C = makeGoogle(codeNew(), 'C');
+const A = makeGoogle(codeOld(), 'A', false), C = makeGoogle(codeNew(), 'C');
 const net = { googleCalls: 0, googleDown: false };
 // réseau du Worker : script Google simulé (C) et API Foxhole simulée
 async function outbound(url, body) {
@@ -33,32 +34,31 @@ function check(name, x, y, tag) {
 }
 function tick(dt) {
   clock.add(dt);
-  if (clock.get() - lastFresh > 36e5) { [A, B, C].forEach(freshen); lastFresh = clock.get(); }
+  if (clock.get() - lastFresh > 36e5) { [A, C].forEach(freshen); lastFresh = clock.get(); }
 }
 
-// appel du site : A, B et W, réponses comparées ; expect : code d'erreur attendu (ou true pour ok)
+// appel du site : A et W, réponses comparées ; expect : code d'erreur attendu (ou true pour ok)
 async function step(name, user, action, payload = {}, { dt = 60000, expect } = {}) {
   tick(dt);
   const req = { action, session: sid(user), ...payload }, seed = ++SEED;
-  const a = A.call(req, seed), b = B.call(req, seed), w = await W(req, seed);
+  const a = A.call(req, seed), w = await W(req, seed);
   N++;
-  const ok1 = check(name, a, b, 'A/B'), ok2 = check(name, a, w, 'A/W');
+  const same = check(name, a, w, 'A/W');
   if (expect !== undefined) {
     const got = a.ok ? true : a.error;
     if (got !== expect) { BAD++; console.log(`✗ ${name} : attendu ${expect}, obtenu ${got}`); }
   }
-  results.push({ name, ok: ok1 && ok2, a });
+  results.push({ name, ok: same, a });
   return a;
 }
-// action du site qui ne touche pas la logistique (guerre, rôles) : sur les 3 scripts, puis envois au Worker (logiPush_ de C)
+// action du site qui ne touche pas la logistique (guerre, rôles) : sur les 2 scripts, puis envois au Worker (logiPush_ de C)
 async function gstep(name, user, action, payload = {}, { dt = 60000 } = {}) {
   tick(dt);
   const req = { action, session: sid(user), ...payload }, seed = ++SEED;
-  const a = A.call(req, seed), b = B.call(req, seed), c = C.call(req, seed);
-  check(name, a, b, 'A/B'); check(name, a, c, 'A/C');
+  const a = A.call(req, seed), c = C.call(req, seed);
+  check(name, a, c, 'A/C');
   const pushes = C.S.pushes.splice(0);
   for (const p of pushes) { const r = await W(p, seed, '/google'); if (!r.ok) { BAD++; console.log('✗ push refusé', r); } }
-  B.S.pushes.splice(0);
   return { a, pushes: pushes.length };
 }
 
@@ -203,7 +203,7 @@ await step('orderStep repart en attente', 'ari', 'orderStep', { id: O1, to: 'pen
 await step('orderStep livrée', 'ari', 'orderStep', { id: O1, to: 'delivered' });
 await step('orderList admin', 'ari', 'orderList', {});
 // pseudo changé sur Discord (Vosk -> Vosky) et compte supprimé à la main (Kaelen) : noms relus partout (Worker : à la vérification suivante)
-for (const G of [A, B, C]) {
+for (const G of [A, C]) {
   const us = G.main.getSheetByName('Utilisateurs');
   us.rows.forEach(r => { if (r[0] === USERS.vosk[1]) r[1] = 'Vosky'; });
   us.rows = us.rows.filter(r => r[0] !== USERS.kae[1]);
@@ -273,6 +273,6 @@ const arch = await query('SELECT war, tbl, COUNT(*) AS n FROM archive GROUP BY w
 console.log('Archive guerre 143 :', arch.map(x => `${x.tbl} ${x.n}`).join(', '));
 
 const errs = results.filter(x => !x.a.ok).map(x => x.a.error);
-console.log(`\n${N} requêtes comparées (A = ancien Code.gs, B = nouveau, W = Worker), ${BAD} écart(s) ; ${errs.length} réponses d'erreur attendues (${[...new Set(errs)].join(', ')}) ; ${net.googleCalls} vérifications de session par Google (logiWho)`);
+console.log(`\n${N} requêtes comparées (A = ancien Code.gs, W = Worker), ${BAD} écart(s) ; ${errs.length} réponses d'erreur attendues (${[...new Set(errs)].join(', ')}) ; ${net.googleCalls} vérifications de session par Google (logiWho)`);
 await stop();
 process.exit(BAD ? 1 : 0);
