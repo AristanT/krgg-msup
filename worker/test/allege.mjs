@@ -1,9 +1,10 @@
 // Banc de l'allègement du script Google (22 décembre 2026) : ancien script (5935d8a, ancienne logistique encore présente, bascule Cloudflare
 // faite, comme en production) et nouveau (apps-script/Code.gs) rejoués côte à côte : même horloge, même hasard, mêmes comptes, même Discord
 // simulé, même Worker (le vrai code, dans un fil à part). Vérifié à chaque appel :
-//   - même réponse, mêmes appels au réseau (Discord, relais, Worker), mêmes demandes de dessin à Slides, même journal d'exécution ;
+//   - même réponse, mêmes appels au réseau (Discord, relais, Worker), même journal d'exécution ;
+//   - même carte dessinée dans Slides : fond, points et textes (seule la place des noms change, voir carte-discord.mjs) ;
 //   - jamais plus d'appels aux propriétés du script qu'avant, et aucun réglage lu deux fois dans le même appel (quota Google : 50 000 par jour) ;
-// à la fin : mêmes onglets, mêmes propriétés, même cache. Puis la seule différence voulue : sur l'image Discord, les structures fusionnées
+// à la fin : mêmes onglets, mêmes propriétés, même cache. Puis la différence voulue : sur l'image Discord, les structures fusionnées
 // (même position) sont un seul point, avec leur nombre.
 // Lancer : node worker/test/allege.mjs   (Node 22 ; aucun accès au réseau)
 import { clock } from './gas.mjs';
@@ -91,6 +92,20 @@ function world(code) {
 const A = world(codeLogi()), B = world(codeNew());
 A.G.S.props.set('LOGI_ON', String(clock.get() - 6 * 864e5)); // bascule faite le 16 décembre
 
+// carte demandée à Slides, sans l'ordre ni la place des noms : fond, points (place, taille, couleur), icônes et textes
+function carte(reqs) {
+  const color = {}, mm = v => Math.round(v * 100) / 100;
+  reqs.forEach(r => { const u = r.updateShapeProperties, f = u && u.shapeProperties.shapeBackgroundFill; if (f) color[u.objectId] = f; });
+  return reqs.flatMap(r => {
+    const s = r.createShape || r.createImage;
+    if (r.insertText) return ['texte ' + r.insertText.text];
+    if (r.createSlide || r.deleteObject || r.updatePageProperties) return [JSON.stringify(r)];
+    if (!s || /RECTANGLE|TEXT_BOX/.test(s.shapeType)) return [];
+    const { size, transform } = s.elementProperties;
+    return [JSON.stringify([s.shapeType || s.url, mm(transform.translateX), mm(transform.translateY), mm(size.width.magnitude), mm(size.height.magnitude), color[s.objectId] || ''])];
+  }).sort();
+}
+
 const LIVE = /^(get|set|del) (s_|dt_|DISCORD_STATE$|DISCORD_AGAIN$)/;   // toujours lus directement : un autre appel peut les changer
 const count = {};                                                    // par action : [appels, propriétés avant, propriétés après]
 let N = 0, HUSH = false;
@@ -108,7 +123,7 @@ function pair(name, f) {
   diff(a.r, b.r).forEach(x => bad.push('réponse ' + x));
   diff(a.log, b.log).forEach(x => bad.push('réseau ' + x));
   diff(a.logs, b.logs).forEach(x => bad.push('journal ' + x));
-  if (!HUSH) diff(a.reqs, b.reqs).forEach(x => bad.push('Slides ' + x));
+  if (!HUSH) diff(carte(a.reqs), carte(b.reqs)).forEach(x => bad.push('Slides ' + x));
   if (b.p.length > a.p.length) bad.push(`propriétés : ${b.p.length} appels au lieu de ${a.p.length} (${b.p.join(', ')})`);
   const twice = b.p.filter((x, i) => x.startsWith('get ') && !LIVE.test(x) && b.p.indexOf(x) !== i);
   if (twice.length) bad.push('réglage lu deux fois : ' + twice.join(', '));
@@ -244,7 +259,9 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
   const d1 = diff(tabs(A), tabs(B));
   ok(!d1.length, `${B.G.main.sheets.length} onglets du Sheet identiques (${B.G.main.sheets.reduce((n, s) => n + s.rows.length, 0)} lignes)` + (d1.length ? '\n   ' + d1.join('\n   ') : ''));
   const OLD = ['LOGI_ON', 'STOCK_SHEET_ID'], js = v => { try { return JSON.parse(v); } catch (e) { return v; } };
-  const props = w => Object.fromEntries([...w.G.S.props].filter(([k]) => !OLD.includes(k)).map(([k, v]) => [k, js(v)]));
+  // empreintes des cartes et des messages : celles d'une carte dessinée autrement
+  const mark = o => (Array.isArray(o) ? o.map((x, i) => (i === 2 && o.length === 3 ? '#' : mark(x))) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'sig' ? '#' : k === 'h' ? String(v).replace(/^[^:]+/, '#') : mark(v)])) : o);
+  const props = w => Object.fromEntries([...w.G.S.props].filter(([k]) => !OLD.includes(k)).map(([k, v]) => [k, k === 'DISCORD_STATE' ? mark(js(v)) : js(v)]));
   const d2 = diff(props(A), props(B));
   ok(!d2.length, `${Object.keys(props(B)).length} propriétés identiques (l'ancien script garde en plus ${OLD.join(' et ')})` + (d2.length ? '\n   ' + d2.join('\n   ') : ''));
   const head = v => { const m = /^\d+\|[^|]+\|([^]*)$/.exec(v); return m ? js(m[1]) : js(v); };   // sans le jeton des morceaux
@@ -254,8 +271,8 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
 }
 ok(A.G.has('exportLogistique') && !['stockSetup', 'exportLogistique', 'logiRetour'].some(n => B.G.has(n)), 'ancienne logistique, export et retour : absents du nouveau script');
 {
-  const g = pair('GET', G => { const x = G.get(); delete x.logi; return x; });
-  ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && g.r.mot === 2 && g.r.msup === 1 && g.r.sec === 1, 'GET de l’adresse du script : repère « logi » 3 (version publiée vérifiable), le reste inchangé');
+  const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; return x; });
+  ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 3 et « msup » 2 (version publiée vérifiable), le reste inchangé');
 }
 
 /* ---------------- 8. Propriétés du script : appels par action, et une journée ---------------- */
@@ -276,14 +293,14 @@ console.log('   ' + Object.entries(count).filter(([, c]) => c[1] !== c[2]).map((
   ok(day[1] < day[0] / 2, `journée avec 10 pages toujours ouvertes : ${day[0]} appels aux propriétés avant, ${day[1]} après`);
 }
 
-/* ---------------- 9. Seule différence voulue : structures fusionnées sur l'image Discord ---------------- */
+/* ---------------- 9. Différence voulue : structures fusionnées sur l'image Discord ---------------- */
 n0 = N; HUSH = true;
 [A, B].forEach(w => { SC.volet = true; w.G.S.triggers = ['discordSync']; });
 const F = [['Tunnel nord 1', 400, 10], ['Tunnel nord 2', 100, 10], ['Tunnel nord 3', 5000, 10]].map(([n, m, c]) => { const id = make('vosk', n, DL, -300, -250); call('vosk', 'update', { id, msup: m, conso: c }); return id; });
 const seul = make('vosk', 'Tunnel seul', DL, 420, 330); call('vosk', 'update', { id: seul, msup: 800, conso: 10 });
 const x = run('discordSync'), texts = q => q.filter(r => r.insertText).map(r => r.insertText.text), icons = q => q.filter(r => r.createImage && /krgg_/.test(r.createImage.url)).length;
 ok(icons(x.before.reqs) === 4 && icons(x.reqs) === 2, 'avant : 3 points l’un sur l’autre ; après : un seul point pour les 3 tunnels fusionnés, l’autre tunnel intact');
-ok(!diff(texts(x.reqs).slice(-3), ['Tunnel nord 2 · Tunnel nord 1 +1', '3', 'Tunnel seul']).length, 'étiquette : la plus urgente d’abord, les noms qui tiennent puis « +1 », et la pastille « 3 »');
+ok(!diff(texts(x.reqs).slice(-3), ['Tunnel seul', 'Tunnel nord 2 · 1 · 3', '3']).length, 'étiquette : la plus urgente d’abord, début commun écrit une fois, et la pastille « 3 »');
 const fill = x.reqs.filter(r => r.updateShapeProperties && r.updateShapeProperties.fields.startsWith('shapeBackgroundFill')).map(r => Object.values(r.updateShapeProperties.shapeProperties.shapeBackgroundFill.solidFill.color.rgbColor).map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''));
 ok(fill.includes('f0463a'), 'couleur du point : celle de la plus urgente (rouge, 10 h)');
 const cartes = w => [...w.D.msgs.values()].map(m => JSON.stringify(m.body.components));
@@ -293,7 +310,7 @@ const z = run('discordSync');
 ok(icons(z.before.reqs) === 4 && icons(z.reqs) === 2, 'groupe déplacé sur le site : toujours un seul point');
 const F2 = make('vosk', 'Un nom de tunnel vraiment très long', DL, -260, -250);
 call('vosk', 'update', { id: F2, msup: 10, conso: 10 });
-ok(!diff(texts(run('discordSync').reqs).slice(-3), ['Un nom de tunnel vraiment… · Tunnel nord 2 +2', '4', 'Tunnel seul']).length, 'nom très long : coupé à 26 caractères, comme pour une structure seule');
+ok(!diff(texts(run('discordSync').reqs).slice(-3), ['Tunnel seul', 'Un nom de tunnel vraiment… +3', '4']).length, 'nom très long : coupé à 26 caractères, comme pour une structure seule, puis « +3 »');
 run('discordSync');
 ok(!run('discordSync').log.length, 'rien ne change : rien n’est redessiné ni envoyé');
 

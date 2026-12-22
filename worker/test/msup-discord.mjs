@@ -213,7 +213,7 @@ assert.equal(Object.keys(state().att).length, 2);
 step(`message supprimé à la main : salon reposté dans l’ordre pendant la saisie (${D.calls.length} appels)`);
 
 /* 9. salon arrêté (discordStop) : plus rien pendant les saisies ; script sans webhook : rien non plus ; repère au GET */
-assert.equal(G.get().msup, 1, 'GET de l’adresse du script : repère « msup » 1 (version publiée vérifiable)');
+assert.equal(G.get().msup, 2, 'GET de l’adresse du script : repère « msup » 2 (version publiée vérifiable)');
 G.run('discordStop');
 reset();
 call({ action: 'update', id: T1, msup: 900, conso: 10 });
@@ -223,6 +223,6 @@ reset();
 call({ action: 'update', id: T1, msup: 950, conso: 10 });
 assert.equal(D.calls.length, 0);
 assert.ok(!at.logs.some(l => /^E /.test(l) && /Discord/.test(l)), 'aucune erreur Discord dans le journal');
-step('salon arrêté ou pas installé : aucun appel pendant les saisies ; GET du script : « msup » 1');
+step('salon arrêté ou pas installé : aucun appel pendant les saisies ; GET du script : « msup » 2');
 
 console.log(`\n${ok} étapes, 0 échec`);

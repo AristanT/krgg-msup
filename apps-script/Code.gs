@@ -29,7 +29,7 @@ const SESSION_DAYS = 30;
 const SESSION_MAX = 6;                                      // sessions gardees par compte (appareils connectes) : a la connexion suivante, les plus anciennes sont fermees
 const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chiffres hexadecimaux (login_) ; autre chose : refusee sans rien lire
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
-const MSUP_V = 1;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; rendu par doGet
+const MSUP_V = 2;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; 2 : noms de la carte places sans se chevaucher (22 decembre 2026) ; rendu par doGet, et changer ce nombre fait redessiner toutes les cartes
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
 /* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, releves tech, tiers de l'arbre tech, evenements, mot du jour.
@@ -1763,6 +1763,7 @@ const DISCORD_ST = ['red', 'orange', 'green', 'dark', 'gold', 'empty', 'never'];
 const DISCORD_LBL = { red: ['moins de 15 h'], orange: ['moins de 24 h'], green: ['moins de 48 h'], dark: ['stock suffisant'], gold: ['plus de 10 jours'], empty: ['vide', 'vides'], never: ['sans saisie'] };
 const DISCORD_DOT = { red: '🔴', orange: '🟠', green: '🟣', dark: '🟣', gold: '🟡', empty: '⚫', never: '⚫' }; // sans les emojis msup_* du serveur
 const DISCORD_COLOR = { red: 0xf0463a, orange: 0xf5c518, green: 0xa879ff, dark: 0x5b37b0, gold: 0xe3ae35, empty: 0x6b6560 }; // points de la carte
+const DISCORD_TOP = ['gold', 'dark', 'green', 'empty', 'orange', 'red']; // points qui se touchent : le dernier par-dessus
 
 function discordSetup() {
   discordHook_();
@@ -1963,7 +1964,7 @@ function discordBuild_(now, legacy) {
     });
   });
   out.forEach(function (m) {
-    m.sig = m.map ? discordHash_(JSON.stringify([m.map.id, m.map.majors, m.map.pins])) : '';
+    m.sig = m.map ? discordHash_(JSON.stringify([MSUP_V, m.map.id, m.map.majors, m.map.pins])) : '';
     if (m.map) m.map.sig = m.sig;
     m.h = discordHash_(JSON.stringify([m.key, m.parts, m.sig]));
   });
@@ -1971,7 +1972,8 @@ function discordBuild_(now, legacy) {
 }
 
 // points de la carte. Structures fusionnees (meme position) : un seul point, comme sur le site, avec l'icone et la couleur de la plus urgente,
-// leur nombre (k) et leurs noms, la plus urgente d'abord : 44 caracteres au plus, puis « +3 » pour les autres
+// leur nombre (k) et leurs noms, la plus urgente d'abord : debut commun ecrit une seule fois (« Tunnel Nord 1 · 2 · 3 »), 32 caracteres
+// au plus, puis « +3 » pour les autres
 function discordPins_(list) {
   const by = {}, out = [];
   list.forEach(function (x) {
@@ -1983,16 +1985,18 @@ function discordPins_(list) {
     g.sort(function (a, b) { return a.h - b.h || a.s.name.localeCompare(b.s.name, 'fr'); });
     const a = g[0], p = { t: a.s.type, n: a.s.name, c: a.st, x: Math.round(a.s.x), y: Math.round(a.s.y) };
     if (g.length < 2) return p;
-    const names = g.map(function (x) { return discordCut_(x.s.name); });
-    let i = 1;
-    p.n = names[0];
-    while (i < names.length && p.n.length + names[i].length <= 41) p.n += ' · ' + names[i++];
-    if (i < names.length) p.n += ' +' + (names.length - i);
-    p.k = names.length;
+    const words = g.map(function (x) { return x.s.name.split(' '); });
+    let start = '', n = 0, i = 1;
+    while (words.every(function (w) { return w.length > n + 1 && w[n] === words[0][n]; }) && start.length + words[0][n].length < 18) start += words[0][n++] + ' ';
+    const rest = words.map(function (w) { return discordCut_(w.slice(n).join(' '), 26 - start.length); });
+    p.n = start + rest[0];
+    while (i < rest.length && p.n.length + rest[i].length <= 29) p.n += ' · ' + rest[i++];
+    if (i < rest.length) p.n += ' +' + (rest.length - i);
+    p.k = rest.length;
     return p;
   });
 }
-function discordCut_(name) { return name.length > 26 ? name.slice(0, 25) + '…' : name; }
+function discordCut_(name, max) { return name.length > max ? name.slice(0, max - 1) + '…' : name; }
 
 // a ravitailler : rouges et oranges (la plus proche de la fin d'abord), vides (la derniere videe d'abord), puis sans saisie ;
 // en-tete (top) : rouges, oranges, vides, puis moins de 48 h, sans les structures jamais saisies
@@ -2315,28 +2319,116 @@ function discordSlide_(sid, map, P) {
     R.push({ updateParagraphStyle: { objectId: o, textRange: { type: 'ALL' }, style: { alignment: 'CENTER' }, fields: 'alignment' } });
     R.push({ updateShapeProperties: { objectId: o, shapeProperties: { contentAlignment: 'MIDDLE' }, fields: 'contentAlignment' } });
   };
-  const label = function (text, cx, cy, size, fg, bg, alpha) {
-    const w = text.replace(/ · /g, '·').length * size * 0.6 + size * 1.6;
-    paint(shape('ROUND_RECTANGLE', w, size * 2, cx - w / 2, cy - size), bg, alpha);
-    write(text, cx, cy, size, fg);
+  // etiquettes : largeur, puis dessin (x, y : leur milieu), pour une page de 720 pt de large
+  const wide = function (text, size) { return discordWide_(text) * size + 11; };
+  const label = function (text, x, y, size, fg, bg, alpha) {
+    const w = wide(text, size);
+    paint(shape('ROUND_RECTANGLE', w * k, 2 * size * k, (x - w / 2) * k, (y - size) * k), bg, alpha);
+    write(text, x * k, y * k, size * k, fg);
   };
   R.push({ createSlide: { objectId: sid, slideLayoutReference: { predefinedLayout: 'BLANK' } } });
   R.push({ updatePageProperties: { objectId: sid, pageProperties: { pageBackgroundFill: { solidFill: { color: { rgbColor: rgb(0x1c1a18) } } } }, fields: 'pageBackgroundFill.solidFill.color' } });
   const bh = map.hexH * 1.1, bw = bh * 16 / 9; // fond img/discord/hex : meme cadrage que outils/images_hex_discord.py
   R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/hex/' + map.id + '.jpg', elementProperties: el(bw * s, bh * s, X(map.cx - bw / 2), Y(map.cy - bh / 2)) } });
-  map.majors.forEach(function (m) { label(m.t, X(m.x), Y(m.y), 8 * k, 0xfd8c26, 0x121110, 0.75); });
-  map.pins.forEach(function (p) {
-    const x = X(p.x), y = Y(p.y), r = 13 * k, ri = 10 * k, ic = 15 * k;
+  const towns = map.majors.map(function (m) {
+    const x = X(m.x) / k, y = Y(m.y) / k, w = wide(m.t, 8);
+    label(m.t, x, y, 8, 0xfd8c26, 0x121110, 0.75);
+    return [x - w / 2, y - 8, x + w / 2, y + 8];
+  });
+  // noms, puis points par-dessus, le plus urgent en dernier : aucun point n'est cache
+  const pins = map.pins.map(function (p) {
+    const n = p.k ? p.n : discordCut_(p.n, 26);
+    return { t: p.t, n: n, c: p.c, k: p.k, x: X(p.x) / k, y: Y(p.y) / k, w: wide(n, 9) };
+  }).sort(function (a, b) { return DISCORD_TOP.indexOf(a.c) - DISCORD_TOP.indexOf(b.c); });
+  discordSpread_(pins);
+  const spots = discordPlace_(pins, towns, 720, P.h / k);
+  spots.forEach(function (q) {
+    q.line.forEach(function (t) { paint(shape('ELLIPSE', 2.8 * k, 2.8 * k, (t[0] - 1.4) * k, (t[1] - 1.4) * k), 0xffffff, 1, 0x1c1512, 0.8 * k); });
+  });
+  spots.forEach(function (q, i) { label(pins[i].n, q.x, q.y, 9, 0xffffff, 0x1c1512, 0.9); });
+  pins.forEach(function (p) {
+    const x = p.x * k, y = p.y * k, r = 13 * k, ri = 10 * k, ic = 15 * k;
     paint(shape('ELLIPSE', 2 * r, 2 * r, x - r, y - r), DISCORD_COLOR[p.c], 1, 0x1c1512, 1.4 * k);
     paint(shape('ELLIPSE', 2 * ri, 2 * ri, x - ri, y - ri), 0xf3eee8, 1);
     R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/krgg_' + p.t + '.png', elementProperties: el(ic, ic, x - ic / 2, y - ic / 2) } });
-    label(p.k ? p.n : discordCut_(p.n), x, y + r + 10 * k, 9 * k, 0xffffff, 0x1c1512, 0.9);
     if (!p.k) return;
     const c = 7.5 * k, cx = x - 10.5 * k, cy = y - 10.5 * k; // structures fusionnees : leur nombre, en haut a gauche
     paint(shape('ELLIPSE', 2 * c, 2 * c, cx - c, cy - c), 0x1c1512, 1, 0xf3eee8, 1.4 * k);
     write(String(p.k), cx, cy, 8.5 * k, 0xffffff);
   });
   return R;
+}
+
+// largeur d'un texte (police Onest, gras) pour une taille de 1
+function discordWide_(text) {
+  return Array.from(text).reduce(function (n, c) {
+    return n + (/[ .,:;!'’|·Iijl]/.test(c) ? 0.3 : /[()"tfr1*_-]/.test(c) ? 0.42 : /[mwMW@%]/.test(c) ? 0.9 : /[A-Z&#…]/.test(c) ? 0.7 : c > '\u2e80' ? 1 : 0.59);
+  }, 0);
+}
+
+// points qui se touchent : ecartes juste assez pour tous se voir (22 pt entre deux centres, 14 pt au plus de la vraie position)
+function discordSpread_(pins) {
+  const from = pins.map(function (p) { return { x: p.x, y: p.y }; });
+  for (let t = 0; t < 40; t++) {
+    pins.forEach(function (a, i) {
+      pins.slice(0, i).forEach(function (b) {
+        const dx = a.x - b.x || 0.01, dy = a.y - b.y, d = Math.hypot(dx, dy), m = (22 - d) / d / 2;
+        if (m > 0) { a.x += dx * m; a.y += dy * m; b.x -= dx * m; b.y -= dy * m; }
+      });
+      const f = from[i], d = Math.hypot(a.x - f.x, a.y - f.y);
+      if (d > 14) { a.x = f.x + (a.x - f.x) * 14 / d; a.y = f.y + (a.y - f.y) * 14 / d; }
+    });
+  }
+}
+
+// place des noms : sous le point si rien n'est cache, sinon autour, sinon plus loin, relie par des pointilles (line : leurs points).
+// pins : { x, y, w } (point, largeur du nom), k : pastille du nombre en haut a gauche ; towns : rectangles des villes. Une place coute
+// ce qu'elle cache (noms, points, villes) et son eloignement. 25 tours : chaque nom prend la moins chere, avec une part de hasard de
+// plus en plus faible (le meme tirage a chaque fois), pour sortir des mauvais arrangements ; aucune au dernier tour
+function discordPlace_(pins, towns, W, H) {
+  const hit = function (a, b) { // surface commune (1 : un carre de 18 pt)
+    const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    return w > 0 && h > 0 ? w * h / 324 : 0;
+  };
+  const cross = function (line, b) { return line.filter(function (t) { return t[0] > b[0] && t[0] < b[2] && t[1] > b[1] && t[1] < b[3]; }).length / 2; };
+  const dots = pins.map(function (p) { const m = p.k ? 19 : 14; return [p.x - m, p.y - m, p.x + 14, p.y + 14]; });
+  const all = pins.map(function (p, i) {
+    const a = p.w / 2, side = Math.max(0, a - 13), out = [];
+    const add = function (x, y, cost, line) {
+      const box = [x - a, y - 9, x + a, y + 9];
+      cost += Math.max(0, 5 - box[0]) + Math.max(0, box[2] - W + 5) + Math.max(0, 5 - box[1]) + Math.max(0, box[3] - H + 5);
+      dots.forEach(function (d, j) { if (j !== i) cost += 6 * hit(box, d) + cross(line, d); });
+      towns.forEach(function (t) { cost += 1.5 * hit(box, t); });
+      out.push({ x: x, y: y, box: box, line: line, cost: cost });
+    };
+    [0, side, -side].forEach(function (dx) {
+      add(p.x + dx, p.y + 24, dx ? 0.2 : 0, []);
+      add(p.x + dx, p.y - (p.k ? 29 : 24), dx ? 0.35 : 0.15, []);
+    });
+    add(p.x + 17 + a, p.y, 0.25, []);
+    add(p.x - (p.k ? 22 : 17) - a, p.y, 0.3, []);
+    for (let d = 0; d < 16; d++) {
+      const c = Math.cos(d * Math.PI / 8), s = Math.sin(d * Math.PI / 8), edge = function (v) { return Math.max(-1, Math.min(1, 1.6 * v)); };
+      [32, 48, 64, 84, 104].forEach(function (r) {
+        const line = [];
+        for (let e = 16; e < r; e += 5) line.push([p.x + c * e, p.y + s * e]);
+        add(p.x + c * r + edge(c) * a, p.y + s * r + edge(s) * 9, 0.2 + 0.012 * r, line);
+      });
+    }
+    return out;
+  });
+  const now = all.map(function (list) { return list[0]; });
+  let seed = 1;
+  for (let t = 24, T = 3; t >= 0; t--, T *= 0.8) all.forEach(function (list, i) {
+    let low = Infinity;
+    list.forEach(function (q) {
+      let c = q.cost;
+      if (t) { seed = seed * 48271 % 2147483647; c += T * seed / 2147483647; }
+      now.forEach(function (o, j) { if (j !== i && c < low) c += 8 * hit(q.box, o.box) + cross(q.line, o.box) + cross(o.line, q.box); });
+      if (c < low) { low = c; now[i] = q; }
+    });
+  });
+  return now;
 }
 
 /* ---------- Bot Discord : commandes /stock et /tech (officiers, 2 salons du serveur KRGG) ----------
