@@ -2705,8 +2705,8 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mo-ms{flex:1 1 420px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px;min-width:0}
 .mo-m{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:16px;padding:14px 16px;border:0;border-radius:18px;background:var(--panel2);color:var(--text);font:inherit;text-align:left;cursor:pointer}
 .mo-m:hover{background:var(--panel3)}
-.mo-mini{display:grid;grid-template-columns:repeat(var(--n),7px);gap:2px}
-.mo-mini i{height:7px;border-radius:2px;background:var(--kb,#443c36)}
+.mo-mini{--ts:min(7px,90px/var(--n) - 2px);display:grid;grid-template-columns:repeat(var(--n),var(--ts));gap:2px}
+.mo-mini i{height:var(--ts);border-radius:2px;background:var(--kb,#443c36)}
 .mo-mini .k0{--kb:#6b6058}
 .mo-mn{min-width:0}
 .mo-mn b{display:block;font:700 18px/1.2 var(--f-head)}
@@ -2725,7 +2725,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mo-bar .langs{background:var(--bg2)}
 .mo-bar .langs button{min-width:44px;height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
 .mo-bar .langs button:disabled{opacity:.38;cursor:default;color:var(--text2)}
-.mo-g{--g:5px;--max:54px;--fx:392px;--ts:max(20px,min(var(--max),(100cqw - 48px - (var(--n) - 1)*var(--g))/var(--n),(100dvh - var(--fx))/var(--l) - var(--g)));display:grid;gap:var(--g);justify-content:center}
+.mo-g{--g:5px;--max:54px;--fx:392px;--w:100cqw - 48px;--ts:min(var(--max),(var(--w) - (var(--n) - 1)*var(--g))/var(--n),max(20px,(100dvh - var(--fx))/var(--l) - var(--g)));display:grid;gap:var(--g);justify-content:center}
 .mo.fini .mo-g{--g:4px;--max:40px;--fx:480px}
 .mo.fini .mo-r:not([role]){display:none}
 .mo-r{display:grid;grid-template-columns:repeat(var(--n),var(--ts));gap:var(--g)}
@@ -2803,6 +2803,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 @media (min-width:900px){
   .mbox.mo.cl{width:min(944px,100%)}
   .mo.cl .in{grid-template-columns:minmax(0,452px) minmax(0,1fr);column-gap:32px}
+  .mo.cl .mo-g{--w:452px}
   .mo.cl .mo-top{grid-column:1/-1}
   .mo.cl .mo-cl{grid-column:2;grid-row:2/span 7;position:relative}
   .mo-cl>div{position:absolute;inset:0;display:flex;flex-direction:column}
@@ -2816,7 +2817,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
   .modal.mo-w{padding:0;place-items:stretch}
   .mbox.mo{width:100%;max-height:none;border-radius:0}
   .mo .in{display:flex;flex-direction:column;gap:12px;min-height:100%;padding:calc(14px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom))}
-  .mo-g{--max:62px;--fx:398px;--ts:max(20px,min(var(--max),(100cqw - 28px - (var(--n) - 1)*var(--g))/var(--n),(100dvh - var(--fx))/var(--l) - var(--g)))}
+  .mo-g{--max:62px;--fx:398px;--w:100cqw - 28px}
   .mo-g,.mo-b{margin-top:auto}
   .mo.fini .mo-g{margin-top:0}
   .mo-sol span{padding:10px}
