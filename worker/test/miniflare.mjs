@@ -20,9 +20,12 @@ export default {
   async fetch(req, env, ctx) {
     if (new URL(req.url).pathname === '/__sql') return Response.json((await env.DB.prepare(await req.text()).all()).results);
     if (new URL(req.url).pathname === '/__cron') {   // Cron du Worker (salon Discord), attendu jusqu'au bout
-      const ps = [];
-      await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil: p => ps.push(p), passThroughOnException() {} });
-      await Promise.all(ps);
+      const ps = [], t = Number(req.headers.get('x-test-now'));
+      if (t) Date.now = () => t;
+      try {
+        await worker.scheduled({ cron: '*/5 * * * *', scheduledTime: Date.now() }, env, { waitUntil: p => ps.push(p), passThroughOnException() {} });
+        await Promise.all(ps);
+      } finally { Date.now = realNow; }
       return new Response('ok');
     }
     const now = Number(req.headers.get('x-test-now')), seed = Number(req.headers.get('x-test-seed'));

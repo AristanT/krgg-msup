@@ -110,7 +110,7 @@ try {
   assert.equal(await click('1002', 'skr:er:deadlands:0', ['E1']), 200);
   assert.match(JSON.stringify(D.eph[0].body), /réservé aux membres validés/);
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 8); assert.equal(ping.data.salon.engine.ready, true); assert.equal(ping.data.salon.engine.last.err, '');
+  assert.equal(ping.data.rev, 9); assert.equal(ping.data.salon.engine.ready, true); assert.equal(ping.data.salon.engine.last.err, '');
   step('compte en attente refusé ; /ping : salon des Engine Rooms prêt, dernier passage sans erreur');
 } finally {
   await mf.stop();

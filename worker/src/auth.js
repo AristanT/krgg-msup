@@ -45,7 +45,7 @@ export function keyOk(env, k) {
 }
 
 // réponse du script Google : { ok, data } ou { ok: false, error } ; null s'il ne répond pas
-async function script(env, body) {
+export async function script(env, body) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
   try {
     const r = await fetch(env.SCRIPT_URL || SCRIPT, { method: 'POST', body: JSON.stringify(body), signal: ctl.signal, redirect: 'follow' });
