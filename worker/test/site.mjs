@@ -1,5 +1,6 @@
-// Banc de test : le vrai site dans Chrome sans interface, branché (1) sur le script Google simulé seul (LOGI_API vide),
-// puis (2) sur le Worker dans workerd pour la logistique (LOGI_API rempli). Mêmes données des deux côtés : le texte des pages
+// Banc de test : le vrai site dans Chrome sans interface, branché (1) sur l'ancien script Google simulé seul (LOGI_API vide ; dernier script
+// avec la logistique, voir codeLogi), puis (2) comme en ligne : Code.gs actuel, et le Worker dans workerd pour la logistique (LOGI_API
+// rempli). Mêmes données des deux côtés : le texte des pages
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon).
@@ -10,7 +11,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { clock } from './gas.mjs';
-import { USERS, WAR, warApi, makeGoogle, codeNew, ROOT, KEY, diff } from './common.mjs';
+import { USERS, WAR, warApi, makeGoogle, codeLogi, codeNew, ROOT, KEY, diff } from './common.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PW || 'playwright-core');
@@ -18,12 +19,12 @@ const OUT = process.env.OUT || path.join(os.tmpdir(), 'krgg-site-test');
 fs.mkdirSync(OUT, { recursive: true });
 
 clock.set(Date.now()); // comptes créés à l'heure réelle : sinon leurs profils Discord sont « périmés » et le script ferme leurs sessions
-const G = makeGoogle(codeNew(), 'G');
+const A = makeGoogle(codeLogi(), 'A'), G = makeGoogle(codeNew(), 'G');
 let fixed = 0; // horloge fixée pendant le remplissage des deux côtés, sinon l'heure réelle
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.gif': 'image/gif', '.ico': 'image/x-icon' };
 const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(srv.address().port)));
 
-// script Google simulé (site et Worker) + API Foxhole simulée
+// scripts Google simulés (/gas : l'actuel, pour le site et le Worker ; /ancien) + API Foxhole simulée
 const gport = await listen(http.createServer((req, res) => {
   let body = '';
   req.on('data', c => { body += c; });
@@ -33,7 +34,7 @@ const gport = await listen(http.createServer((req, res) => {
     if (req.url.startsWith('/api')) { const r = warApi(WAR + req.url.slice(4)); res.writeHead(r ? 200 : 502, h); res.end(r ? JSON.stringify(r) : 'down'); return; }
     clock.set(fixed || Date.now());
     let out;
-    try { out = G.call(JSON.parse(body), Number(req.headers['x-test-seed']) || 7); } catch (e) { out = { ok: false, error: String(e.message || e) }; }
+    try { out = (req.url === '/ancien' ? A : G).call(JSON.parse(body), Number(req.headers['x-test-seed']) || 7); } catch (e) { out = { ok: false, error: String(e.message || e) }; }
     res.writeHead(200, h); res.end(JSON.stringify(out));
   });
 }));
@@ -46,7 +47,7 @@ const mf = await start({ KEY, outbound: async () => null, script: GAS, war: `htt
 // site servi tel quel, js/config.js remplacé (adresse du script simulé ; LOGI_API vide ou adresse du Worker).
 // index.html : sa politique CSP est gardée (scripts, styles, images : tout écart donne une erreur dans la console, donc un échec ici) ;
 // seules les deux adresses locales du banc sont ajoutées à connect-src, à la place de celles de Google et de Cloudflare
-function site(logi) {
+function site(gas, logi) {
   return listen(http.createServer((req, res) => {
     const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (u === '/' || u === '/index.html') {
@@ -58,7 +59,7 @@ function site(logi) {
     }
     if (u === '/js/config.js') {
       res.writeHead(200, { 'Content-Type': 'text/javascript' });
-      res.end(`export const CONFIG = { API_URL: '${GAS}', DISCORD_ID: '1', REDIRECT: '/', INTEL_URL: '', LOGI_API: '${logi}' };\nCONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;\n`);
+      res.end(`export const CONFIG = { API_URL: '${gas}', DISCORD_ID: '1', REDIRECT: '/', INTEL_URL: '', LOGI_API: '${logi}' };\nCONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;\n`);
       return;
     }
     let f = path.join(ROOT, u === '/' ? 'index.html' : u);
@@ -67,7 +68,7 @@ function site(logi) {
     fs.createReadStream(f).pipe(res);
   }));
 }
-const p1 = await site(''), p2 = await site(mf.url + '/');
+const p1 = await site(GAS.replace('/gas', '/ancien'), ''), p2 = await site(GAS, mf.url + '/');
 
 /* ---------- mêmes données des deux côtés : même horloge, même hasard ---------- */
 const T0 = Date.now() - 3 * 36e5;
@@ -77,7 +78,7 @@ async function both(user, action, p = {}) {
   fixed = T0 + k * 60000;
   const req = { action, session: USERS[user][0], ...p };
   clock.set(fixed);
-  const a = G.call(req, 500 + k);
+  const a = A.call(req, 500 + k);
   const w = await mf.call(req, 500 + k, '/', fixed);
   fixed = 0;
   const dd = diff(a, w);

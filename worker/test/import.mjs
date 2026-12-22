@@ -1,4 +1,5 @@
-// Banc de test de l'étape 2 de la migration Cloudflare (transfert et bascule). exportLogistique() du nouveau Code.gs, dans le script
+// Banc de test de l'étape 2 de la migration Cloudflare (transfert et bascule, faits le 16 décembre 2026 ; exportLogistique() et logiRetour()
+// sont retirés de Code.gs depuis le 22 décembre : dernier script qui les a, voir codeLogi). exportLogistique(), dans le script
 // Google simulé A (Sheet des stockpiles rempli par un vrai scénario, plus des lignes abîmées à la main), envoie le Sheet au vrai Worker
 // (fil à part : D1 simulée, ou workerd avec TARGET=workerd), puis on vérifie :
 //   1. refus sans rien envoyer si le Worker ou le script publié ne sont pas à jour ; pas de bascule si un envoi échoue
@@ -9,7 +10,7 @@
 // Lancer : node worker/test/import.mjs   (Node 22 ; aucun accès au réseau)
 import { clock, FakeDate } from './gas.mjs';
 import { hostWorker } from './sync.mjs';
-import { USERS, MAP, WAR, SITE, LOGI_URL, SELF, warApi, makeGoogle, freshen, diff, codeOld, codeNew } from './common.mjs';
+import { USERS, MAP, WAR, SITE, LOGI_URL, SELF, warApi, makeGoogle, freshen, diff, codeOld, codeLogi } from './common.mjs';
 
 const H = hostWorker();
 const mode = { ping: '', self: '', failRows: '', failRead: false };
@@ -33,7 +34,7 @@ function fetchA(url, o = {}) {
   }
   return null;
 }
-const A = makeGoogle(codeNew(), 'A', true, { fetch: fetchA, onLock: S => { if (armed) { armed = false; S.props.set('LOGI_ON', String(clock.get())); } } });
+const A = makeGoogle(codeLogi(), 'A', true, { fetch: fetchA, onLock: S => { if (armed) { armed = false; S.props.set('LOGI_ON', String(clock.get())); } } });
 A.S.props.set('DISCORD_RELAY_KEY', 'cle-relais');
 console.log('Worker testé dans ' + H.rpc({ kind: 'label' }));
 

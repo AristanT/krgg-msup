@@ -5,7 +5,7 @@ export const CONFIG = {
   REDIRECT: 'https://aristant.github.io/krgg-msup/',
   // Intel (alpha) : URL du script Apps Script à part (apps-script/intel/Code.gs) ; vide tant qu'il n'est pas déployé (outil masqué, sauf en démo)
   INTEL_URL: 'https://script.google.com/macros/s/AKfycbygp_EG4A74lOYKnEH4oumuUWTKw7TEeY0iwsEWUfcPkUbZJfT7FsPF-ntY4UeyumCH/exec',
-  // logistique (Stockpile all, Todolist, Commande Facilities) : adresse du Worker Cloudflare krgg-api ; vide = script Google (interrupteur de retour)
+  // logistique (Stockpile all, Todolist, Commande Facilities) : adresse du Worker Cloudflare krgg-api ; vide = par le script Google, qui transmet au Worker
   LOGI_API: 'https://krgg-api.corentin210698c.workers.dev/'
 };
 CONFIG.MOCK = new URLSearchParams(location.search).has('demo') || !CONFIG.API_URL;

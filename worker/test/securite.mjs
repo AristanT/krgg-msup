@@ -165,7 +165,7 @@ const row = adm.ok ? adm.data.find(x => x.pseudo === 'Vosk') : null;
 ok(me.ok && /^[0-9a-f]{20}$/.test(me.data.id) && row && row.id === me.data.id, '« me » : identifiant stable du compte (le même que dans la vue admin)');
 ok(me2.ok && me2.data.id !== me.data.id && !('email' in me.data), 'un identifiant par compte ; toujours pas d\'identifiant Discord dans la réponse');
 const VOSK_ID = me.data.id;
-ok(M.get().sec === 1 && M.get().logi.v === 2 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
+ok(M.get().sec === 1 && M.get().logi.v === 3 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
 
 // connexion : Discord simulé (propriétaire de l'appli : pas besoin de fiche de membre)
 const DC = 'https://discord.com/api';
@@ -208,7 +208,7 @@ function logins(code, label) {
 function forwarder(code, label) {
   const sent = [];
   const F = makeGoogle(code, label, true, { fetch: (url, o, S) => { if (url === LOGI_URL + '/') { sent.push(JSON.parse(o.payload)); return { code: 200, body: { ok: true, data: { via: 'worker' } } }; } return fetchSync(url, o, S); } });
-  F.S.props.set('LOGI_ON', String(clock.get()));
+  F.S.props.set('LOGI_ON', String(clock.get())); // date de la bascule, lue par le code d'avant
   return { F, sent };
 }
 {
@@ -233,7 +233,7 @@ function forwarder(code, label) {
 /* ---------------- 3. Script Intel (apps-script/intel/Code.gs) ---------------- */
 title('3. Script Intel');
 const INTEL = fs.readFileSync(path.join(ROOT, 'apps-script/intel/Code.gs'), 'utf8');
-const STUB = '\nfunction stockSetup() {}\nfunction viderCache() {}\n';   // fonctions que gas.mjs attend d'un script
+const STUB = '\nfunction viderCache() {}\n';   // fonction que gas.mjs attend d'un script
 const HEAD15 = ['id', 'nom', 'auteur', 'cree_le', 'modifie_le', 'guerre', 'captures', 'zones', 'icones', 'data1', 'data2', 'data3', 'data4', 'data5', 'data6'];
 const ZONE = { n: 1, p: [0, 0, 10, 0, 10, 10] };
 // Sheet comme en production avant la mise à jour : 15 colonnes, un groupe sans identifiant d'auteur (auteur : Vosk)
