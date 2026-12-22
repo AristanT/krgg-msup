@@ -31,7 +31,8 @@ const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chif
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
 const MSUP_V = 1;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; rendu par doGet
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
-/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech.
+const MOT_V = 1;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; rendu par doGet
+/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech, mot du jour.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
    dans le Sheet des stockpiles : visible au plus tard apres CACHE_TTL, ou tout de suite en lancant viderCache() depuis l'editeur. */
 const CACHE_TTL = 600;                                      // 10 min
@@ -50,7 +51,9 @@ const HEAD = {
   Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre'],
   TechTiers: ['guerre', 'arbre', 'tier', 'techs', 'compte', 'pseudo', 'date', 'proto'],
   Evenements: ['id', 'source', 'titre', 'description', 'type', 'debut', 'fin', 'lieu', 'salon', 'statut', 'interesses', 'image', 'lien', 'repetition',
-    'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par']
+    'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par'],
+  Mots: ['jour', 'Foxhole FR', 'Foxhole EN', 'Foxhole 中文', 'Foxhole pinyin', 'Normal FR', 'Normal EN', 'Normal 中文', 'Normal pinyin'],
+  MotsScores: ['date', 'compte', 'pseudo', 'mode', 'jour', 'langue', 'essais', 'points', 'mots']
 };
 
 /* ---------- Installation : lancer une fois depuis l'éditeur ---------- */
@@ -82,11 +85,13 @@ function setup() {
 }
 
 /* ---------- Points d'entree ---------- */
-function doGet() {
+function doGet(e) {
   // logi : version de ce script pour la logistique et date de la bascule vers Cloudflare (0 = pas faite), verifiees par exportLogistique()
-  // sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP (MSUP_V), pour verifier d'un simple GET
-  // que la version publiee est la bonne
-  return json_({ ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 }, sec: SEC_V, msup: MSUP_V });
+  // sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP (MSUP_V), mot : version du mot du jour (MOT_V),
+  // pour verifier d'un simple GET que la version publiee est la bonne
+  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V, on: Number(PropertiesService.getScriptProperties().getProperty('LOGI_ON')) || 0 }, sec: SEC_V, msup: MSUP_V, mot: MOT_V };
+  if (e && e.parameter && e.parameter.mots) out.mots = motsRemplir_().length; // ?mots=1 : onglet Mots rempli s'il est vide, et son nombre de lignes
+  return json_(out);
 }
 
 function doPost(e) {
@@ -110,7 +115,7 @@ function onEdit() {
 // a lancer depuis l'editeur apres une modification faite a la main dans le Sheet des stockpiles
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'TT', 'FO', 'EV'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'L', 'SK', 'TD', 'TK', 'TT', 'FO', 'EV', 'MT', 'MO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -154,6 +159,7 @@ function route_(req) {
   if (String(a).indexOf('order') === 0) return logiOr_(req, function () { return order_(u, a, req); }); // commandes Facilities : tout membre commande, les admins traitent
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages et arbre de la guerre, tout membre enregistre
   if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
+  if (String(a).indexOf('mot') === 0) return mot_(u, a, req);     // mot du jour : mots, parties finies et classement, tout membre joue
   if (a === 'botFocus') return botFocusGet_();                     // objets mis en avant : lus par tout membre (statistiques des stockpiles), modifies par les admins
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
@@ -1163,6 +1169,184 @@ function techTier_(u, req) {
     del.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
     return { tiers: techTiers_(u, techTierRows_()), pk: true };
   });
+}
+
+/* ---------- Mot du jour : mots et classement (mini-jeu de l'accueil, js/mot.js du site) ----------
+   Onglet Mots : une ligne par jour (date de Paris), le mot du mode Foxhole puis celui du mode Normal, en francais, anglais, chinois et pinyin.
+   Rempli tout seul une seule fois avec la liste du site (data/mots.json) : les jours deja joues gardent leur mot, la suite est tiree au hasard.
+   Ensuite seul cet onglet compte : un mot se change a la main, a tout moment (celui du jour : qui l'a deja joue recommence). Case vide : pas de mot
+   dans cette langue. Jour sans ligne ou sans mot : un mot de la liste, a tour de role, le jeu ne s'arrete jamais.
+   Onglet MotsScores : une ligne par partie finie. Une partie par compte, par mode et par jour : la premiere recue compte. Points : 6 pour un mot
+   trouve au premier essai, un de moins par essai en plus, 0 si le mot n'est pas trouve. Garde d'une guerre a l'autre ; une ligne supprimee a la main
+   retire la partie du classement. Un membre ne recoit le classement d'un jour qu'apres avoir fini sa partie de ce jour, dans le meme mode.
+   Cache : MT (mots d'hier, d'aujourd'hui et de demain), MO (parties des 2 dernieres semaines et statistiques de chaque joueur). */
+const MOT_MODES = ['foxhole', 'normal'];
+const MOT_ESSAIS = 6;
+
+function mot_(u, a, req) {
+  switch (a) {
+    case 'motJour': return motJour_(u);
+    case 'motFin': return motFin_(u, req);
+    case 'motVoir': return motVoir_(u, req);
+  }
+  throw new Error('unknown_action');
+}
+
+// jours comptes depuis le 1er janvier 1970 ; aujourd'hui : a Paris
+function motAuj_() { return Date.parse(Utilities.formatDate(new Date(), 'Europe/Paris', 'yyyy-MM-dd')) / 864e5; }
+function motTexte_(j) { return new Date(j * 864e5).toISOString().slice(0, 10); }
+// jour d'une cellule : date (minuit dans le fuseau du Sheet) ou texte AAAA-MM-JJ, JJ/MM/AAAA
+function motDate_(v) {
+  if (v instanceof Date) return Math.floor((v.getTime() + 432e5) / 864e5);
+  const a = /^(\d{4})-(\d\d?)-(\d\d?)/.exec(String(v)), b = /^(\d\d?)\/(\d\d?)\/(\d{4})/.exec(String(v));
+  return a ? Date.UTC(a[1], a[2] - 1, a[3]) / 864e5 : b ? Date.UTC(b[3], b[2] - 1, b[1]) / 864e5 : 0;
+}
+
+// onglet Mots vide : rempli avec la liste du site, une ligne par jour depuis le premier jour du jeu ; renvoie ses lignes
+function motsRemplir_() {
+  const deja = rows_('Mots');
+  return deja.length ? deja : locked_(function () {
+    const vu = rows_('Mots'); // rempli par un autre appel pendant l'attente du verrou
+    if (vu.length) return vu;
+    const M = JSON.parse(UrlFetchApp.fetch(DISCORD_SITE + 'data/mots.json').getContentText());
+    const debut = Date.parse(M.debut) / 864e5, faits = Math.max(0, motAuj_() - debut + 1), n = Math.max(M.foxhole.length, M.normal.length);
+    const F = motsOrdre_(M.foxhole, faits, n), N = motsOrdre_(M.normal, faits, n);
+    const out = F.map(function (w, i) { return [motTexte_(debut + i)].concat(w, N[i]); });
+    const sh = sheet_('Mots');
+    dirty_('MT');
+    sh.getRange(1, 1, 1, HEAD.Mots.length).setFontWeight('bold');
+    sh.getRange(2, 1, sh.getMaxRows() - 1, 1).setNumberFormat('dd/mm/yyyy');
+    sh.getRange(2, 2, sh.getMaxRows() - 1, HEAD.Mots.length - 1).setNumberFormat('@'); // texte : « vrai » reste un mot
+    sh.getRange(2, 1, n, HEAD.Mots.length).setValues(out);
+    return out;
+  });
+}
+// n mots de la liste L : les k premiers (jours deja joues) dans l'ordre, les autres au hasard, puis d'autres tours (un mot ne revient pas avant la moitie d'un tour)
+function motsOrdre_(L, k, n) {
+  const hasard = function (a) {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), x = a[i]; a[i] = a[j]; a[j] = x; }
+    return a;
+  };
+  let out = L.slice(0, k).concat(hasard(L.slice(k)));
+  while (out.length < n) {
+    const tour = out.slice(-L.length), m = L.length >> 1;
+    out = out.concat(hasard(tour.slice(0, m)), hasard(tour.slice(m)));
+  }
+  return out.slice(0, n);
+}
+
+// { jour: { foxhole: [francais, anglais, chinois, pinyin], normal: [...] } } pour hier, aujourd'hui et demain
+function motsJours_() {
+  return cached_('MT', function () {
+    const auj = motAuj_(), par = {}, tous = {}, out = {};
+    MOT_MODES.forEach(function (m) { par[m] = {}; tous[m] = []; });
+    motsRemplir_().forEach(function (r) {
+      const j = motDate_(r[0]);
+      MOT_MODES.forEach(function (m, i) {
+        const w = r.slice(1 + i * 4, 5 + i * 4).map(function (v) { return String(v).trim(); });
+        if (w[0].length < 2 && w[1].length < 2) return;
+        tous[m].push(w);
+        if (!par[m][j]) par[m][j] = w;
+      });
+    });
+    [auj - 1, auj, auj + 1].forEach(function (j) {
+      out[j] = {};
+      MOT_MODES.forEach(function (m) { out[j][m] = par[m][j] || tous[m][j % tous[m].length] || null; });
+    });
+    return out;
+  });
+}
+
+// j : parties des 2 dernieres semaines ; s : par mode et par compte, parties, trouvees, serie en cours, record, trouvees par nombre d'essais,
+// jour de la derniere trouvee, points
+function motScores_() {
+  return cached_('MO', function () {
+    const min = motAuj_() - 14, out = { j: [], s: { foxhole: {}, normal: {} } }, vu = {};
+    rows_('MotsScores').map(function (r) {
+      return { at: ms_(r[0]), c: String(r[1]).toLowerCase(), m: String(r[3]), d: motDate_(r[4]), l: String(r[5]), n: Number(r[6]), pt: Number(r[7]) || 0, g: String(r[8]) };
+    }).filter(function (x) {
+      return x.c && out.s[x.m] && x.d && x.n >= 1 && x.n <= MOT_ESSAIS;
+    }).sort(function (a, b) { return a.d - b.d || a.at - b.at; }).forEach(function (x) {
+      const k = [x.c, x.m, x.d].join('|'), S = out.s[x.m];
+      if (vu[k]) return; // deux lignes pour le meme jour : la premiere compte
+      vu[k] = true;
+      const s = S[x.c] = S[x.c] || { p: 0, g: 0, s: 0, r: 0, h: [0, 0, 0, 0, 0, 0], v: 0, pt: 0 };
+      s.p++;
+      s.pt += x.pt;
+      if (x.pt) { s.g++; s.h[x.n - 1]++; s.s = s.v === x.d - 1 ? s.s + 1 : 1; s.v = x.d; s.r = Math.max(s.r, s.s); } else s.s = 0;
+      if (x.d >= min) out.j.push(x);
+    });
+    return out;
+  });
+}
+
+// partie finie par ce membre ce jour-la (l : langue, g : essais, f : 1 trouve, 2 rate), ou null ; statistiques du membre dans un mode, ou null
+function motMien_(D, u, m, d) {
+  const x = D.j.filter(function (y) { return y.c === u.email && y.m === m && y.d === d; })[0];
+  return x ? { l: x.l, g: x.g.split(' '), f: x.pt ? 1 : 2 } : null;
+}
+function motStats_(D, u, m) {
+  const s = D.s[m][u.email];
+  return s ? { p: s.p, g: s.g, s: s.s, r: s.r, h: s.h, v: s.v } : null;
+}
+
+// mots du jour, et dans chaque mode la partie deja finie du membre (sur un autre appareil) avec ses statistiques
+function motJour_(u) {
+  const d = motAuj_(), D = motScores_(), out = { day: d, w: motsJours_()[d], mine: {}, s: {} };
+  MOT_MODES.forEach(function (m) { out.mine[m] = motMien_(D, u, m, d); out.s[m] = motStats_(D, u, m); });
+  return out;
+}
+
+// partie finie, aujourd'hui ou hier (finie juste apres minuit, ou envoyee plus tard) ; renvoie le classement
+function motFin_(u, req) {
+  const m = motMode_(req), d = motJourOk_(req), l = String(req.lg || ''), g = req.g, ok = req.ok === true;
+  if (['fr', 'en', 'zh'].indexOf(l) < 0 || !Array.isArray(g) || g.length < (ok ? 1 : MOT_ESSAIS) || g.length > MOT_ESSAIS) throw new Error('invalid_text');
+  if (g.some(function (x) { return typeof x !== 'string' || !/^[a-z]{2,20}$/.test(x) || x.length !== g[0].length; })) throw new Error('invalid_text');
+  locked_(function () {
+    // relu dans le Sheet : les parties d'hier et d'aujourd'hui sont dans les dernieres lignes
+    const sh = sheet_('MotsScores'), n = Math.min(500, sh.getLastRow() - 1);
+    if (n > 0 && sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues().some(function (r) {
+      return String(r[1]).toLowerCase() === u.email && String(r[3]) === m && motDate_(r[4]) === d;
+    })) return;
+    dirty_('MO');
+    sh.appendRow([new Date(), u.email, safe_(u.pseudo), m, "'" + motTexte_(d), l, g.length, ok ? MOT_ESSAIS + 1 - g.length : 0, "'" + g.join(' ')]);
+  });
+  return motVoir_(u, { mode: m, day: d });
+}
+
+// classement d'un jour (d : [nom, langue, essais ou 0 si rate, moi]), de sa semaine et de toutes les parties (w, t : [nom, points, mots trouves, moi])
+function motVoir_(u, req) {
+  const m = motMode_(req), d = motJourOk_(req), D = motScores_(), out = { mine: motMien_(D, u, m, d), s: motStats_(D, u, m) };
+  if (!out.mine) return out;
+  // noms actuels des membres : qui a quitte l'appli n'est plus classe
+  const nom = {};
+  usersRows_().forEach(function (r, i) { const x = userObj_(r, i + 2); if (x.role === 'member' || x.role === 'admin') nom[x.email] = x.pseudo || '?'; });
+  const moi = function (c) { return c === u.email ? 1 : 0; };
+  const lundi = d - (d + 3) % 7, sem = {}, J = D.j.filter(function (x) { return x.m === m && nom[x.c]; }); // le jour 0 etait un jeudi
+  J.forEach(function (x) {
+    if (x.d < lundi || x.d > lundi + 6) return;
+    const s = sem[x.c] = sem[x.c] || { pt: 0, g: 0 };
+    s.pt += x.pt;
+    if (x.pt) s.g++;
+  });
+  const points = function (S) {
+    return Object.keys(S).filter(function (c) { return nom[c]; }).map(function (c) { return [nom[c], S[c].pt, S[c].g, moi(c)]; })
+      .sort(function (a, b) { return b[1] - a[1] || b[2] - a[2] || (a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1); });
+  };
+  out.d = J.filter(function (x) { return x.d === d; }).sort(function (a, b) { return (a.pt ? a.n : 9) - (b.pt ? b.n : 9) || a.at - b.at; })
+    .map(function (x) { return [nom[x.c], x.l, x.pt ? x.n : 0, moi(x.c)]; });
+  out.w = points(sem);
+  out.t = points(D.s[m]);
+  return out;
+}
+function motMode_(req) {
+  const m = String(req.mode || '');
+  if (MOT_MODES.indexOf(m) < 0) throw new Error('invalid_text');
+  return m;
+}
+function motJourOk_(req) {
+  const auj = motAuj_();
+  return Math.round(num_(req.day, auj - 1, auj));
 }
 
 /* ---------- Stockpiles (beta, ouverte a tous les membres valides ; suppression et objectifs : admins) ----------
@@ -3528,6 +3712,8 @@ function prefetch_(sid, a) {
   else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK', 'TT');
   else if (a === 'eventList') fam.push('EV');
+  else if (a === 'motJour') fam.push('MT', 'MO');
+  else if (a === 'motVoir') fam.push('MO');
   const keys = ['dc_roles'];
   if (typeof sid === 'string' && SID_RE.test(sid)) keys.push('s_' + sid);
   fam.forEach(function (k) { cacheKeys_(k).forEach(function (x) { keys.push(x); }); });

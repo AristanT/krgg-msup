@@ -268,7 +268,7 @@ async function boot() {
   ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
     I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle, goldNew,
     apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => { if (S.page === 'home') pageHome(); } });
-  MO.init({ toast, now, refresh: () => { if ($('.wrap.home')) pageHome(); } });
+  MO.init({ toast, now, me: () => S.user && S.user.pseudo, refresh: () => { if ($('.wrap.home')) pageHome(); } });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && S.page === 'engine' && !$('.modal') && !e.target.closest('#search')) { ER.escape(); return; }

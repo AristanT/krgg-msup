@@ -4,30 +4,30 @@ export const MAJ = [
   {
     d: '2026-12-22',
     fr: {
-      t: 'Le mot du jour',
+      t: 'Le mot du jour et son classement',
       p: [
         'Un mini-jeu sur l’accueil : un nouveau mot à trouver chaque jour à minuit (heure de Paris), en 6 essais.',
         'Deux modes : Foxhole, avec des mots du jeu et du lexique, et Normal, avec des mots de tous les jours.',
         'Tout le monde a le même mot, traduit dans la langue que tu choisis : FR, EN ou 中文 (en pinyin). Elle est fixée après ton premier essai.',
-        'À la fin : le mot dans les 3 langues, ta série de jours et un résultat à coller sur Discord sans dévoiler le mot.'
+        'Dès que ta partie est finie : le classement du mode, par jour, par semaine et au total, et un résultat à coller sur Discord sans dévoiler le mot.'
       ]
     },
     en: {
-      t: 'Word of the day',
+      t: 'Word of the day and its ranking',
       p: [
         'A mini-game on the home page: a new word to find every day at midnight (Paris time), in 6 guesses.',
         'Two modes: Foxhole, with words from the game and our glossary, and Normal, with everyday words.',
         'Everyone gets the same word, translated into the language you choose: FR, EN or 中文 (in pinyin). It is locked after your first guess.',
-        'At the end: the word in all 3 languages, your streak, and a result to paste on Discord without giving the word away.'
+        'As soon as your game is over: the ranking for that mode, by day, by week and all time, and a result to paste on Discord without giving the word away.'
       ]
     },
     zh: {
-      t: '每日一词',
+      t: '每日一词和排行榜',
       p: [
         '主页上的小游戏：每天零点（巴黎时间）换一个新词，6 次机会猜出来。',
         '两种模式：Foxhole（游戏和词汇表里的词）和普通（日常用词）。',
         '所有人猜的是同一个词，按你选择的语言显示：FR、EN 或中文（用拼音输入）。第一次猜测后不能更改语言。',
-        '结束后会显示三种语言的答案和你的连胜天数，还可以把结果复制到 Discord，不会泄露答案。'
+        '玩完后即可查看该模式的排行榜（今日、本周和总榜），还可以把结果复制到 Discord，不会泄露答案。'
       ]
     }
   },
