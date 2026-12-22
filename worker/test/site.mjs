@@ -2,7 +2,7 @@
 // puis (2) sur le Worker dans workerd pour la logistique (LOGI_API rempli). Mêmes données des deux côtés : le texte des pages
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
-// salon Discord demandée juste après une saisie (stockSalon).
+// salon Discord demandée juste après une saisie (stockSalon), et la todolist créée par un membre depuis la fenêtre du train (todoTrain).
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -165,6 +165,25 @@ await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'worker-clics', asyn
   await page.screenshot({ path: path.join(OUT, 'worker-clic-refresh.png') });
   const piles = await mf.query("SELECT name, refresh_by FROM piles WHERE refresh_by <> ''");
   console.log('  stockpiles rafraîchis dans D1 :', piles.map(p => `${p.name} par ${p.refresh_by}`).join(', '));
+  // fenêtre du train : « Créer la todolist », puis le salon Discord des todolists demandé, puis la page Todolist ouverte sur elle
+  await mf.call({ action: 'stockGoal', session: USERS.ari[0], goals: [{ key: 'HeavyArtilleryAmmo:c', scope: 'H:Deadlands', n: 20 }] }, 900, '/', Date.now());   // manque au front, en stock à Westgate
+  await page.goto(`http://127.0.0.1:${p2}/#/stock/deadlands`);
+  await page.waitForLoadState('networkidle');
+  const n1 = calls.worker.length;
+  await page.click('#sktrain');
+  await page.click('#cvtodo:not([disabled])', { timeout: 5000 });
+  await page.waitForSelector('#cvdone:not(:empty)', { timeout: 5000 });
+  await page.waitForTimeout(2000);
+  await page.screenshot({ path: path.join(OUT, 'worker-clic-train.png') });
+  const sent = calls.worker.slice(n1), [tr] = await mf.query("SELECT id, state, src, dst, created_by, lines FROM todos WHERE title LIKE 'Train %'");
+  const good = sent.filter(a => a === 'todoTrain').length === 1 && sent.filter(a => a === 'todoSalon').length === 1 && !!tr && tr.state === 'open' && tr.created_by === USERS.vosk[1] && JSON.parse(tr.lines).length > 0;
+  console.log((good ? '✓' : '✗') + ` Train : todolist « Déplacer » créée par un membre sur le Worker (${tr ? tr.src + ' -> ' + tr.dst + ', ' + JSON.parse(tr.lines).map(l => l.key + ' × ' + l.n).join(', ') : 'absente'}), salon Discord demandé (${sent.join(', ')})`);
+  if (!good) BAD++;
+  await page.click('#cvtodo');
+  await page.waitForSelector('.td-full');
+  const open = page.url().endsWith('#/todo?l=' + (tr && tr.id));
+  console.log((open ? '✓' : '✗') + ' Train : « Ouvrir la todolist » ouvre la page Todolist sur elle');
+  if (!open) BAD++;
   if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
 });
 
