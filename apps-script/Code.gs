@@ -31,7 +31,7 @@ const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chif
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
 const MSUP_V = 1;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; rendu par doGet
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
-const MOT_V = 1;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; rendu par doGet
+const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
 /* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, stockpiles, todolists, releves tech, tiers de l'arbre tech, mot du jour.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet principal : cache vide tout seul (onEdit) ;
    dans le Sheet des stockpiles : visible au plus tard apres CACHE_TTL, ou tout de suite en lancant viderCache() depuis l'editeur. */
@@ -128,6 +128,7 @@ function route_(req) {
   if (a === 'login') return login_(req);
   if (a === 'bot') return bot_(req); // commandes Discord /stock et /tech : appelees par le relais Cloudflare (cle DISCORD_RELAY_KEY), sans session
   if (a === 'logiWho') return logiWho_(req); // Worker de la logistique (Cloudflare krgg-api) : session d'un membre, cle LOGI_KEY
+  if (a === 'motVeille') return motVeille_(req); // annonce Discord du mot du jour (meme Worker, meme cle, sans session)
   // apres la bascule : logistique sur Cloudflare (appel de l'ancien site transmis). Session verifiee ici d'abord (19 decembre 2026) :
   // session inventee ou compte pas encore valide : refuse ici, sans appel au Worker (memes erreurs que lui : auth, blocked, forbidden...)
   if (LOGI_RE.test(String(a)) && logiOn_()) {
@@ -1179,6 +1180,7 @@ function techTier_(u, req) {
    Onglet MotsScores : une ligne par partie finie. Une partie par compte, par mode et par jour : la premiere recue compte. Points : 6 pour un mot
    trouve au premier essai, un de moins par essai en plus, 0 si le mot n'est pas trouve. Garde d'une guerre a l'autre ; une ligne supprimee a la main
    retire la partie du classement. Un membre ne recoit le classement d'un jour qu'apres avoir fini sa partie de ce jour, dans le meme mode.
+   Le lendemain a midi, le bot annonce le classement de la veille sur Discord (Worker krgg-api, qui le demande par motVeille).
    Cache : MT (mots d'hier, d'aujourd'hui et de demain), MO (parties des 2 dernieres semaines et statistiques de chaque joueur). */
 const MOT_MODES = ['foxhole', 'normal'];
 const MOT_ESSAIS = 6;
@@ -1314,14 +1316,34 @@ function motFin_(u, req) {
   return motVoir_(u, { mode: m, day: d });
 }
 
-// classement d'un jour (d : [nom, langue, essais ou 0 si rate, moi]), de sa semaine et de toutes les parties (w, t : [nom, points, mots trouves, moi])
+// partie du membre, ses statistiques et, s'il a fini, le classement (4e valeur de chaque ligne : 1 pour lui)
 function motVoir_(u, req) {
   const m = motMode_(req), d = motJourOk_(req), D = motScores_(), out = { mine: motMien_(D, u, m, d), s: motStats_(D, u, m) };
   if (!out.mine) return out;
+  const r = motRangs_(D, m, d, function (c) { return c === u.email ? 1 : 0; });
+  out.d = r.d; out.w = r.w; out.t = r.t;
+  return out;
+}
+
+// annonce Discord de midi (Worker krgg-api, cle LOGI_KEY, sans session) : la veille, dans chaque mode, le mot (w), le classement du jour (d) et les
+// 10 premiers de la semaine et du total (s, t) ; 4e valeur de chaque ligne : cle du compte (d:<id Discord>)
+function motVeille_(req) {
+  const key = logiKey_();
+  if (!key || String(req.key || '').trim() !== key) throw new Error('forbidden');
+  prefetch_('', 'motVeille');
+  const d = motAuj_() - 1, D = motScores_(), w = motsJours_()[d], out = { day: motTexte_(d), m: {} };
+  MOT_MODES.forEach(function (m) {
+    const r = motRangs_(D, m, d, function (c) { return c; });
+    out.m[m] = { w: w[m], d: r.d, s: r.w.slice(0, 10), t: r.t.slice(0, 10) };
+  });
+  return out;
+}
+
+// classement d'un jour (d : [nom, langue, essais ou 0 si rate, qui(compte)]), de sa semaine et de toutes les parties (w, t : [nom, points, mots trouves, qui(compte)])
+function motRangs_(D, m, d, qui) {
   // noms actuels des membres : qui a quitte l'appli n'est plus classe
   const nom = {};
   usersRows_().forEach(function (r, i) { const x = userObj_(r, i + 2); if (x.role === 'member' || x.role === 'admin') nom[x.email] = x.pseudo || '?'; });
-  const moi = function (c) { return c === u.email ? 1 : 0; };
   const lundi = d - (d + 3) % 7, sem = {}, J = D.j.filter(function (x) { return x.m === m && nom[x.c]; }); // le jour 0 etait un jeudi
   J.forEach(function (x) {
     if (x.d < lundi || x.d > lundi + 6) return;
@@ -1330,14 +1352,12 @@ function motVoir_(u, req) {
     if (x.pt) s.g++;
   });
   const points = function (S) {
-    return Object.keys(S).filter(function (c) { return nom[c]; }).map(function (c) { return [nom[c], S[c].pt, S[c].g, moi(c)]; })
+    return Object.keys(S).filter(function (c) { return nom[c]; }).map(function (c) { return [nom[c], S[c].pt, S[c].g, qui(c)]; })
       .sort(function (a, b) { return b[1] - a[1] || b[2] - a[2] || (a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1); });
   };
-  out.d = J.filter(function (x) { return x.d === d; }).sort(function (a, b) { return (a.pt ? a.n : 9) - (b.pt ? b.n : 9) || a.at - b.at; })
-    .map(function (x) { return [nom[x.c], x.l, x.pt ? x.n : 0, moi(x.c)]; });
-  out.w = points(sem);
-  out.t = points(D.s[m]);
-  return out;
+  const jour = J.filter(function (x) { return x.d === d; }).sort(function (a, b) { return (a.pt ? a.n : 9) - (b.pt ? b.n : 9) || a.at - b.at; })
+    .map(function (x) { return [nom[x.c], x.l, x.pt ? x.n : 0, qui(x.c)]; });
+  return { d: jour, w: points(sem), t: points(D.s[m]) };
 }
 function motMode_(req) {
   const m = String(req.mode || '');
@@ -3712,7 +3732,7 @@ function prefetch_(sid, a) {
   else if (a === 'orderList') fam.push('FO');
   else if (a === 'techList') fam.push('TK', 'TT');
   else if (a === 'eventList') fam.push('EV');
-  else if (a === 'motJour') fam.push('MT', 'MO');
+  else if (a === 'motJour' || a === 'motVeille') fam.push('MT', 'MO');
   else if (a === 'motVoir') fam.push('MO');
   const keys = ['dc_roles'];
   if (typeof sid === 'string' && SID_RE.test(sid)) keys.push('s_' + sid);
