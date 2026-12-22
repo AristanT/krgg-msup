@@ -9,7 +9,8 @@ export const MAJ = [
         'Un mini-jeu sur l’accueil : un nouveau mot à trouver chaque jour à minuit (heure de Paris), en 6 essais.',
         'Deux modes : Foxhole, avec des mots du jeu et du lexique, et Normal, avec des mots de tous les jours.',
         'Tout le monde a le même mot, traduit dans la langue que tu choisis : FR, EN ou 中文 (en pinyin). Elle est fixée après ton premier essai.',
-        'Dès que ta partie est finie : le classement du mode, par jour, par semaine et au total, et un résultat à coller sur Discord sans dévoiler le mot.'
+        'Dès que ta partie est finie : le classement du mode, par jour, par semaine et au total, et un résultat à coller sur Discord sans dévoiler le mot.',
+        'Chaque jour à midi (heure de Paris), le bot annonce sur Discord les mots et le classement de la veille.'
       ]
     },
     en: {
@@ -18,7 +19,8 @@ export const MAJ = [
         'A mini-game on the home page: a new word to find every day at midnight (Paris time), in 6 guesses.',
         'Two modes: Foxhole, with words from the game and our glossary, and Normal, with everyday words.',
         'Everyone gets the same word, translated into the language you choose: FR, EN or 中文 (in pinyin). It is locked after your first guess.',
-        'As soon as your game is over: the ranking for that mode, by day, by week and all time, and a result to paste on Discord without giving the word away.'
+        'As soon as your game is over: the ranking for that mode, by day, by week and all time, and a result to paste on Discord without giving the word away.',
+        'Every day at noon (Paris time), the bot announces yesterday’s words and ranking on Discord.'
       ]
     },
     zh: {
@@ -27,7 +29,8 @@ export const MAJ = [
         '主页上的小游戏：每天零点（巴黎时间）换一个新词，6 次机会猜出来。',
         '两种模式：Foxhole（游戏和词汇表里的词）和普通（日常用词）。',
         '所有人猜的是同一个词，按你选择的语言显示：FR、EN 或中文（用拼音输入）。第一次猜测后不能更改语言。',
-        '玩完后即可查看该模式的排行榜（今日、本周和总榜），还可以把结果复制到 Discord，不会泄露答案。'
+        '玩完后即可查看该模式的排行榜（今日、本周和总榜），还可以把结果复制到 Discord，不会泄露答案。',
+        '每天中午 12 点（巴黎时间），机器人会在 Discord 上公布前一天的词和排行榜。'
       ]
     }
   },

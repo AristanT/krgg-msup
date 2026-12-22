@@ -15,11 +15,12 @@
 //                 « Noter un plein », bouton Annuler) et des todolists (Valider, fenêtres de saisie, Annuler), transmis par le relais
 //                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
-// sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js).
+// sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js). Avant eux, une fois par jour à
+// midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js).
 // Secret du Worker (Paramètres > Variables et secrets, type Secret) : LOGI_KEY, la même que la propriété LOGI_KEY du script (fonction logiCle()).
 // Salon Discord des stockpiles (type Secret aussi) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (voir salon.js) ;
 // salon des Engine Rooms : ENGINE_CHANNEL en plus, un autre salon (voir salon-er.js) ; salon des todolists : TODO_CHANNEL (variable
-// de wrangler.jsonc, pas secrète, voir salon-todo.js).
+// de wrangler.jsonc, pas secrète, voir salon-todo.js) ; annonce du mot du jour : MOT_CHANNEL_FR et MOT_CHANNEL_EN (de même).
 // Offre gratuite : 100 000 requêtes par jour pour le compte, 10 ms de calcul par requête (l'attente de D1 et du réseau ne compte pas).
 
 import { E, Raw } from './util.js';
@@ -33,6 +34,7 @@ import { importStep } from './import.js';
 import { syncChannel, discordRoute, lastSync, ready, runOf, CALLS } from './salon.js';
 import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-er.js';
 import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
+import { motCron, motInfo } from './salon-mot.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
@@ -42,8 +44,9 @@ export const V = 'etape-2';
 // 5 : sessions mal formées refusées sans rien lire, frein sur les sessions inconnues refusées (auth.js, 19 décembre 2026) ;
 // 6 : volets dans les salons Discord (une ville = un volet, « Stock suffisant ») et salons remis à jour juste après une saisie du
 // site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026) ;
-// 8 : salon Discord des todolists (salon-todo.js, action todoSalon, fenêtres de saisie skm:, 19 décembre 2026)
-export const REV = 8;
+// 8 : salon Discord des todolists (salon-todo.js, action todoSalon, fenêtres de saisie skm:, 19 décembre 2026) ;
+// 9 : classement du mot du jour annoncé à midi dans deux salons (salon-mot.js, 22 décembre 2026)
+export const REV = 9;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -94,7 +97,8 @@ async function salonInfo(env) {
   const has = k => !!String(env[k] || '').trim();
   return { ready: ready(env), token: has('DISCORD_BOT_TOKEN'), pub: has('DISCORD_PUBLIC_KEY'), channel: has('STOCK_CHANNEL'), last: env.DB ? await lastSync(env) : null,
     engine: { ready: erReady(env), channel: has('ENGINE_CHANNEL'), last: env.DB ? await lastEngineSync(env) : null },
-    todo: { ready: todoReady(env), channel: has('TODO_CHANNEL'), last: env.DB ? await lastTodoSync(env) : null } };
+    todo: { ready: todoReady(env), channel: has('TODO_CHANNEL'), last: env.DB ? await lastTodoSync(env) : null },
+    mot: await motInfo(env) };
 }
 
 export default {
@@ -125,11 +129,14 @@ export default {
   },
   // Cron (toutes les 5 min) : salons Discord des stockpiles, des Engine Rooms et des todolists, CALLS appels réseau pour les trois
   // (offre gratuite : 50 par appel du Worker) ; chacun passe en premier un coup sur trois, pour qu'un gros envoi de l'un ne bloque
-  // pas les autres ; todolists : seulement s'il y a quelque chose à faire (todoCron)
+  // pas les autres ; todolists : seulement s'il y a quelque chose à faire (todoCron). Mot du jour annoncé : les salons attendent le
+  // passage suivant, 5 min après (chacun garde ses 10 ms de calcul)
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await schema(env);
       const run = runOf(CALLS), all = [syncChannel, syncEngineChannel, todoCron], k = Math.floor(Date.now() / 3e5) % 3;
+      const mot = await motCron(env, Date.now(), { run }).catch(err => { console.error('krgg-api cron : ' + (err && err.stack || err)); return {}; });
+      if (mot.envoi) return;
       const list = [...all.slice(k), ...all.slice(0, k)];
       for (const f of list) await f(env, Date.now(), { run }).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
     })().catch(err => console.error('krgg-api cron : ' + (err && err.stack || err))));
