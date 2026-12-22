@@ -9,7 +9,8 @@ const STALE_H = 12, OLD_H = 24;   // saisie périmée (orange) après 12 h, roug
 const EXPIRE_H = 50;               // stockpile réservé supprimé après 50 h sans refresh en jeu (contenu passé en public) ; le script peut donner une autre valeur
 const RF_SOON = 24, RF_URG = 6;    // minuteur : orange sous 24 h, rouge sous 6 h
 const UNDO_MS = 6e4;               // « Annuler » visible 1 min après son propre refresh (le script accepte 10 min)
-const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, matériau et période des statistiques, gardés dans le navigateur
+const PREF_KEY = 'krgg.stock';     // catégorie, objets à 0, tri de la fenêtre d'un objet, matériau et période des statistiques, gardés dans le navigateur
+const CRIT = 0.05;                 // case rouge vif : moins de 5 % d'un objectif
 const CATS = ['SmallArms', 'HeavyArms', 'HeavyAmmo', 'Utility', 'Medical', 'Supplies', 'Uniforms', 'Parts', 'Vehicles', 'Structures'];
 const BAT_IMG = { StorageFacility: 'StorageFacility', Seaport: 'Seaport', AircraftDepot: 'AircraftDepot' };
 const MAX_PUB = 1000, MAX_RES = 100;   // caisses d'un même objet dans un stockpile public / réservé, si data/stock.json n'a pas les limites du jeu (« max »)
@@ -35,6 +36,8 @@ const SV = {
   chev: '<svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  sort: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h5"/></svg>',
+  go: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
   // types de todolist (statistiques) : marteau, pioche, camion, comme dans js/todo.js
   tdcraft: '<svg viewBox="0 0 24 24"><path d="m4 20 9.5-9.5"/><path d="M12 6.5 15.5 3 21 8.5 17.5 12z"/></svg>',
   tdfarm: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5 16.7 7.3"/><path d="M10 4.3Q18.3 5.7 19.7 14"/></svg>',
@@ -81,7 +84,7 @@ export const pkDot = (cls = '') => `<i class="pk-dot${cls ? ' ' + cls : ''}" ari
 export const pkPill = (cls = '') => `<i class="pkp${cls ? ' ' + cls : ''}">${pkDot()}${PK}</i>`;
 const CHARTS = new Map();    // courbes affichées : id -> { pts, from, to, max, o, i }
 const TOWN = new Map();      // aperçu : stockpile collé -> ville la plus proche (API Foxhole)
-const PREF = Object.assign({ cat: '', empty: false, mat: 'Cloth', per: '7d' }, readPref());   // mat : code de l'objet suivi choisi
+const PREF = Object.assign({ cat: '', empty: false, sort: 'n', mat: 'Cloth', per: '7d' }, readPref());   // sort : n (nombre) ou role (type de stockpile) ; mat : code de l'objet suivi choisi
 
 function readPref() { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch (e) { return {}; } }
 function savePref() { try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch (e) { /* stockage refusé */ } }
@@ -153,6 +156,9 @@ const nm = o => o.n[li()] || o.n[0];
 const catLabel = g => t('sk.cat.' + g);
 const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
 const qty = (o, n) => o.crate ? t(n === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(n) }) : '×' + nf(n);
+const units = n => t(n === 1 ? 'sk.unit1' : 'sk.units', { n: nf(n) });
+// objets de la faction du régiment et objets communs (ceux d'en face ne sont montrés que s'il y en a en stock)
+const ours = o => !o.fac || o.fac === (DATA.war && DATA.war.faction === 'C' ? 'C' : 'W');
 function icon(o, cls = '') {
   if (!o || o.i < 0) return `<span class="sk-i none ${cls}" aria-hidden="true"></span>`;
   return `<span class="sk-i ${cls}" style="--c:${o.i % CAT.cols};--r:${Math.floor(o.i / CAT.cols)};--n:${CAT.cols}" aria-hidden="true"></span>`;
@@ -227,6 +233,7 @@ export { modal, mhead, batImg };
 
 /* ---------- types de stockpile ---------- */
 const roleOk = r => ROLES.includes(r);
+const roleRank = p => roleOk(p.role) ? ROLES.indexOf(p.role) : ROLES.length;   // front, midline, backline (craft), farm, puis sans type
 // petite icône colorée (menu, listes)
 export const roleIcon = r => roleOk(r) ? `<i class="sk-rl r-${r}" role="img" aria-label="${te('sk.role.' + r)}" title="${te('sk.role.' + r)}">${RI[r]}</i>` : '';
 // icône seule (menu : à la place de l'hexagone)
@@ -245,6 +252,8 @@ function inScope(p, s) { const x = sc(s); return x.t === 'G' || (norm(p.hex) ===
 const hexScope = p => 'H:' + p.hex, townScope = p => 'V:' + p.hex + '|' + p.town;
 function stockIn(s, key) { let n = 0; for (const p of DATA.piles) if (inScope(p, s)) n += p.items.get(key) || 0; return n; }
 const goalsAt = s => new Map(DATA.goals.filter(g => g.scope === s).map(g => [g.key, g.n]));
+// objets dont le stock (items) est sous 5 % d'un des objectifs donnés : case rouge vif
+const critOf = (goals, items) => new Set(goals.filter(g => (items.get(g.key) || 0) < CRIT * g.n).map(g => g.key));
 function scopeName(s, short) {
   const x = sc(s);
   if (x.t === 'G') return t(short ? 'sk.scopeAll' : 'sk.scope.all');
@@ -473,19 +482,31 @@ function render() {
     if (inp) { [P.q, P.only] = k; inp.value = P.q; }
     grid(id);
   });
-  if (r.town) piles.forEach(p => history(p));
+  if (r.town) { piles.forEach(p => history(p)); aim(); }
   if (focus) { const inp = $(`[data-q="${CSS.escape(focus)}"]`, box); if (inp) inp.focus(); }
+}
+// page ouverte sur un stockpile précis (« À mettre à jour ») : amené en haut et encadré 3 s, ou jusqu'au premier geste
+function aim() {
+  const me = ui, el = me && me.route.pile && $('#pile-' + CSS.escape(me.route.pile), me.el);
+  if (!el) return;
+  el.classList.add('sk-hit');
+  el.scrollIntoView({ block: 'start' });
+  if (me.aimT) return;
+  const ev = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const end = () => { clearTimeout(me.aimT); me.route.pile = ''; ev.forEach(n => me.el.removeEventListener(n, end)); $$('.sk-hit', me.el).forEach(x => x.classList.remove('sk-hit')); };
+  me.aimT = setTimeout(end, 3000);
+  ev.forEach(n => me.el.addEventListener(n, end, { passive: true }));
 }
 const kp = (label, val, sub, cls = '') => `<div class="kp ${cls}"><span>${label}</span><b>${val}</b><em>${sub}</em></div>`;
 
 function kpis(piles, goals) {
   const items = sum(piles), last = Math.max(0, ...piles.map(p => p.at));
-  const stale = piles.filter(p => fresh(p) !== 'ok').length;
+  const late = piles.filter(p => fresh(p) !== 'ok').sort((a, b) => a.at - b.at || roleRank(a) - roleRank(b));
   const out = [
     kp(te('sk.kPiles'), nf(piles.length), te('sk.kPilesSub', { h: nf(new Set(piles.map(p => p.hs)).size), v: nf(new Set(piles.map(p => p.hs + '/' + p.ts)).size) })),
     kp(te('sk.kCrates'), nf(crates(items)), te('sk.kCratesSub', { n: nf([...items.values()].filter(v => v > 0).length) })),
     kp(te('sk.kLast'), last ? `<span data-ago="${last}">${esc(ago(last))}</span>` : '-', last ? esc(fdate(last)) : te('sk.never'), 'txt'),
-    kp(te('sk.kStale'), nf(stale), te('sk.kStaleSub'), stale ? 'warn' : '')
+    late.length ? lateBox(late) : kp(te('sk.kStale'), nf(0), te('sk.kStaleSub'))
   ];
   if (goals) {
     const ok = goals.filter(g => stockIn(g.scope, g.key) >= g.n).length;
@@ -494,11 +515,16 @@ function kpis(piles, goals) {
   if (NW && NW.cur.length) out.push(curBox(NW.cur));
   return `<div class="kpis sk-kpis">${out.join('')}</div>`;
 }
+// « À mettre à jour » : clic, page du stockpile le plus urgent (la plus ancienne saisie)
+function lateBox(late) {
+  const p = late[0];
+  return `<a class="kp warn sk-klate" href="#/stock/${esc(p.hs)}/${esc(p.ts)}?p=${encodeURIComponent(p.id)}" title="${esc(p.townName + ' · ' + p.name + ' · ' + t('sk.rf.cont', { ago: ago(p.at) }))}"><span>${te('sk.kStale')}</span><b>${nf(late.length)}</b><em>${te('sk.kStaleSub')}</em><em class="sk-kgo">${te('sk.kStaleGo')}${SV.go}</em></a>`;
+}
 // 6e case, toujours affichée : tier en cours de recherche de chaque arbre, ses objets (proto en tête, en violet, suivi de « P.KIT »),
 // avancement et fin estimée ; clic : Scanner tech
 const etaText = eta => { const h = (eta - now()) / 36e5; return h <= 0 ? t('ar.kPast') : dur(h); };
 function curBox(L) {
-  const fac = DATA.war && DATA.war.faction === 'C' ? 'C' : 'W', ok = o => !o.unknown && (!o.fac || o.fac === fac);
+  const ok = o => !o.unknown && ours(o);
   const pk = [...new Set(L.flatMap(x => x.pkeys))].map(entry).filter(ok);
   const rest = [...new Set(L.flatMap(x => x.keys))].filter(k => !pk.some(o => o.key === k)).map(entry).filter(ok);
   // une seule ligne : objets du proto et « P.KIT », puis les autres (« +N » au-delà)
@@ -516,7 +542,7 @@ function curBox(L) {
 function pageAll(piles) {
   const items = sum(piles), hexes = tree();
   return `${ctx.demoBar()}${kpis(piles, DATA.goals)}
-    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), where: true, fresh: true })}
+    ${inv('all', items, { title: te('sk.total'), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(''), crit: critOf(DATA.goals, items), all: PREF.empty, where: true, fresh: true })}
     ${goalsBox(DATA.goals, '', te('sk.goals'), te('sk.goalsT'))}
     <section class="box sk-list"><h3>${te('sk.piles')}<small>${te('sk.pilesT')}</small></h3>
       ${hexes.length ? hexes.map(h => `<div class="sk-hex"><h4><a href="#/stock/${esc(h.slug)}">${esc(h.name)}</a><small>${te(h.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: h.n })}</small></h4>
@@ -527,10 +553,10 @@ function pageAll(piles) {
 const empty = () => `<div class="sk-empty"><p>${te('sk.empty')}</p><button class="btn brass" data-act="add">${SV.plus}<span>${te('sk.add')}</span></button></div>`;
 
 function pageHex(piles) {
-  const p0 = piles[0], towns = tree().find(h => h.slug === ui.route.hex);
+  const p0 = piles[0], items = sum(piles), towns = tree().find(h => h.slug === ui.route.hex);
   const gl = DATA.goals.filter(g => { const x = sc(g.scope); return x.t !== 'G' && norm(x.hex) === norm(p0.hex); });
   return `${ctx.demoBar()}${crumbs()}${kpis(piles, gl)}
-    ${inv('hex', sum(piles), { title: roleTag(p0.role) + te('sk.hexTotal', { h: p0.hexName }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)), fresh: true })}
+    ${inv('hex', items, { title: roleTag(p0.role) + te('sk.hexTotal', { h: p0.hexName }), sub: te('sk.totalT', { n: nf(piles.length) }), goals: goalsAt(hexScope(p0)), crit: critOf(gl, items), all: PREF.empty, fresh: true })}
     ${goalsBox(gl, hexScope(p0), te('sk.goalsHex'), te('sk.goalsHexT'))}
     <section class="box sk-list"><h3>${te('sk.towns')}</h3>
       ${(towns ? towns.towns : []).map(tw => `<div class="sk-hex"><h4><a href="#/stock/${esc(ui.route.hex)}/${esc(tw.slug)}">${esc(tw.name)}</a><small>${te(tw.n > 1 ? 'sk.nPiles' : 'sk.nPile', { n: tw.n })}</small></h4>
@@ -539,11 +565,11 @@ function pageHex(piles) {
 }
 
 function pageTown(piles) {
-  const p0 = piles[0], gl = DATA.goals.filter(g => sc(g.scope).t === 'V' && inScope(p0, g.scope));
+  const p0 = piles[0], gl = DATA.goals.filter(g => sc(g.scope).t === 'V' && inScope(p0, g.scope)), crit = critOf(gl, sum(piles));
   return `${ctx.demoBar()}${crumbs()}
     ${gl.length || DATA.admin ? goalsBox(gl, townScope(p0), te('sk.goalsTown', { t: p0.townName }), te('sk.goalsTownT'), true) : ''}
     ${sortPiles(piles).map(p => `<section class="sk-pile" id="pile-${esc(p.id)}">
-      ${inv('p' + p.id, p.items, { pile: p, all: PREF.empty })}
+      ${inv('p' + p.id, p.items, { pile: p, crit, all: PREF.empty })}
       <div class="box sk-hist"><h3>${te('sk.history')}<small>${te('sk.saves', { n: nf(p.saves || 1) })}</small></h3><div id="hist-${esc(p.id)}"><p class="empty">…</p></div></div>
     </section>`).join('')}`;
 }
@@ -734,16 +760,16 @@ function card(p) {
 }
 
 /* ---------- inventaire façon jeu ---------- */
-// opts : { title, sub, pile, goals (Map clé -> objectif), all (objets à 0), where (tooltips : où est l'objet),
+// opts : { title, sub, pile, goals (Map clé -> objectif), crit (objets sous 5 % d'un objectif, voir critOf), all (objets à 0 de notre faction et communs), where (tooltips : où est l'objet),
 //          fresh (objets débloqués par l'arbre tech depuis moins de 30 h, et proto P.KIT des tiers en cours : mis en avant, même à 0) } ; grille remplie par grid(id)
 function inv(id, items, opts) {
   const goals = opts.goals && opts.goals.size ? opts.goals : null, p = opts.pile;
   // fmap, pas « fresh » : fresh(p) (fraîcheur du stockpile) sert plus bas dans l'en-tête
   const fmap = opts.fresh && FRESH.size ? FRESH : null, pk = opts.fresh && PROTO.size ? PROTO : null;
-  const keys = [...items.keys(), ...(goals ? goals.keys() : []), ...(fmap ? fmap.keys() : []), ...(pk ? pk.keys() : [])];
-  const nb = g => new Set(keys.filter(k => (items.get(k) > 0 || (goals && goals.has(k)) || (fmap && fmap.has(k)) || (pk && pk.has(k))) && (!g || entry(k).cat === g))).size;
-  const cats = CATS.filter(g => opts.all ? CAT.list.some(o => o.cat === g) : nb(g) > 0);
-  PANELS.set(id, { items, goals, cats, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh: fmap, pk });
+  const P = { items, goals, crit: opts.crit, one: !!p, all: !!opts.all, where: !!opts.where, q: '', only: '', sug: [], act: -1, fresh: fmap, pk };
+  const shown = panelKeys(P).map(entry), nb = g => g ? shown.filter(o => o.cat === g).length : shown.length;
+  const cats = P.cats = CATS.filter(nb);
+  PANELS.set(id, P);
   const cur = cats.includes(PREF.cat) ? PREF.cat : '';
   const headHTML = p ? `<header class="sk-ph">
       <span class="sk-bat big">${batImg(p.type)}${p.role ? `<i class="sk-rb">${RI[p.role]}</i>` : ''}</span>
@@ -762,14 +788,15 @@ function inv(id, items, opts) {
   return `<section class="sk-inv${p && p.role ? ' r-' + p.role : ''}" data-panel="${esc(id)}">${headHTML}
     <div class="sk-tools"><div class="sk-find">${SV.search}<input type="search" data-q="${esc(id)}" placeholder="${te('sk.find')}" aria-label="${te('sk.find')}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sug-${esc(id)}" autocomplete="off" spellcheck="false">
         <div class="sk-sug" id="sug-${esc(id)}" role="listbox" aria-label="${te('sk.sug')}" hidden></div></div>
-      ${p ? `<label class="sk-tog"><input type="checkbox" data-empty${PREF.empty ? ' checked' : ''}><span>${te('sk.showEmpty')}</span></label>` : ''}</div>
+      <label class="sk-tog"><input type="checkbox" data-empty${PREF.empty ? ' checked' : ''}><span>${te('sk.showEmpty')}</span></label></div>
     <div class="sk-cats" role="group" aria-label="${te('sk.cats')}">${cb('', SV.all)}${cats.map(g => cb(g, catIcon(g))).join('')}<span class="sk-catn">${esc(cur ? catLabel(cur) : t('sk.cat.all'))}</span></div>
     <div class="sk-grid" id="grid-${esc(id)}"></div></section>`;
 }
 function panelKeys(P) {
-  const keys = new Set(P.all ? CAT.list.map(o => o.key) : []);
+  const keys = new Set(P.all ? CAT.list.filter(ours).map(o => o.key) : []);
   for (const [k, v] of P.items) if (v > 0) keys.add(k);
   if (P.goals) for (const k of P.goals.keys()) keys.add(k);
+  if (!P.one) for (const k of P.crit) keys.add(k);   // pas dans le contenu d'un seul stockpile : la boîte Objectifs de la ville les montre
   if (P.fresh) for (const k of P.fresh.keys()) keys.add(k);
   if (P.pk) for (const k of P.pk.keys()) keys.add(k);
   return [...keys];
@@ -796,12 +823,14 @@ function grid(id) {
   el.innerHTML = keys.length ? keys.map(o => {
     const v = P.items.get(o.key) || 0, goal = P.goals ? P.goals.get(o.key) || 0 : 0;
     const r = goal ? v / goal : 0, gc = goal ? (r >= 1 ? 'g-ok' : r >= 0.5 ? 'g-mid' : 'g-low') : '';
-    const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + te('sk.units', { n: nf(v * o.q) }) : '') : nf(v);
-    const tip = goal ? `${unit} · ${te('sk.goalOf', { n: nf(goal) })}` : unit;
+    const unit = o.crate ? te(v === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(v) }) + (o.q ? ' · ' + esc(units(v * o.q)) : '') : nf(v);
+    const crit = P.crit.has(o.key), tip = unit + (goal ? ' · ' + te('sk.goalOf', { n: nf(goal) }) : '') + (crit ? ' · ' + te('sk.crit') : '');
     const w = where && where.get(o.key), fr = P.fresh && P.fresh.get(o.key), px = pkOf(o);
     const det = w ? w.sort((a, b) => b[1] - a[1]).slice(0, 4).map(([p, n]) => `${p.townName} ${p.name} : ${nf(n)}`).join(' · ') : '';
     const nt = px ? t('ar.pkTip', { t: tierLabel(px) }) : fr ? t('ar.newTip', { t: tierLabel(fr), ago: ago(fr.at) }) : '';
-    return `<button type="button" class="sk-s${v || fr || px ? '' : ' zero'} ${gc}${px ? ' tpk' : fr ? ' tnew' : ''}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : '') + (nt ? '\n' + nt : ''))}" data-tv="${esc(tip)}" aria-label="${esc((px ? PK + ' · ' : '') + nm(o) + ', ' + tip + (nt ? ', ' + nt : ''))}">
+    // fond : rouge vif sous 5 % d'un objectif, violet (P.KIT), orange (nouvelle tech), rouge sombre à 0 sans objectif
+    const bg = crit ? ' crit' : px ? ' tpk' : fr ? ' tnew' : v ? '' : ' nil';
+    return `<button type="button" class="sk-s ${gc}${bg}" data-k="${esc(o.key)}" data-tip="${esc(nm(o) + (det ? ' — ' + det : '') + (nt ? '\n' + nt : ''))}" data-tv="${esc(tip)}" aria-label="${esc((px ? PK + ' · ' : '') + nm(o) + ', ' + tip + (nt ? ', ' + nt : ''))}">
       ${icon(o)}${o.crate && big(o) && !px ? `<i class="sk-cr">${SV.crate}</i>` : ''}${fr && !px ? `<i class="tk-nb">T${esc(fr.tier)}</i>` : ''}<b>${v ? nf(v) : '0'}</b>${goal ? `<em class="sk-g"><i style="width:${Math.min(100, r * 100).toFixed(1)}%"></i></em>` : ''}${px ? pkPill() : ''}</button>`;
   }).join('') : `<p class="empty">${te(q ? 'sk.noMatch' : 'sk.emptyPile')}</p>`;
 }
@@ -1063,7 +1092,7 @@ function pageStats() {
       delta = `<span class="sk-mdv ${dv > 0 ? 'up' : dv < 0 ? 'dn' : ''}">${dv > 0 ? '▲' : dv < 0 ? '▼' : '='} ${esc(sign(dv))}</span>`;
       sp = spark(pts, from, T);
     }
-    const sub = x.big ? (inCr ? te('sk.inCrate', { n: nf(inCr) }) : '') : x.o.q ? te('sk.units', { n: nf(cur * x.o.q) }) : '';
+    const sub = x.big ? (inCr ? te('sk.inCrateN', { n: nf(inCr) }) : '') : x.o.q ? te('sk.units', { n: nf(cur * x.o.q) }) : '';
     return `<button type="button" class="sk-mt${x === f ? ' on' : ''}" data-mat="${esc(x.c)}" aria-pressed="${x === f}">
       <span class="sk-mth">${icon(x.o)}<span><b>${esc(x.name)}</b><small>${esc(catLabel(x.o.cat))}</small></span></span>
       <span class="sk-mv"><b>${nf(cur)}</b><small>${te(x.big ? 'sk.unitsU' : 'sk.cratesU')}</small></span>${sp}
@@ -1194,7 +1223,7 @@ function history(p) {
   const el = () => ui && $('#hist-' + CSS.escape(p.id), ui.el);
   const c = HIST.get(p.id);
   if (c && c.at === p.savedAt) { if (el()) el().innerHTML = histHTML(c.rows); return; }
-  call('stockHistory', { id: p.id, limit: 12 }).then(d => { HIST.set(p.id, { at: p.savedAt, rows: d.rows }); if (el()) el().innerHTML = histHTML(d.rows); })
+  call('stockHistory', { id: p.id, limit: 12 }).then(d => { HIST.set(p.id, { at: p.savedAt, rows: d.rows }); if (el()) { el().innerHTML = histHTML(d.rows); aim(); } })
     .catch(x => { if (el()) el().innerHTML = `<p class="empty">${esc(errText(x))}</p>`; });
 }
 function histHTML(rows) {
@@ -1213,7 +1242,11 @@ function onInput(e) {
   if (!ui) return;
   const q = e.target.closest('[data-q]');
   if (q) { const id = q.dataset.q, P = PANELS.get(id); if (P) { P.q = q.value; P.only = ''; grid(id); sugCalc(id); sugDraw(id); } return; }
-  if (e.target.matches('[data-empty]')) { PREF.empty = e.target.checked; savePref(); render(); }
+  if (e.target.matches('[data-empty]')) {
+    const id = e.target.closest('[data-panel]').dataset.panel;
+    PREF.empty = e.target.checked; savePref(); render();
+    const c = $(`[data-panel="${CSS.escape(id)}"] [data-empty]`, ui.el); if (c) c.focus({ preventScroll: true });
+  }
 }
 function onKey(e) {
   if (!ui) return;
@@ -1289,16 +1322,33 @@ const mhead = (title, extra = '') => {
   return `<div class="sk-mh"><h3>${title}</h3>${extra ? `<div class="sk-mhb">${extra}${x}</div>` : x}</div>`;
 };
 
-// où se trouve un objet, et ses objectifs
+// où se trouve un objet (trié par nombre ou par type de stockpile), et ses objectifs
 function itemDialog(key) {
-  const o = entry(key), where = (byPile().get(key) || []).sort((a, b) => b[1] - a[1]);
-  const total = where.reduce((s, x) => s + x[1], 0), gl = DATA.goals.filter(g => g.key === key);
+  const o = entry(key), where = byPile().get(key) || [], total = where.reduce((s, x) => s + x[1], 0), gl = DATA.goals.filter(g => g.key === key);
+  const per = o.crate ? o.q : 0;   // unités par caisse
   const m = modal(`${mhead(esc(nm(o)))}
-    <div class="sk-it">${icon(o, 'big')}<div><p>${esc(catLabel(o.cat))}${o.q && o.crate ? ' · ' + te('sk.perCrate', { n: nf(o.q) }) : ''}</p>
-      <b class="sk-tot">${o.crate ? te('sk.crates', { n: nf(total) }) : nf(total)}</b></div></div>
+    <div class="sk-it">${icon(o, 'big')}<div><p>${esc(catLabel(o.cat))}${per ? ' · ' + te('sk.perCrate', { n: nf(per) }) : ''}</p>
+      <b class="sk-tot">${o.crate ? esc(qty(o, total)) : nf(total)}</b>${per ? `<span class="sk-un">${te(total * per === 1 ? 'sk.unitsTot1' : 'sk.unitsTot', { n: nf(total * per) })}</span>` : ''}</div></div>
     ${gl.length ? `<div class="sk-ig">${gl.map(g => `<p>${scopeChip(g.scope)}<span>${te('sk.goalLine', { v: nf(stockIn(g.scope, key)), n: nf(g.n) })}</span></p>`).join('')}</div>` : ''}
-    ${where.length ? `<ul class="sk-wl">${where.map(([p, n]) => `<li><a href="#/stock/${esc(p.hs)}/${esc(p.ts)}" data-close><span>${roleIcon(p.role)}${esc(p.hexName)} › <b>${esc(p.townName)}</b> · ${esc(p.name)}</span><b>${nf(n)}</b></a></li>`).join('')}</ul>` : `<p class="empty">${te('sk.nowhere')}</p>`}
+    ${where.length > 1 ? `<div class="sk-sort" role="group" aria-label="${te('sk.sortBy')}"><span>${SV.sort}${te('sk.sortBy')}</span><div class="co-seg">${['n', 'role'].map(k => `<button type="button" data-sort="${k}">${te('sk.sort.' + k)}</button>`).join('')}</div></div>` : ''}
+    ${where.length ? '<ul class="sk-wl"></ul>' : `<p class="empty">${te('sk.nowhere')}</p>`}
     ${DATA.admin ? `<div class="macts"><button class="btn ghost" data-act2="goal">${SV.target}<span>${te('sk.goalSet')}</span></button></div>` : ''}`);
+  const draw = () => {
+    const role = PREF.sort === 'role', L = [...where].sort((a, b) => (role ? roleRank(a[0]) - roleRank(b[0]) : 0) || b[1] - a[1] || roleRank(a[0]) - roleRank(b[0]));
+    const row = ([p, n]) => `<li><a href="#/stock/${esc(p.hs)}/${esc(p.ts)}" data-close><span>${role ? '' : roleIcon(p.role)}${esc(p.hexName)} › <b>${esc(p.townName)}</b>&nbsp;·&nbsp;${esc(p.name)}</span><span class="sk-wn"><b>${nf(n)}</b>${per ? `<small>${esc(units(n * per))}</small>` : ''}</span></a></li>`;
+    // par type : un titre par type, avec son total
+    const head = r => { const n = L.reduce((s, x) => s + (x[0].role === r ? x[1] : 0), 0); return `<li class="sk-wh">${roleIcon(r)}<b>${te(r ? 'sk.role.' + r : 'sk.noRole')}</b><span>${esc(qty(o, n) + (per ? ' · ' + units(n * per) : ''))}</span></li>`; };
+    $$('[data-sort]', m.w).forEach(b => { const on = (b.dataset.sort === 'role') === role; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    const ul = $('.sk-wl', m.w);
+    if (ul) ul.innerHTML = L.map((x, i) => (role && (!i || L[i - 1][0].role !== x[0].role) ? head(x[0].role) : '') + row(x)).join('');
+  };
+  draw();
+  $$('[data-sort]', m.w).forEach(b => b.addEventListener('click', () => {
+    // la fenêtre garde sa place : le bouton ne bouge pas sous le doigt quand la liste change de hauteur
+    const box = m.w.firstElementChild, y = box.getBoundingClientRect().top;
+    Object.assign(box.style, { alignSelf: 'start', marginTop: `calc(${y}px - 20px)` }); box.firstElementChild.style.maxHeight = `calc(100dvh - ${y + 20}px)`;
+    PREF.sort = b.dataset.sort; savePref(); draw();
+  }));
   const g = $('[data-act2="goal"]', m.w);
   if (g) g.addEventListener('click', () => { m.close(); goalDialog(key, routeScope()); });
 }

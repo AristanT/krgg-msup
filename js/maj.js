@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-22',
     fr: {
+      t: 'Stockpile all : ce qui manque se voit',
+      p: [
+        'Case « Objets à 0 » sur Stockpile all et sur chaque hexagone, pour voir aussi ce qu’on n’a plus.',
+        'Fond rouge vif quand un objet est sous 5 % d’un de ses objectifs, rouge sombre quand il est à 0 sans objectif.',
+        'Clic sur un objet : le nombre d’unités sous le nombre de caisses, et les stockpiles triés par nombre ou par type (Front, Midline, Backline, zone de farm).',
+        'Clic sur « À mettre à jour », en haut : ouvre le stockpile qui attend une saisie depuis le plus longtemps.'
+      ]
+    },
+    en: {
+      t: 'All stockpiles: see what is missing',
+      p: [
+        '“Items at 0” box on All stockpiles and on each hex, to also see what we have run out of.',
+        'Bright red background when an item is under 5% of one of its goals, dark red when it is at 0 with no goal.',
+        'Click an item: the number of units under the number of crates, and its stockpiles sorted by quantity or by type (Front, Midline, Backline, farm zone).',
+        'Click “To update”, at the top: opens the stockpile that has been waiting for an update the longest.'
+      ]
+    },
+    zh: {
+      t: '全部仓库：一眼看出缺什么',
+      p: [
+        '“全部仓库”和每个区域页面新增“数量为 0 的物品”选项，可以看到已经用完的物品。',
+        '低于任一目标 5% 的物品显示鲜红色背景；数量为 0 且没有目标的物品显示暗红色背景。',
+        '点击物品：箱数下方显示总个数，所在仓库可按数量或类型（前线、中线、后方、采集区）排序。',
+        '点击顶部的“待更新”：打开最久没有录入的仓库。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-22',
+    fr: {
       t: 'Le mot du jour et son classement',
       p: [
         'Un mini-jeu sur l’accueil : un nouveau mot à trouver chaque jour à minuit (heure de Paris), en 6 essais.',
