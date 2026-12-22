@@ -4,6 +4,36 @@ export const MAJ = [
   {
     d: '2026-12-22',
     fr: {
+      t: 'Une todolist depuis le train',
+      p: [
+        'Train vers le front (page d’un hexagone Front) : en bas de la fenêtre, le bouton « Créer la todolist » transforme tout ce que le train emporte en todolist « Déplacer ».',
+        'Elle apparaît tout de suite sur la page Todolist et dans le salon Discord des todolists, avec les stockpiles où prendre les caisses.',
+        'Chacun y note ce qu’il a déplacé, sur le site ou sur Discord : on voit ce qu’il reste à charger.',
+        'Tout le monde peut en créer une ; seul un admin peut la modifier ou la supprimer.'
+      ]
+    },
+    en: {
+      t: 'A to-do list straight from the train',
+      p: [
+        'Train to the front (page of a Front hex): at the bottom of the window, the “Create the to-do list” button turns everything the train carries into a “Move” to-do list.',
+        'It shows up right away on the To-do lists page and in the Discord to-do channel, with the stockpiles to take the crates from.',
+        'Everyone notes there what they moved, on the site or on Discord: you can see what is left to load.',
+        'Anyone can create one; only an admin can edit or delete it.'
+      ]
+    },
+    zh: {
+      t: '从火车直接创建待办清单',
+      p: [
+        '火车运往前线（前线区域页面）：点窗口底部的“创建待办清单”，火车运载的全部物资会生成一个“调运”待办清单。',
+        '清单立即显示在待办清单页面和 Discord 待办清单频道，并注明从哪些仓库取货。',
+        '每个人都可以在网站或 Discord 上记录自己运送的数量，还剩什么要装一目了然。',
+        '所有成员都可以创建；只有管理员可以修改或删除。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-22',
+    fr: {
       t: 'Stockpile all : ce qui manque se voit',
       p: [
         'Case « Objets à 0 » sur Stockpile all et sur chaque hexagone, pour voir aussi ce qu’on n’a plus.',

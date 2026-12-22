@@ -34,7 +34,7 @@ const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
 const cron = t => mf.raw('/__cron', 'POST', '', 0, Date.parse(t)), ping = async () => JSON.parse(await mf.raw('/ping', 'GET')).data;
 try {
   await cron('2026-12-22T03:00:00Z');
-  let p = await ping(); assert.equal(p.rev, 9); assert.deepEqual(p.salon.mot, { ready: true, tuiles: '34/34', droits: { fr: true, en: false }, last: null }); assert.equal(D.msgs.length, 0); assert.equal(vus.length, 0);
+  let p = await ping(); assert.equal(p.rev, 10); assert.deepEqual(p.salon.mot, { ready: true, tuiles: '34/34', droits: { fr: true, en: false }, last: null }); assert.equal(D.msgs.length, 0); assert.equal(vus.length, 0);
   step('la nuit : tuiles trouvées, droits lus (salon anglais fermé dans ce banc), rien d’envoyé');
   const w = { foxhole: { w: ['tranchée', 'trench', '战壕', 'zhànháo'], d: [['Vosk', 'fr', 2, 'd:1'], ['Mira', 'en', 2, 'd:2'], ['Ari', 'fr', 0, 'd:3']], s: [], t: [] }, normal: { w: ['cœur', 'heart', '', ''], d: [], s: [], t: [] } };
   REP = { ok: true, data: { day: '2026-12-22', m: w } };

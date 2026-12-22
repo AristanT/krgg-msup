@@ -45,8 +45,9 @@ export const V = 'etape-2';
 // 6 : volets dans les salons Discord (une ville = un volet, « Stock suffisant ») et salons remis à jour juste après une saisie du
 // site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026) ;
 // 8 : salon Discord des todolists (salon-todo.js, action todoSalon, fenêtres de saisie skm:, 19 décembre 2026) ;
-// 9 : classement du mot du jour annoncé à midi dans deux salons (salon-mot.js, 22 décembre 2026)
-export const REV = 9;
+// 9 : classement du mot du jour annoncé à midi dans deux salons (salon-mot.js, 22 décembre 2026) ;
+// 10 : todolist « Déplacer » créée depuis la fenêtre du train par tout membre (todoTrain, 22 décembre 2026)
+export const REV = 10;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -74,7 +75,7 @@ export async function route(env, req, now, ip, ctx) {
     return job;
   }
   if (a.indexOf('stock') === 0) return stock(env, c, a, req, now); // stockpiles : tout membre validé ; suppression et objectifs : admins
-  if (a.indexOf('todo') === 0) return todo(env, c, a, req, now);   // todolists : tout membre voit et valide, les admins gèrent
+  if (a.indexOf('todo') === 0) return todo(env, c, a, req, now);   // todolists : tout membre voit, valide et en crée depuis le train, les admins gèrent
   if (a.indexOf('order') === 0) return order(env, c, a, req, now); // commandes Facilities : tout membre commande, les admins traitent
   if (/^er[A-Z]/.test(a)) return engine(env, c, a, req, now);      // carte Engine Room : tout membre pose et saisit, dépôts : admins
   throw new Error(c.u.role !== 'admin' ? 'forbidden' : 'unknown_action');

@@ -258,7 +258,7 @@ export function build(rows, vals, now, emoMap, who, legacy = false) {
   const K = emoKit(emoMap);
   const shown = rows.filter(x => x.state === 'open' || (x.state === 'done' && now - x.doneAt < TODO_SHOW_DONE))
     .sort((a, b) => (a.sentAt || a.createdAt) - (b.sentAt || b.createdAt) || (a.id < b.id ? -1 : 1));
-  if (!shown.length) return [{ k: 'vide', body: box([{ type: 10, content: `## ${K.e('k_todo')}Todolists\n-# Aucune todolist en cours : elles apparaissent ici dès qu’un admin en envoie une depuis le site.` },
+  if (!shown.length) return [{ k: 'vide', body: box([{ type: 10, content: `## ${K.e('k_todo')}Todolists\n-# Aucune todolist en cours : elles apparaissent ici dès qu’elles sont envoyées depuis le site.` },
     link('Ouvrir les todolists sur le site', SITE + '#/todo')]) }];
   const by = new Map();
   vals.forEach(v => { if (!by.has(v.list)) by.set(v.list, []); by.get(v.list).push(v); });

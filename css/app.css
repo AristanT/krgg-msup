@@ -2525,8 +2525,14 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .cv-how ul{margin:8px 0 0;padding-left:18px;color:#f3e3d6;font-size:14px;line-height:1.5}
 .cv-how li+li{margin-top:5px}
 .cv-how li::marker{color:var(--accent-hi)}
-/* boutons du bas : Fermer, Mettre à jour les stockpiles, Copier la liste */
+/* boutons du bas : Fermer, Mettre à jour les stockpiles, Copier la liste ; train : « Créer la todolist » en plus, les quatre sur une ligne */
 .cv-acts{flex-wrap:wrap}
+.cv-tr .btn{padding:0 14px}
+/* todolist du train créée : bleu des messages de réussite */
+.mbox .cv-done{display:flex;align-items:center;gap:10px;margin:18px 0 0;padding:10px 14px;border-radius:14px;background:rgba(63,155,255,.16);color:var(--text);font-size:14px}
+.mbox .cv-done:empty{display:none}
+.cv-done svg{width:18px;height:18px;flex:none;color:#6db3ff}
+.cv-done:not(:empty)+.cv-acts{margin-top:14px}
 /* après « Mettre à jour les stockpiles » : compteur de decay du départ et de l'arrivée */
 .cv-rf{display:grid;gap:6px;margin-top:14px}
 .cv-rfs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:26px;margin-bottom:8px;font-size:12px;color:var(--text3)}
@@ -2534,7 +2540,9 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .cv-rfm .btn:disabled{cursor:default}
 @media (max-width:900px){.tbacts .tbpill .btn.ic{min-width:0;width:40px;padding:0}}
 @media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}.cv-x{left:4px;bottom:4px;width:14px;height:14px}.cv-x svg{width:10px;height:10px}
-  .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}}
+  .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}
+  .cv-acts.cv-tr{grid-template-areas:"t t" "u u" "x c"}.cv-tr>#cvtodo{grid-area:t}.cv-acts .btn{padding:0 6px}}
+@media (max-width:360px){.cv-acts>#cvcopy svg{display:none}}   /* pas la place : l'icône serait écrasée */
 
 /* ---------- arbre de la guerre : ce que débloque chaque tier (js/arbre.js) ---------- */
 /* icônes du jeu hors stockpile (img/tech.png, même planche que img/stock.png) */
