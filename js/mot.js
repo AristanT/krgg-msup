@@ -349,7 +349,7 @@ function taper(x) {
   if (x === 'del') W.saisie = W.saisie.slice(0, -1); else if (W.saisie.length < c.length) W.saisie += x; else return;
   const r = $('.mo-r.now', W.el), n = W.saisie.length;
   r.innerHTML = [...c].map((_, i) => caseHTML(W.saisie[i] || '', null, i)).join('');
-  if (x !== 'del') r.children[n - 1].classList.add('pop');
+  if (x !== 'del') r.children[n - 1].classList.add('mo-tap');
   $('.mo-k.ok', W.el).classList.toggle('go', n === c.length);
 }
 const pause = ms => new Promise(f => setTimeout(f, ms));

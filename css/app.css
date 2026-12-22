@@ -2733,7 +2733,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mo-r.now .mo-c{box-shadow:inset 0 0 0 2px #574c44}
 .mo-r.now .mo-c.x{box-shadow:inset 0 0 0 2px var(--text3)}
 .mo-c.k0,.mo-c.k1,.mo-c.k2{box-shadow:none}
-.mo-c.pop{animation:mo-pop .12s}
+.mo-c.mo-tap{animation:mo-pop .12s}
 .mo-r.rev .mo-c{animation:mo-rev .4s calc(var(--i)*var(--pas)) both}
 .mo-r.non{animation:mo-non .35s}
 .mo-r.gagne .mo-c{animation:mo-saut .5s calc(var(--i)*60ms)}
