@@ -126,7 +126,8 @@ async function visit(port, user, lang, vp, tag, act) {
     await page.goto(`http://127.0.0.1:${port}/${h}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(700);
-    texts[h] = (await page.evaluate(() => (document.querySelector('main') || document.body).innerText)).replace(/\d+ ?(s|min|h|sec)\b/g, 'N$1');
+    // durées neutralisées (« 19 h 58 » compris : le compte à rebours du mot du jour peut changer de minute entre les deux visites)
+    texts[h] = (await page.evaluate(() => (document.querySelector('main') || document.body).innerText)).replace(/\d+ ?(?:h|小时) ?\d{2}(?!\d)/g, 'NhN').replace(/\d+ ?(s|min|h|sec)\b/g, 'N$1');
     await page.screenshot({ path: path.join(OUT, `${tag}-${h.replace(/[#/]/g, '_') || 'home'}.png`) });
   }
   if (act) await act(page, calls, errors);
