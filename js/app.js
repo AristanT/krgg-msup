@@ -213,15 +213,26 @@ function upsert(s) { const i = S.structures.findIndex(x => x.id === s.id); if (i
 function relink() { S.links = new Map(S.structures.filter(s => s.apiKey).map(s => [s.apiKey, s])); }
 function dropStructure(id) { S.structures = S.structures.filter(x => x.id !== id); relink(); }
 /* ---------- or : plus de 10 jours de MSUP ---------- */
-// chaque navigateur fête une seule fois une structure qui passe en or (liste gardée dans le navigateur) ;
-// si elle repasse sous les 10 jours, elle sort de la liste et sera fêtée de nouveau
-const goldKey = () => isMock() ? 'krgg.gold.demo' : 'krgg.gold';
+// chaque navigateur fête une seule fois une structure qui passe en or. Liste gardée dans le navigateur (clé key), commune à tous ses
+// onglets : { id: 0 tant qu'elle est en or, sinon heure où elle est repassée dessous }. Sert aussi à la carte Engine Room (js/engine.js).
+// Un onglet caché ou sans synchro depuis GOLD_SYNC n'y touche pas : ses vieilles données en retireraient ce que les autres onglets
+// viennent de fêter, et la fête reviendrait en boucle. Une structure sort de la liste après GOLD_OUT sous le seuil (plus long que
+// GOLD_SYNC : un onglet un peu en retard ne la retire pas, une faute de frappe vite corrigée ne relance pas la fête)
+const GOLD_SYNC = 3 * 60e3, GOLD_OUT = 5 * 60e3;
+// cur : ids en or ; syncAt : dernière synchro de cet onglet ; rend les ids à fêter
+function goldNew(key, cur, syncAt) {
+  const at = Date.now(), list = {};
+  if (document.visibilityState !== 'visible' || at - syncAt > GOLD_SYNC) return [];
+  if (isMock()) key += '.demo';
+  const was = load(key, null);
+  Object.entries(was || {}).forEach(([id, out]) => { if (!out || at - out < GOLD_OUT) list[id] = out || at; });
+  const fresh = was ? cur.filter(id => !list[id]) : [];   // première visite : rien à fêter
+  cur.forEach(id => { list[id] = 0; });
+  try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) { return []; }
+  return fresh;
+}
 function goldCheck() {
-  if (!S.lastSync) return;   // tant que la liste du Sheet n'est pas arrivée
-  const cur = S.structures.filter(s => statusOf(s) === 'gold').map(s => s.id), was = load(goldKey(), null);
-  try { localStorage.setItem(goldKey(), JSON.stringify(cur)); } catch (e) { return; }
-  if (!Array.isArray(was)) return;   // première visite : rien à fêter
-  const fresh = cur.filter(id => !was.includes(id)).map(byId).filter(Boolean);
+  const fresh = goldNew('krgg.gold2', S.structures.filter(s => statusOf(s) === 'gold').map(s => s.id), S.lastSync).map(byId);
   if (fresh.length) setTimeout(() => celebrate(fresh), 250);
 }
 // toast, icône qui rebondit et confettis : depuis l'icône si une seule structure est à l'écran, sinon depuis les coins
@@ -255,7 +266,7 @@ async function boot() {
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
   // carte Engine Room (js/engine.js) : outils de l'app ; la mise en page et les fiches sont celles de la carte MSUP
   ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
-    I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle,
+    I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle, goldNew,
     apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => { if (S.page === 'home') pageHome(); } });
   MO.init({ toast, now, refresh: () => { if ($('.wrap.home')) pageHome(); } });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
@@ -1020,7 +1031,7 @@ function tick() {
   else $$('[data-left]').forEach(el => { const s = byId(el.dataset.left); if (s) el.textContent = leftText(s); });
   refreshNav();  // stockpiles réservés qui passent sous 6 h
   orderNav();    // commandes dont la date souhaitée passe sous 6 h
-  goldCheck();   // le temps qui passe ne fait que sortir des structures de l'or
+  goldCheck();   // or : structures repassées sous les 10 jours, et fêtes gardées pour le retour sur l'onglet
   ER.tick();     // carte Engine Room : comptes à rebours, synchro (carte, statistiques, accueil)
 }
 

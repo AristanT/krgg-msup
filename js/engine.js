@@ -14,7 +14,7 @@ import { burst, shower } from './confetti.js';
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
 const SC = { gold: '#e3ae35', dark: '#5b37b0', green: '#a879ff', orange: '#f5c518', red: '#f0463a', empty: '#9aa1aa' };
 const CAT_ICON = { bases: 'TownBaseTier1', indus: 'Factory', logi: 'StorageFacility', res: 'Salvage', def: 'Fort' };
-const HIDEK = 'krgg.er.hide', GOLDK = 'krgg.er.gold', SNAPK = 'er';
+const HIDEK = 'krgg.er.hide', GOLDK = 'krgg.er.gold2', SNAPK = 'er';
 const SYNC_PAGE = 30e3, SYNC_HOME = 60e3;
 const ICON = 'img/types/engineroom.png', DEPOT = 'img/fuel.png';
 // éclair de la ligne électrique (même trait que les icônes du site)
@@ -163,19 +163,13 @@ export function tick() {
   goldCheck();
 }
 
-/* ---------- or : plus de 5 jours, fêté une fois par navigateur (comme la carte MSUP) ---------- */
+/* ---------- or : plus de 5 jours, fêté une fois par navigateur (goldNew de js/app.js, comme la carte MSUP) ---------- */
 function goldCheck() {
-  if (!D || !E.loaded) return;
-  const key = isMock() ? GOLDK + '.demo' : GOLDK;
-  const cur = E.list.filter(e => !isTmp(e.id) && statusOf(e) === 'gold').map(e => e.id);
-  const was = load(key, null);
-  try { localStorage.setItem(key, JSON.stringify(cur)); } catch (e) { /* stockage plein */ }
-  if (!was) return;
-  const fresh = cur.filter(id => !was.includes(id));
-  if (fresh.length) celebrate(fresh.map(byId).filter(Boolean));
+  if (!D) return;
+  const fresh = ctx.goldNew(GOLDK, E.list.filter(e => !isTmp(e.id) && statusOf(e) === 'gold').map(e => e.id), E.at);
+  if (fresh.length) celebrate(fresh.map(byId));
 }
 function celebrate(list) {
-  if (!list.length) return;
   ctx.toast(list.length > 1 ? t('er.goldN', { n: list.length }) : t('er.gold1', { s: list[0].name }), 'gold');
   const calm = document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (calm) return;
