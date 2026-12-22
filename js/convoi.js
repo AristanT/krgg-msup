@@ -4,7 +4,9 @@
 // Place restante (extra) : chaque conteneur est rempli à 60 caisses, même objectifs atteints : armes HE et explosives (ARMS),
 // puis objectifs au-delà de 100 %, puis le reste du départ. Jamais plus que la place des stockpiles de l'arrivée (limites du jeu : SK.pileMax).
 // Poudre explosive, poudre explosive lourde, rmat et MSUP ne sont jamais chargés (KEEP, demande d'Ari) : listés à part s'ils manquent.
-// Un conteneur (Shipping Container) = 60 caisses ; véhicules et structures n'y vont pas. Rien n'est enregistré : « Copier la liste » pour Discord.
+// Un conteneur (Shipping Container) = 60 caisses ; véhicules et structures n'y vont pas. Le calcul n'enregistre rien : « Copier la liste » pour Discord.
+// Train : « Créer la todolist » (demande d'Ari) en fait une todolist « Déplacer », envoyée tout de suite (js/todo.js : fromTrain), que le bot montre
+// dans le salon Discord des todolists.
 // « i » à côté de la croix : explication du calcul. « Mettre à jour les stockpiles » : fenêtre de collage des exports du départ et de l'arrivée,
 // puis remise à zéro du compteur de decay de leurs stockpiles réservés (js/stock.js : openAdd, refreshAsk).
 import { t, locale } from './i18n.js';
@@ -12,6 +14,7 @@ import * as SK from './stock.js';
 
 const CONT = 60;                          // caisses par conteneur de transport
 const TRAIN_DEF = 11, TRAIN_MAX = 30;     // conteneurs du train : proposés à l'ouverture (11 flatcars, comme les trains du régiment), au plus
+const TD_LINES = 80, TD_NOTE = 300;       // limites d'une todolist : objets, caractères de la note
 // place restante, d'abord : armes à dégâts High Explosive ou Explosive dans le jeu (BPAmmoDynamicData), hors incendiaires, navales et aériennes
 const ARMS = ['HeavyArtilleryAmmo', 'LightArtilleryAmmo', 'LRArtilleryAmmo', 'MortarAmmo', 'HERocketAmmo', 'RpgAmmo', 'HEGrenade', 'HELaunchedGrenade', 'LightTankAmmo', 'MiniTankAmmo', 'BattleTankAmmo'];
 // jamais chargés, restent au départ (demande d'Ari) : poudre explosive, poudre explosive lourde, matériaux raffinés (rmat), fournitures de maintenance (MSUP)
@@ -27,6 +30,9 @@ const SV = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+  // liste cochée, la même que Todolist dans le menu
+  todo: '<svg viewBox="0 0 24 24"><path d="m3.5 6.5 1.6 1.6L8 5.2M3.5 12.5l1.6 1.6L8 11.2M3.5 18.5l1.6 1.6L8 17.2M11 6.8h9.5M11 12.8h9.5M11 18.8h9.5"/></svg>',
   // presse-papiers : coller les exports du jeu (Mettre à jour les stockpiles)
   paste: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v.5M9 11h6M9 15h4"/></svg>',
   all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
@@ -35,6 +41,7 @@ const SV = {
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const te = (k, v) => esc(t(k, v));
 const nf = v => new Intl.NumberFormat(locale()).format(Math.round(v));
+const crates = n => t(n === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(n) });
 const pc = r => new Intl.NumberFormat(locale(), { style: 'percent', maximumFractionDigits: 0 }).format(Math.max(0, Math.min(1, r)));
 const norm = s => String(s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const $ = (s, el = document) => el.querySelector(s);
@@ -43,7 +50,7 @@ const sumX = x => [...x.values()].reduce((a, q) => a + q, 0);
 const memo = fn => { const m = new Map(); return k => { if (!m.has(k)) m.set(k, fn(k)); return m.get(k); }; };
 const byName = (a, b) => a.localeCompare(b, locale(), { numeric: true, sensitivity: 'base' });
 
-let ctx = null;   // fonctions de l'app : toast, bindTips
+let ctx = null;   // fonctions de l'app : toast, bindTips, todoTrain (js/todo.js)
 let D = null;     // stockpiles et objectifs au moment du calcul (js/stock.js)
 export function init(c) { ctx = c; }
 // icône du jeu (img/convoi.png) : 0 flatbed, 1 locomotive, 2 conteneur
@@ -263,12 +270,12 @@ export async function open(kind, route) {
   const front = places().filter(x => inHex(x, fr.hex));
   front.forEach(x => { x.miss = missing(plan(x, '')); });
   front.sort((a, b) => b.miss - a.miss || byName(a.townName, b.townName));
-  const st = { kind, to: fr.town ? front.find(x => norm(x.town) === norm(fr.town)) || front[0] : front[0], from: '', cat: '', n: TRAIN_DEF, list: [], last: null };
+  const st = { kind, to: fr.town ? front.find(x => norm(x.town) === norm(fr.town)) || front[0] : front[0], from: '', cat: '', n: TRAIN_DEF, list: [], last: null, made: null, busy: false };
   if (!st.to) return;
   const fixed = !!fr.town || front.length < 2;
   // « i » à côté de la croix : comment le calcul choisit quoi charger (objectifs du front), replié par défaut
   const ib = `<button type="button" class="icon-btn cv-ib" id="cvib" aria-expanded="false" aria-controls="cvhow" title="${te('cv.howT')}" aria-label="${te('cv.howT')}">${SV.info}</button>`;
-  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how7', 'cv.how9', 'cv.how8', 'cv.how4', 'cv.how5', 'cv.how6'];
+  const how = ['cv.how1', 'cv.how2', flat ? 'cv.how3f' : 'cv.how3t', 'cv.how7', 'cv.how9', 'cv.how8', 'cv.how4', 'cv.how5', 'cv.how6', ...(flat ? [] : ['cv.how10'])];
   const lim = SK.pileLimits(), nm = k => SK.itemName(SK.item(k));
   const hv = { h: fr.hexName, w: ARMS.slice(0, 5).map(c => nm(c + ':c')).join(', '), k: KEEP.map(c => nm(c + ':c')).join(', '),
     p: nf(lim.pub), r: nf(lim.res), m: nf(lim.mat), l: MATS.map(nm).join(', ') };
@@ -289,7 +296,8 @@ export async function open(kind, route) {
         <label class="cv-num">${icon(2)}<input id="cvn" type="number" inputmode="numeric" min="1" max="${TRAIN_MAX}" step="1" value="${st.n}" aria-labelledby="cvnl"></label>
         <button type="button" class="icon-btn" data-d="1" aria-label="${te('cv.nMore')}" title="${te('cv.nMore')}">${SV.plus}</button></div></div>`}
     <div class="cv-out" id="cvout" aria-live="polite"></div>
-    <div class="macts cv-acts"><button type="button" class="btn ghost" data-close>${te('sk.close')}</button><button type="button" class="btn ghost" id="cvupd">${SV.paste}<span>${te('cv.upd')}</span></button><button type="button" class="btn brass" id="cvcopy" disabled>${SV.copy}<span>${te('cv.copy')}</span></button></div>`, 'wide cv');
+    ${flat ? '' : `<p class="cv-done" id="cvdone" role="status"></p>`}
+    <div class="macts cv-acts${flat ? '' : ' cv-tr'}"><button type="button" class="btn ghost" data-close>${te('sk.close')}</button><button type="button" class="btn ghost" id="cvupd">${SV.paste}<span>${te('cv.upd')}</span></button><button type="button" class="btn ${flat ? 'brass' : 'ghost'}" id="cvcopy" disabled>${SV.copy}<span>${te('cv.copy')}</span></button>${flat ? '' : `<button type="button" class="btn brass" id="cvtodo" title="${te('cv.todoT')}" disabled>${SV.todo}<span>${te('cv.todo')}</span></button>`}</div>`, 'wide cv');
   const w = m.w;
   if (ctx.bindTips) ctx.bindTips(w);
 
@@ -327,7 +335,7 @@ export async function open(kind, route) {
   // résultat : conteneur(s), où prendre, objectifs de l'arrivée avant → après ; conteneurs remplis à 60 (extra), même objectifs atteints
   const drawOut = P => {
     const out = $('#cvout', w), copy = $('#cvcopy', w);
-    st.last = null; copy.disabled = true;
+    st.last = null; st.made = null; copy.disabled = true; drawTodo();
     const v = st.to.townName, h = st.to.hexName;
     if (!P.goals.length) { out.innerHTML = `<p class="cv-empty">${te('cv.noGoal', { h, v })}</p>`; return; }
     const outNote = (P.out.length ? `<p class="cv-note">${te('cv.out', { l: P.out.map(n => `${SK.itemName(n.o)} ×${nf(n.miss)}`).join(', ') })}</p>` : '')
@@ -352,7 +360,7 @@ export async function open(kind, route) {
     // caisses en plus des objectifs (case +) : au-delà du manque d'un objet des objectifs, ou objet sans objectif
     const over = n => Math.max(0, x.get(n.key) - (hasGoal(n) ? n.miss : 0)), xq = list.reduce((a, n) => a + over(n), 0);
     const cell = (n, q) => {
-      const all = x.get(n.key), plus = over(n) > 0, lab = t(q === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(q) });
+      const all = x.get(n.key), plus = over(n) > 0, lab = crates(q);
       let tip, bar = '';
       if (hasGoal(n)) {
         const g = bind(n), add = g.hex && P.sameHex ? 0 : all, r0 = Math.min(1, g.have / g.goal), r1 = Math.min(1, (g.have + add) / g.goal);
@@ -381,9 +389,49 @@ export async function open(kind, route) {
         <span class="cv-mini">${ls.map(l => `<span title="${esc(SK.itemName(l.o))}">${SK.itemIcon(l.o)}${nf(l.q)}</span>`).join('')}</span></li>`).join('')}</ul></section>
       ${outNote}`;
     st.last = { boxes, pk, used: used.length };
-    copy.disabled = false;
+    copy.disabled = false; drawTodo();
   };
   const draw = () => { const P = plan(st.to, st.from); drawFresh(P); if (flat) drawCats(P); drawOut(P); };
+  // bouton du train : « Créer la todolist », puis « Ouvrir la todolist » une fois créée ; un changement du train (drawOut) le remet au début.
+  // Créée : dit au-dessus des boutons, pas en bas de l'écran où le message cacherait « Ouvrir la todolist »
+  const madeTxt = made => made.length > 1 ? t('cv.todoOkN', { n: nf(made.length) }) : t('cv.todoOk');
+  const drawTodo = () => {
+    const b = $('#cvtodo', w); if (!b) return;
+    b.disabled = !st.last || st.busy;
+    b.title = st.made ? '' : t('cv.todoT');
+    $('span', b).textContent = t(!st.made ? 'cv.todo' : st.made.length > 1 ? 'cv.todoOpenN' : 'cv.todoOpen');
+    $('#cvdone', w).innerHTML = st.made ? `${SV.check}<span>${esc(madeTxt(st.made))}</span>` : '';
+  };
+  // ce que le train emporte, en todolists « Déplacer » : une par ville de départ (départ d'un hexagone entier), coupée à 80 objets ;
+  // objets dans l'ordre des conteneurs ; note : stockpiles où prendre (sans leur code : tout le serveur lit le salon Discord)
+  const todoLists = () => {
+    const { boxes, pk } = st.last, to = 'V:' + st.to.hex + '|' + st.to.town, rank = new Map(), towns = new Map();
+    boxes.flat().forEach(l => { if (!rank.has(l.n.key)) rank.set(l.n.key, rank.size); });
+    const from = st.list.flatMap(h => h.towns);
+    for (const [p, ls] of pk) {
+      const x = from.find(v => inTown(p, v)), z = towns.get(x) || { from: x.scope, q: new Map(), piles: [] };
+      ls.forEach(l => z.q.set(l.o.key, (z.q.get(l.o.key) || 0) + l.q));
+      z.piles.push(`${p.name} (${crates(ls.reduce((a, l) => a + l.q, 0))})`);
+      towns.set(x, z);
+    }
+    return [...towns.values()].flatMap(z => {
+      const lines = [...z.q].sort((a, b) => rank.get(a[0]) - rank.get(b[0])).map(([key, n]) => ({ key, n })), parts = Math.ceil(lines.length / TD_LINES);
+      let k = z.piles.length + 1, note;
+      do { k--; note = t('cv.todoNote', { l: z.piles.slice(0, k).join(', ') + (k < z.piles.length ? '…' : '') }); } while (k > 1 && note.length > TD_NOTE);
+      return Array.from({ length: parts }, (_, i) => ({ from: z.from, to, note: note.slice(0, TD_NOTE), title: t('cv.todoName', { v: st.to.townName }) + (parts > 1 ? ` (${i + 1}/${parts})` : ''), lines: lines.slice(i * TD_LINES, (i + 1) * TD_LINES) }));
+    });
+  };
+  const createTodo = async () => {
+    const plan0 = st.last;
+    st.busy = true; drawTodo();
+    try {
+      const made = await ctx.todoTrain(todoLists());
+      if (made && w.isConnected && st.last === plan0) st.made = made;
+      else if (made) ctx.toast(madeTxt(made));   // fenêtre fermée ou train changé entre-temps
+    } catch (x) { ctx.toast(errText(x), 'err'); }
+    st.busy = false; drawTodo();
+    if (st.made) $('#cvtodo', w).focus({ preventScroll: true });   // le focus part pendant l'envoi (bouton éteint)
+  };
   // texte pour Discord
   const text = () => {
     const L = st.last, to = `${st.to.townName} (${st.to.hexName})`, from = scopeLabel(st.from);
@@ -431,6 +479,8 @@ export async function open(kind, route) {
     else if (f) { st.from = f.dataset.from; drawFrom(); draw(); }
     else if (code) copyText(code.dataset.code, t('sk.copied', { v: code.dataset.code }));
     else if (e.target.closest('#cvcopy') && st.last) copyText(text(), t('cv.copied'));
+    else if (e.target.closest('#cvtodo') && st.made) { m.close(); location.hash = '#/todo' + (st.made.length > 1 ? '' : '?l=' + encodeURIComponent(st.made[0].id)); }
+    else if (e.target.closest('#cvtodo') && st.last && !st.busy) createTodo();
   });
   // flèches gauche / droite dans les types de stuff
   w.addEventListener('keydown', e => {

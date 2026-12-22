@@ -4,12 +4,13 @@
 //  2) onglet Mots (B) : rempli une fois avec data/mots.json (jours déjà joués inchangés, suite au hasard), mot changé, effacé ou en double à la main,
 //     fin de la liste, changement de jour à minuit heure de Paris, été comme hiver ;
 //  3) parties et classement (B) : droits, contrôles, une partie par jour et par mode, classement refusé tant que la partie n'est pas finie,
-//     jour, semaine et total recalculés à part et comparés, membre bloqué, fin de guerre, cache.
+//     jour, semaine et total recalculés à part et comparés, membre bloqué, fin de guerre, cache ;
+//  4) classement de la veille demandé par le Worker pour l'annonce Discord de midi (motVeille) : clé, mots, classement comparé chaque jour.
 // Lancer : node worker/test/mot.mjs   (Node 22, sans réseau)
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { clock, prng } from './gas.mjs';
-import { USERS, ROOT, MOTS, makeGoogle, freshen, diff, codeNew } from './common.mjs';
+import { USERS, ROOT, MOTS, KEY, makeGoogle, freshen, diff, codeNew } from './common.mjs';
 
 const OLD = process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8') : execSync('git show 981cd33:apps-script/Code.gs', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
 let SEED = 900, OK = 0, BAD = 0;
@@ -37,8 +38,8 @@ const jourDe = v => Math.floor((v.getTime() + 12 * 36e5) / JOUR);
     ['vosk', 'delete', { id: st.id }], ['ari', 'warEnd'], ['ari', 'warStart', { n: 144, faction: 'W' }], ['ari', 'boot'], ['mira', 'logout'], ['mira', 'list']]) pas(u, a, p);
   // ancien script : le site reçoit forbidden (membre) ou unknown_action (admin) et garde ses mots, sans classement
   eq([call(A, 'vosk', 'motJour'), call(A, 'ari', 'motJour')], ['forbidden', 'unknown_action'], 'ancien script : mot du jour refusé');
-  const g = B.get(), h = A.get(); delete g.mot; eq(g, h, 'GET : même réponse, plus mot');
-  eq(B.get().mot, 1, 'GET : version du mot du jour');
+  const g = B.get(), h = A.get(); eq([g.data, g.sec, g.msup], [h.data, h.sec, h.msup], 'GET : même réponse, plus mot');
+  eq(B.get().mot, 2, 'GET : version du mot du jour');
 }
 
 /* ---------- 2) onglet Mots ---------- */
@@ -110,16 +111,21 @@ for (const k of [0, 3, 400]) {
   for (let i = 0; i < 12; i++) { const r = base[2].slice(); r[0] = 'd:20' + String(i).padStart(2, '0'); r[1] = 'Membre ' + String.fromCharCode(65 + i); us.rows.push(r); USERS['m' + i] = [('c0de'.repeat(15) + String(50 + i).padStart(4, '0')), r[0], r[1], 'member']; }
   const sessions = () => { Object.values(USERS).forEach(([s, k]) => { if (!k.includes('@')) B.S.props.set('s_' + s, JSON.stringify({ e: k, x: clock.get() + 30 * 864e5 })); }); freshen(B); };
   const tous = ['ari', 'kae', 'vosk', 'mira', ...Array.from({ length: 12 }, (_, i) => 'm' + i)], P = [];   // P : parties envoyées, pour recalculer à part
-  const attendu = (u, m, d, exclus = []) => {
-    const nom = k => USERS[k][2], Q = P.filter(x => x.m === m && !exclus.includes(x.u)), moi = k => (k === u ? 1 : 0), lundi = d - (d + 3) % 7;
+  const attendu = (u, m, d, exclus = [], moi = k => (k === u ? 1 : 0)) => {
+    const nom = k => USERS[k][2], Q = P.filter(x => x.m === m && !exclus.includes(x.u)), lundi = d - (d + 3) % 7;
     const pts = L => Object.entries(L.reduce((o, x) => { (o[x.u] ||= [0, 0])[0] += x.ok ? 7 - x.n : 0; if (x.ok) o[x.u][1]++; return o; }, {})).map(([k, [a, b]]) => [nom(k), a, b, moi(k)]).sort((a, b) => b[1] - a[1] || b[2] - a[2] || a[0].toLowerCase().localeCompare(b[0].toLowerCase()));
     return { d: Q.filter(x => x.d === d).sort((a, b) => (a.ok ? a.n : 9) - (b.ok ? b.n : 9) || a.at - b.at).map(x => [nom(x.u), x.l, x.ok ? x.n : 0, moi(x.u)]), w: pts(Q.filter(x => x.d >= lundi && x.d <= lundi + 6)), t: pts(Q) };
   };
   // statistiques comme les calcule le site (noter dans js/mot.js)
   const stats = (u, m) => P.filter(x => x.u === u && x.m === m).sort((a, b) => a.d - b.d).reduce((s, x) => { s.p++; if (x.ok) { s.g++; s.h[x.n - 1]++; s.s = s.v === x.d - 1 ? s.s + 1 : 1; s.v = x.d; s.r = Math.max(s.r, s.s); } else s.s = 0; return s; }, { p: 0, g: 0, s: 0, r: 0, h: [0, 0, 0, 0, 0, 0], v: 0 });
-  let parties = 0;
+  // annonce de midi : la veille, clé du compte à la place de « moi », 10 premiers de la semaine et du total
+  B.S.props.set('LOGI_KEY', KEY);
+  const veille = (e = [], q = { key: KEY }) => { const r = B.call({ action: 'motVeille', ...q }, ++SEED); return r.ok ? r.data : r.error; };
+  const annonce = (d, e = []) => ({ day: texte(d), m: Object.fromEntries(MODES.map((m, i) => { const a = attendu('', m, d, e, k => USERS[k][1]); return [m, { w: lignes(B)[d - DEBUT].slice(1 + i * 4, 5 + i * 4), d: a.d, s: a.w.slice(0, 10), t: a.t.slice(0, 10) }]; })) });
+  let parties = 0, plus10 = 0;
   for (let j = 6; j < 40; j++) {
     paris(j, 8); sessions(); const d = DEBUT + j;
+    if (j > 6) { const r = veille(), a = annonce(d - 1); eq(r, a, `annonce du jour ${j}`); if (a.m.foxhole.s.length === 10) plus10++; }
     for (const m of MODES) for (const u of tous) {
       if (R() < 0.35) { if (R() < 0.1) eq(call(B, u, 'motVoir', { mode: m, day: d }).d, undefined, 'classement caché'); continue; }
       const ok = R() < 0.88, n = ok ? 1 + Math.floor(R() * 6) : 6, l = ['fr', 'en', 'zh'][Math.floor(R() * 3)], g = Array.from({ length: n }, (_, i) => 'abcdef'.slice(0, 4) + 'ghijkl'[i]);
@@ -132,6 +138,7 @@ for (const k of [0, 3, 400]) {
     }
   }
   const S = feuille(B, 'MotsScores'), d = DEBUT + 39;
+  vrai(plus10 > 20, 'annonce : semaine coupée à 10'); eq(veille(), annonce(d - 1), 'annonce : parties du jour même à part');
   eq(S.getLastRow() - 1, parties, 'une ligne par partie'); vrai(S.rows.slice(1).every(r => typeof r[4] === 'string' && typeof r[8] === 'string' && r[7] === (r[7] && 7 - r[6])), 'lignes : jour et mots en texte, points');
   // lecture seule, cache rempli puis relu : mêmes réponses
   for (const m of MODES) for (const u of tous) { const x = P.find(p => p.u === u && p.m === m && p.d === d), r = call(B, u, 'motVoir', { mode: m, day: d }), v = call(B, u, 'motVoir', { mode: m, day: d }); eq(v, r, 'relu dans le cache'); if (x) eq({ d: r.d, w: r.w, t: r.t }, attendu(u, m, d), `motVoir ${u} ${m}`); else eq([r.mine, r.d, r.w, r.t], [null, undefined, undefined, undefined], `pas fini : rien pour ${u} ${m}`); }
@@ -143,9 +150,28 @@ for (const k of [0, 3, 400]) {
   const T = attendu(u1, 'foxhole', d), l = S.rows.find(r => r[1] === USERS[u1][1] && r[3] === 'foxhole' && r[4] === texte(d)); S.rows.push([new Date(clock.get() + 1e6), l[1], l[2], 'foxhole', l[4], 'fr', 1, 6, 'abcde']); B.run('viderCache'); eq(voir().t, T.t, 'doublon ignoré'); S.rows.pop();
   const autre = P.find(p => p.d === d && p.m === 'foxhole' && p.u !== u1), i = S.rows.findIndex(r => r[1] === USERS[autre.u][1] && r[3] === 'foxhole' && r[4] === texte(d)); S.rows.splice(i, 1); P.splice(P.indexOf(autre), 1); B.run('viderCache'); eq(voir().d, attendu(u1, 'foxhole', d).d, 'ligne supprimée');
   // membre bloqué : plus classé ; pseudo changé : nouveau nom
-  const v = tous.find(u => u.startsWith('m') && u !== 'mira' && u !== u1), lv = us.rows.find(r => r[0] === USERS[v][1]); lv[2] = 'blocked'; B.run('viderCache'); eq(voir().t, attendu(u1, 'foxhole', d, [v]).t, 'membre bloqué : retiré'); lv[2] = 'member'; lv[1] = USERS[v][2] = 'Zoé'; B.run('viderCache'); eq(voir().t, attendu(u1, 'foxhole', d).t, 'nouveau pseudo');
+  const v = tous.find(u => u.startsWith('m') && u !== 'mira' && u !== u1), lv = us.rows.find(r => r[0] === USERS[v][1]); lv[2] = 'blocked'; B.run('viderCache'); eq(voir().t, attendu(u1, 'foxhole', d, [v]).t, 'membre bloqué : retiré'); eq(veille(), annonce(d - 1, [v]), 'annonce : membre bloqué retiré'); lv[2] = 'member'; lv[1] = USERS[v][2] = 'Zoé'; B.run('viderCache'); eq(voir().t, attendu(u1, 'foxhole', d).t, 'nouveau pseudo');
   // fin de guerre : rien ne change
-  const n = S.getLastRow(), m = lignes(B).length; call(B, 'ari', 'warEnd'); eq([S.getLastRow(), lignes(B).length], [n, m], 'fin de guerre : onglets gardés'); eq(voir().t, attendu(u1, 'foxhole', d).t, 'fin de guerre : même classement');
+  const n = S.getLastRow(), m = lignes(B).length; call(B, 'ari', 'warEnd'); eq([S.getLastRow(), lignes(B).length], [n, m], 'fin de guerre : onglets gardés'); eq(voir().t, attendu(u1, 'foxhole', d).t, 'fin de guerre : même classement'); eq(veille(), annonce(d - 1), 'fin de guerre : même annonce');
+  // jour sans partie : listes du jour vides, semaine et total gardés
+  paris(41, 12); sessions(); const z = veille(); eq([z.day, z.m.foxhole.d, z.m.normal.d], [texte(DEBUT + 40), [], []], 'annonce : personne la veille'); eq(z.m.normal.t, annonce(DEBUT + 40).m.normal.t, 'annonce : total gardé');
+}
+
+/* ---------- 4) annonce Discord : clé et jour ---------- */
+{
+  paris(6, 12);
+  const sans = neuf(codeNew(), 'B'), B = neuf(codeNew(), 'B'), A = neuf(OLD, 'A'), v = (G, q) => { const r = G.call({ action: 'motVeille', ...q }, ++SEED); return r.ok ? r.data : r.error; };
+  B.S.props.set('LOGI_KEY', KEY); A.S.props.set('LOGI_KEY', KEY);
+  // sans clé enregistrée, sans clé, mauvaise clé, session d'un admin : refusé ; ancien script : auth (le Worker se tait)
+  eq([v(sans, { key: '' }), v(sans, { key: KEY }), v(sans, {}), v(B, {}), v(B, { key: '' }), v(B, { key: KEY + 'x' }), v(B, { session: USERS.ari[0] })], Array(7).fill('forbidden'), 'annonce : clé');
+  eq(v(A, { key: KEY }), 'auth', 'annonce : ancien script');
+  eq(feuille(sans, 'Mots').getLastRow(), 1, 'annonce refusée : rien d’écrit');
+  // jour de Paris, hiver et été, midi et changement de jour ; veille du premier jour : aucune partie
+  for (const [t, d] of [['2026-12-23T11:00:00Z', '2026-12-22'], ['2026-12-23T22:59:00Z', '2026-12-22'], ['2026-12-23T23:00:00Z', '2026-12-23'], ['2027-07-01T10:00:00Z', '2027-06-30'], ['2027-07-01T22:00:00Z', '2027-07-01'], ['2027-03-29T10:00:00Z', '2027-03-28'], ['2027-11-01T11:00:00Z', '2027-10-31']]) {
+    clock.set(Date.parse(t)); B.S.cache.clear(); const r = v(B, { key: KEY }), l = lignes(B)[Date.parse(d) / JOUR - DEBUT];
+    eq(r, { day: d, m: { foxhole: { w: l.slice(1, 5), d: [], s: [], t: [] }, normal: { w: l.slice(5), d: [], s: [], t: [] } } }, 'annonce : veille de ' + t);
+  }
+  clock.set(Date.parse('2026-12-22T11:00:00Z')); B.S.cache.clear(); eq(v(B, { key: KEY }).m.foxhole.d, [], 'annonce : premier jour du jeu, personne la veille');
 }
 {
   // même membre, deux appareils qui finissent en même temps : l'autre ligne arrive pendant l'attente du verrou

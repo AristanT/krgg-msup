@@ -46,7 +46,7 @@ export async function call(action, p = {}) {
 
 // saisie de stockpile, d'Engine Room ou de todolist enregistrée : le Worker remet aussitôt le salon Discord à jour (sinon : Cron, 5 min) ;
 // appel à part, sans attendre, un seul pour plusieurs saisies rapprochées
-const SALON_W = [['stock', /^stock(Save|Edit|Refresh|Hex|Delete)$/], ['er', /^er(Create|Edit|Level|Conso|Move|Delete)$/], ['todo', /^todo(Save|Validate|Undo|Delete)$/]];
+const SALON_W = [['stock', /^stock(Save|Edit|Refresh|Hex|Delete)$/], ['er', /^er(Create|Edit|Level|Conso|Move|Delete)$/], ['todo', /^todo(Save|Train|Validate|Undo|Delete)$/]];
 const SALON_T = {};
 function salonPing(action) {
   if (!CONFIG.LOGI_API) return;
@@ -309,7 +309,7 @@ function stockMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
-/* ---------- Démo : todolists (mêmes règles que le script : tout membre voit et valide, les admins gèrent) ---------- */
+/* ---------- Démo : todolists (mêmes règles que le Worker : tout membre voit, valide et en crée depuis le train, les admins gèrent) ---------- */
 const TD_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
 function tdSeed() {
   if (M.todo && M.todo.v === 1) return M.todo;
@@ -366,6 +366,26 @@ const tdPub = x => ({ id: x.id, type: x.type, title: x.title, note: x.note, stat
   createdAt: x.createdAt, by: tdWho(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: tdDone(x),
   vals: M.todo.vals.filter(v => v.list === x.id).map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo, mine: v.email === me().email })) });
 const tdPlace = v => { const s = String(v ?? '').trim(); if (!/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new ApiError('invalid_text'); return s; };
+// contenu d'une todolist, contrôlé comme sur le Worker : objets, titre, note, trajet ou lieu
+function tdContent(type, p) {
+  if (!Array.isArray(p.lines) || !p.lines.length || p.lines.length > 80) throw new ApiError('invalid_text');
+  const seen = new Set();
+  const lines = p.lines.map(l => {
+    const key = str(l && l.key, 1, 80);
+    if (seen.has(key) || (type === 'farm' && !TD_FARM.includes(key))) throw new ApiError('invalid_text');
+    seen.add(key);
+    const o = { key, n: Math.round(num(l.n, 1, 1e7)) };
+    if (type === 'craft') {
+      Object.assign(o, { urgent: !!l.urgent, mpf: !!l.mpf, fac: !!l.fac }); if (!o.mpf && !o.fac) throw new ApiError('invalid_text');
+      if (l.mode === 'b') { if (o.mpf === o.fac) throw new ApiError('invalid_text'); o.mode = 'b'; } // mode bâtiment : une seule usine
+    }
+    if (type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
+    return o;
+  });
+  const v = { title: str(p.title, 0, 80), note: str(p.note, 0, 300), from: type === 'move' ? tdPlace(p.from) : '', to: type === 'move' ? tdPlace(p.to) : '', place: type === 'farm' && p.place ? tdPlace(p.place) : '' };
+  if (type === 'move' && v.from === v.to) throw new ApiError('invalid_text');
+  return { ...v, lines };
+}
 function todoMock(a, p, now) {
   const T = tdSeed();
   const find = id => { const x = T.lists.find(o => o.id === id); if (!x) throw new ApiError('not_found'); return x; };
@@ -393,30 +413,22 @@ function todoMock(a, p, now) {
       const x = T.lists.find(o => o.id === v.list); if (!x) return true;
       tdState(x, now); return tdPub(x);
     }
+    // fenêtre du train (tout membre) : déplacements créés et envoyés tout de suite, tous ou aucun
+    case 'todoTrain': {
+      if (!Array.isArray(p.lists) || !p.lists.length || p.lists.length > 20) throw new ApiError('invalid_text');
+      const made = p.lists.map((l, i) => ({ id: 'DT' + (now + i).toString(36), type: 'move', state: 'open', ...tdContent('move', l || {}), createdAt: now, createdBy: me().email, updatedAt: now, sentAt: now, doneAt: 0 }));
+      T.lists.push(...made); return made.map(tdPub);
+    }
   }
   if (!admin()) throw new ApiError('forbidden');
   switch (a) {
     case 'todoSave': {
-      if (!['craft', 'farm', 'move'].includes(p.type) || !Array.isArray(p.lines) || !p.lines.length || p.lines.length > 80) throw new ApiError('invalid_text');
-      const seen = new Set();
-      const lines = p.lines.map(l => {
-        const key = str(l && l.key, 1, 80);
-        if (seen.has(key) || (p.type === 'farm' && !TD_FARM.includes(key))) throw new ApiError('invalid_text');
-        seen.add(key);
-        const o = { key, n: Math.round(num(l.n, 1, 1e7)) };
-        if (p.type === 'craft') {
-          Object.assign(o, { urgent: !!l.urgent, mpf: !!l.mpf, fac: !!l.fac }); if (!o.mpf && !o.fac) throw new ApiError('invalid_text');
-          if (l.mode === 'b') { if (o.mpf === o.fac) throw new ApiError('invalid_text'); o.mode = 'b'; } // mode bâtiment : une seule usine
-        }
-        if (p.type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
-        return o;
-      });
-      const v = { title: str(p.title, 0, 80), note: str(p.note, 0, 300), from: p.type === 'move' ? tdPlace(p.from) : '', to: p.type === 'move' ? tdPlace(p.to) : '', place: p.type === 'farm' && p.place ? tdPlace(p.place) : '' };
-      if (p.type === 'move' && v.from === v.to) throw new ApiError('invalid_text');
+      if (!['craft', 'farm', 'move'].includes(p.type)) throw new ApiError('invalid_text');
+      const v = tdContent(p.type, p);
       let x = p.id ? find(p.id) : null;
       if (x && x.type !== p.type) throw new ApiError('invalid_text');
       if (!x) { x = { id: 'DT' + now.toString(36), type: p.type, state: 'draft', createdAt: now, createdBy: me().email, sentAt: 0, doneAt: 0 }; T.lists.push(x); }
-      Object.assign(x, v, { lines, updatedAt: now });
+      Object.assign(x, v, { updatedAt: now });
       if (p.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
       tdState(x, now); return tdPub(x);
     }

@@ -1,6 +1,6 @@
 // Banc de sécurité (19 décembre 2026) : corrections de l'audit de sécurité, rejouées sans réseau.
 //   1. Worker krgg-api : session mal formée refusée sans rien lire ; frein sur les sessions inconnues (par adresse, en tout, rafale,
-//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 8
+//      IPv6, remise à zéro, Google muet) ; session déjà vérifiée jamais freinée ; /ping rev 10
 //   2. Script principal : session mal formée refusée sans lire propriétés ni cache ; « me » donne l'identifiant stable du compte ;
 //      au plus 6 sessions par compte ; appel de l'ancien site vérifié avant d'être transmis au Worker
 //   3. Script Intel : auteur reconnu par l'identifiant du compte (pseudo copié : refusé), groupe d'avant réservé aux admins,
@@ -51,7 +51,7 @@ const many = async (n, from, ip) => { const out = []; for (let i = 0; i < n; i++
 const all = (list, code) => list.every(x => !x.ok && x.error === code);
 
 let r = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env)).json();
-ok(r.ok && r.data.rev === 8, '/ping : rev 8');
+ok(r.ok && r.data.rev === 10, '/ping : rev 10');
 r = await W(USERS.vosk[0], '198.51.100.1');
 ok(r.ok && google === 1, 'membre : session vérifiée par Google au premier appel');
 google = 0;
@@ -165,7 +165,7 @@ const row = adm.ok ? adm.data.find(x => x.pseudo === 'Vosk') : null;
 ok(me.ok && /^[0-9a-f]{20}$/.test(me.data.id) && row && row.id === me.data.id, '« me » : identifiant stable du compte (le même que dans la vue admin)');
 ok(me2.ok && me2.data.id !== me.data.id && !('email' in me.data), 'un identifiant par compte ; toujours pas d\'identifiant Discord dans la réponse');
 const VOSK_ID = me.data.id;
-ok(M.get().sec === 1 && M.get().logi.v === 2 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
+ok(M.get().sec === 1 && M.get().logi.v === 3 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
 
 // connexion : Discord simulé (propriétaire de l'appli : pas besoin de fiche de membre)
 const DC = 'https://discord.com/api';
@@ -208,7 +208,7 @@ function logins(code, label) {
 function forwarder(code, label) {
   const sent = [];
   const F = makeGoogle(code, label, true, { fetch: (url, o, S) => { if (url === LOGI_URL + '/') { sent.push(JSON.parse(o.payload)); return { code: 200, body: { ok: true, data: { via: 'worker' } } }; } return fetchSync(url, o, S); } });
-  F.S.props.set('LOGI_ON', String(clock.get()));
+  F.S.props.set('LOGI_ON', String(clock.get())); // date de la bascule, lue par le code d'avant
   return { F, sent };
 }
 {
@@ -233,7 +233,7 @@ function forwarder(code, label) {
 /* ---------------- 3. Script Intel (apps-script/intel/Code.gs) ---------------- */
 title('3. Script Intel');
 const INTEL = fs.readFileSync(path.join(ROOT, 'apps-script/intel/Code.gs'), 'utf8');
-const STUB = '\nfunction stockSetup() {}\nfunction viderCache() {}\n';   // fonctions que gas.mjs attend d'un script
+const STUB = '\nfunction viderCache() {}\n';   // fonction que gas.mjs attend d'un script
 const HEAD15 = ['id', 'nom', 'auteur', 'cree_le', 'modifie_le', 'guerre', 'captures', 'zones', 'icones', 'data1', 'data2', 'data3', 'data4', 'data5', 'data6'];
 const ZONE = { n: 1, p: [0, 0, 10, 0, 10, 10] };
 // Sheet comme en production avant la mise à jour : 15 colonnes, un groupe sans identifiant d'auteur (auteur : Vosk)

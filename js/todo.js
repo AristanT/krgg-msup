@@ -1,5 +1,6 @@
 // Todolists : craft (Factory, MPF), farm (bmat, emat, hemat, rmat) et déplacements entre les villes des stockpiles.
-// Tout membre les voit et les valide ; les admins les créent, les modifient et les suppriment (données : Sheet des stockpiles).
+// Tout membre les voit et les valide ; les admins les créent, les modifient et les suppriment. Tout membre peut aussi créer celle de son
+// train (« Déplacer ») depuis la fenêtre du train (js/convoi.js : fromTrain).
 import { t, locale } from './i18n.js';
 import { call, snap } from './api.js';
 import * as SK from './stock.js';
@@ -474,6 +475,21 @@ function modal(html, cls = '', sticky = false) {
   return { w, close };
 }
 const mhead = (title, attr = 'data-close') => `<div class="sk-mh"><h3>${title}</h3><button type="button" class="icon-btn" ${attr} aria-label="${te('sk.close')}">${SV.close}</button></div>`;
+
+/* ---------- train (js/convoi.js), tout membre ---------- */
+// lists : [{ from, to, title, note, lines }], créées et envoyées d'un coup. Déjà un déplacement en cours sur le même trajet : on demande
+// avant d'en ajouter un (liste relue d'abord, un premier essai coupé par le réseau a pu passer). Rend les todolists créées, ou null
+export async function fromTrain(lists) {
+  await load(true);
+  const twin = DATA.lists.find(x => x.type === 'move' && x.state === 'open' && lists.some(l => l.from === x.from && l.to === x.to));
+  if (twin && !await ctx.ask({ title: t('cv.todoDupQ'), text: t('cv.todoDupT', { t: twin.title || t('td.type.move'), a: town(twin.from), b: town(twin.to), p: Math.round(pct(twin) * 100) }), ok: t('cv.todoDupOk') })) return null;
+  const made = await call('todoTrain', { lists });
+  made.forEach(upsert);
+  if (FT !== 'move') FT = 'all';   // filtre d'un autre type choisi avant : la page les montre quand même
+  if (ui) render();
+  if (ctx.onData) ctx.onData();
+  return made;
+}
 
 /* ---------- créer ou modifier (admins) ---------- */
 export async function create() {

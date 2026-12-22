@@ -32,8 +32,8 @@ import { db, metaGet, metaPut } from './db.js';
 import { STOCK_ROLE, STOCK_EXPIRE_H, pileOf } from './stock.js';
 
 export const DISCORD_API = 'https://discord.com/api/v10'; // variable DISCORD_API du Worker : autre adresse (banc de test)
-const GUILD = '815567975603109909';                         // serveur Discord KRGG
-const APP = '1580670637133795526';                          // application Discord « KRGG HOME »
+export const GUILD = '815567975603109909';                         // serveur Discord KRGG
+export const APP = '1580670637133795526';                          // application Discord « KRGG HOME »
 export const SITE = 'https://aristant.github.io/krgg-msup/';
 const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.2)';
 export const V2 = 1 << 15, EPH = 1 << 6;                     // message en composants (Components V2), message éphémère
@@ -128,7 +128,7 @@ function spend(run) {
 // appel de l'API Discord avec le jeton du bot ; limite de débit suivie (en-têtes X-RateLimit) pour éviter les 429 ; 429 : attente,
 // nouvel essai ; attente de plus de 10 s : erreur « busy » (la suite au passage suivant)
 const route = (method, path) => method + ' ' + path.replace(/\/(messages|emojis)\/\d+/, '/$1/:id').replace(/\?.*$/, '');
-async function dc(env, run, method, path, body) {
+export async function dc(env, run, method, path, body) {
   const k = route(method, path);
   let r;
   for (let n = 0; n < 3; n++) {
@@ -314,13 +314,13 @@ async function emoMake(env, run, name, file) {
 }
 
 /* ---------- passage : messages du salon à jour ---------- */
-async function lock(env, now, key) {
+export async function lock(env, now, key) {
   const tok = newId('L', now);
   const r = await db(env).prepare('INSERT INTO meta (k, v, at) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at WHERE meta.at < ?')
     .bind(key, tok, now, now - LOCK_MS).run();
   return r.meta && r.meta.changes ? tok : '';
 }
-const unlock = (env, key, tok) => db(env).prepare('DELETE FROM meta WHERE k = ? AND v = ?').bind(key, tok).run();
+export const unlock = (env, key, tok) => db(env).prepare('DELETE FROM meta WHERE k = ? AND v = ?').bind(key, tok).run();
 
 // contenu voulu du salon, de haut en bas, avec l'empreinte de chaque message ; legacy : sans volets
 async function target(env, run, now, peek, legacy) {

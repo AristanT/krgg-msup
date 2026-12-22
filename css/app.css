@@ -1208,6 +1208,12 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .sk .demo{margin:0}
 .sk-kpis{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))!important}
 .kp.warn b{color:var(--accent-hi)}
+/* « À mettre à jour » : lien vers le stockpile le plus urgent */
+.kp.sk-klate{color:var(--text);text-decoration:none}
+.kp.sk-klate:hover{background:var(--panel2)}
+.kp .sk-kgo{display:flex;align-items:center;gap:5px;margin-top:auto;font-weight:600;color:var(--accent-hi)}
+.sk-kgo svg{width:14px;height:14px;flex:none;stroke-width:2.2;transition:transform .15s}
+.sk-klate:hover .sk-kgo svg{transform:translateX(3px)}
 .kp.txt b{font-size:24px;line-height:1.2}
 .sk-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;color:var(--text3)}
 .sk-crumbs a{color:var(--text2);text-decoration:none}
@@ -1287,6 +1293,13 @@ svg.fill{fill:currentColor;stroke:none}
 .sk-s.g-ok{--gc:#a879ff}
 .sk-g{position:absolute;left:8px;right:8px;top:6px;height:4px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
 .sk-g i{display:block;height:100%;border-radius:4px;background:var(--gc)}
+/* rouge vif : sous 5 % d'un objectif ; rouge sombre : à 0, sans objectif */
+.sk-s.crit{--gc:#ffb3ab;background:radial-gradient(circle at 50% 40%,#c2352a,#80201a 72%);box-shadow:inset 0 0 0 1.5px #ff6b5f,inset 0 -10px 18px rgba(0,0,0,.25)}
+.sk-s.crit:hover{background:radial-gradient(circle at 50% 40%,#d6443a,#932a22 72%)}
+.sk-s.nil{background:radial-gradient(circle at 50% 40%,#4d2421,#361816 72%);box-shadow:inset 0 0 0 1px #632f29,inset 0 -10px 18px rgba(0,0,0,.25)}
+.sk-s.nil:hover{background:radial-gradient(circle at 50% 40%,#5d2d29,#421f1c 72%)}
+.sk-s.nil .sk-i{opacity:.55}
+.sk-s.nil>b{color:#ffa79d}
 
 /* listes de stockpiles */
 .sk-list>h3 small{margin-left:auto}
@@ -1330,7 +1343,9 @@ svg.fill{fill:currentColor;stroke:none}
 .sk-gr.g-low{--gc:#f0463a;--gt:#ff8e84}.sk-gr.g-mid{--gc:#f5c518;--gt:#ffd447}.sk-gr.g-ok{--gc:#a879ff;--gt:#c4a3ff}
 
 /* page d'une ville : inventaire et historique côte à côte */
-.sk-pile{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.sk-pile{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start;scroll-margin-top:10px}
+.sk-pile .sk-inv{outline:2px solid transparent;outline-offset:-2px;transition:outline-color .5s}
+.sk-hit .sk-inv{outline-color:var(--accent)}
 .sk-hist{position:sticky;top:0}
 .sk-hl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
 .sk-hl li{padding:10px 12px;border-radius:14px;background:var(--panel2)}
@@ -1371,11 +1386,23 @@ svg.fill{fill:currentColor;stroke:none}
 .sk-it p{margin:0;color:var(--text3);font-size:13px}
 .sk-it b{font-size:16px}
 .sk-it .sk-tot{display:block;font:700 28px/1.2 var(--f-head)}
+.sk-it .sk-un{display:block;margin-top:3px;font-size:16px;font-weight:600;line-height:1.3;color:var(--text2);font-variant-numeric:tabular-nums}
 .sk-it .sk-i{margin:5px;border-radius:12px;background-color:#2f2a26;box-shadow:0 0 0 5px #2f2a26}
 .sk-wl{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .sk-wl a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:12px;background:var(--panel2);color:var(--text2);text-decoration:none;font-size:14px}
 .sk-wl a:hover{background:var(--panel3);color:var(--text)}
-.sk-wl a>b{color:var(--text);font-variant-numeric:tabular-nums}
+.sk-wl .sk-rl{margin-right:8px;vertical-align:middle}
+/* nombre de caisses, et ses unités dessous */
+.sk-wn{display:grid;justify-items:end;flex:none;line-height:1.25;font-variant-numeric:tabular-nums}
+.sk-wn b{color:var(--text)}
+.sk-wn small{font-size:12px;color:var(--text3)}
+/* tri par type : titre d'un type, avec son total */
+.sk-wh{display:flex;flex-wrap:wrap;align-items:center;padding:4px 12px 2px;font-size:13px}
+.sk-wh:not(:first-child){margin-top:8px}
+.sk-wh>span{margin-left:auto;color:var(--text3);font-variant-numeric:tabular-nums}
+.sk-sort{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 10px}
+.sk-sort>span{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text3)}
+.sk-sort svg{width:16px;height:16px;flex:none}
 .sk-pick .sk-find{max-width:none}
 .sk-pl{display:grid;gap:2px;max-height:min(360px,50vh);overflow:auto;margin-top:10px}
 .sk-po{display:flex;align-items:center;gap:10px;width:100%;padding:6px 10px;border:0;border-radius:12px;background:none;color:var(--text);text-align:left;cursor:pointer;font:500 14px var(--f-body)}
@@ -2498,8 +2525,14 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .cv-how ul{margin:8px 0 0;padding-left:18px;color:#f3e3d6;font-size:14px;line-height:1.5}
 .cv-how li+li{margin-top:5px}
 .cv-how li::marker{color:var(--accent-hi)}
-/* boutons du bas : Fermer, Mettre à jour les stockpiles, Copier la liste */
+/* boutons du bas : Fermer, Mettre à jour les stockpiles, Copier la liste ; train : « Créer la todolist » en plus, les quatre sur une ligne */
 .cv-acts{flex-wrap:wrap}
+.cv-tr .btn{padding:0 14px}
+/* todolist du train créée : bleu des messages de réussite */
+.mbox .cv-done{display:flex;align-items:center;gap:10px;margin:18px 0 0;padding:10px 14px;border-radius:14px;background:rgba(63,155,255,.16);color:var(--text);font-size:14px}
+.mbox .cv-done:empty{display:none}
+.cv-done svg{width:18px;height:18px;flex:none;color:#6db3ff}
+.cv-done:not(:empty)+.cv-acts{margin-top:14px}
 /* après « Mettre à jour les stockpiles » : compteur de decay du départ et de l'arrivée */
 .cv-rf{display:grid;gap:6px;margin-top:14px}
 .cv-rfs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:26px;margin-bottom:8px;font-size:12px;color:var(--text3)}
@@ -2507,7 +2540,9 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .cv-rfm .btn:disabled{cursor:default}
 @media (max-width:900px){.tbacts .tbpill .btn.ic{min-width:0;width:40px;padding:0}}
 @media (max-width:600px){.cv-route{grid-template-columns:minmax(0,1fr)}.cv-ar{display:none}.cv-mini{margin-left:0}.cv-x{left:4px;bottom:4px;width:14px;height:14px}.cv-x svg{width:10px;height:10px}
-  .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}}
+  .cv-acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"u u" "x c"}.cv-acts>[data-close]{grid-area:x}.cv-acts>#cvupd{grid-area:u}.cv-acts>#cvcopy{grid-area:c}
+  .cv-acts.cv-tr{grid-template-areas:"t t" "u u" "x c"}.cv-tr>#cvtodo{grid-area:t}.cv-acts .btn{padding:0 6px}}
+@media (max-width:360px){.cv-acts>#cvcopy svg{display:none}}   /* pas la place : l'icône serait écrasée */
 
 /* ---------- arbre de la guerre : ce que débloque chaque tier (js/arbre.js) ---------- */
 /* icônes du jeu hors stockpile (img/tech.png, même planche que img/stock.png) */
@@ -2733,7 +2768,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mo-r.now .mo-c{box-shadow:inset 0 0 0 2px #574c44}
 .mo-r.now .mo-c.x{box-shadow:inset 0 0 0 2px var(--text3)}
 .mo-c.k0,.mo-c.k1,.mo-c.k2{box-shadow:none}
-.mo-c.pop{animation:mo-pop .12s}
+.mo-c.mo-tap{animation:mo-pop .12s}
 .mo-r.rev .mo-c{animation:mo-rev .4s calc(var(--i)*var(--pas)) both}
 .mo-r.non{animation:mo-non .35s}
 .mo-r.gagne .mo-c{animation:mo-saut .5s calc(var(--i)*60ms)}

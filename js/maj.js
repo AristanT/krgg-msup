@@ -4,12 +4,73 @@ export const MAJ = [
   {
     d: '2026-12-22',
     fr: {
+      t: 'Une todolist depuis le train',
+      p: [
+        'Train vers le front (page d’un hexagone Front) : en bas de la fenêtre, le bouton « Créer la todolist » transforme tout ce que le train emporte en todolist « Déplacer ».',
+        'Elle apparaît tout de suite sur la page Todolist et dans le salon Discord des todolists, avec les stockpiles où prendre les caisses.',
+        'Chacun y note ce qu’il a déplacé, sur le site ou sur Discord : on voit ce qu’il reste à charger.',
+        'Tout le monde peut en créer une ; seul un admin peut la modifier ou la supprimer.'
+      ]
+    },
+    en: {
+      t: 'A to-do list straight from the train',
+      p: [
+        'Train to the front (page of a Front hex): at the bottom of the window, the “Create the to-do list” button turns everything the train carries into a “Move” to-do list.',
+        'It shows up right away on the To-do lists page and in the Discord to-do channel, with the stockpiles to take the crates from.',
+        'Everyone notes there what they moved, on the site or on Discord: you can see what is left to load.',
+        'Anyone can create one; only an admin can edit or delete it.'
+      ]
+    },
+    zh: {
+      t: '从火车直接创建待办清单',
+      p: [
+        '火车运往前线（前线区域页面）：点窗口底部的“创建待办清单”，火车运载的全部物资会生成一个“调运”待办清单。',
+        '清单立即显示在待办清单页面和 Discord 待办清单频道，并注明从哪些仓库取货。',
+        '每个人都可以在网站或 Discord 上记录自己运送的数量，还剩什么要装一目了然。',
+        '所有成员都可以创建；只有管理员可以修改或删除。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-22',
+    fr: {
+      t: 'Stockpile all : ce qui manque se voit',
+      p: [
+        'Case « Objets à 0 » sur Stockpile all et sur chaque hexagone, pour voir aussi ce qu’on n’a plus.',
+        'Fond rouge vif quand un objet est sous 5 % d’un de ses objectifs, rouge sombre quand il est à 0 sans objectif.',
+        'Clic sur un objet : le nombre d’unités sous le nombre de caisses, et les stockpiles triés par nombre ou par type (Front, Midline, Backline, zone de farm).',
+        'Clic sur « À mettre à jour », en haut : ouvre le stockpile qui attend une saisie depuis le plus longtemps.'
+      ]
+    },
+    en: {
+      t: 'All stockpiles: see what is missing',
+      p: [
+        '“Items at 0” box on All stockpiles and on each hex, to also see what we have run out of.',
+        'Bright red background when an item is under 5% of one of its goals, dark red when it is at 0 with no goal.',
+        'Click an item: the number of units under the number of crates, and its stockpiles sorted by quantity or by type (Front, Midline, Backline, farm zone).',
+        'Click “To update”, at the top: opens the stockpile that has been waiting for an update the longest.'
+      ]
+    },
+    zh: {
+      t: '全部仓库：一眼看出缺什么',
+      p: [
+        '“全部仓库”和每个区域页面新增“数量为 0 的物品”选项，可以看到已经用完的物品。',
+        '低于任一目标 5% 的物品显示鲜红色背景；数量为 0 且没有目标的物品显示暗红色背景。',
+        '点击物品：箱数下方显示总个数，所在仓库可按数量或类型（前线、中线、后方、采集区）排序。',
+        '点击顶部的“待更新”：打开最久没有录入的仓库。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-22',
+    fr: {
       t: 'Le mot du jour et son classement',
       p: [
         'Un mini-jeu sur l’accueil : un nouveau mot à trouver chaque jour à minuit (heure de Paris), en 6 essais.',
         'Deux modes : Foxhole, avec des mots du jeu et du lexique, et Normal, avec des mots de tous les jours.',
         'Tout le monde a le même mot, traduit dans la langue que tu choisis : FR, EN ou 中文 (en pinyin). Elle est fixée après ton premier essai.',
-        'Dès que ta partie est finie : le classement du mode, par jour, par semaine et au total, et un résultat à coller sur Discord sans dévoiler le mot.'
+        'Dès que ta partie est finie : le classement du mode, par jour, par semaine et au total, et un résultat à coller sur Discord sans dévoiler le mot.',
+        'Chaque jour à midi (heure de Paris), le bot annonce sur Discord les mots et le classement de la veille.'
       ]
     },
     en: {
@@ -18,7 +79,8 @@ export const MAJ = [
         'A mini-game on the home page: a new word to find every day at midnight (Paris time), in 6 guesses.',
         'Two modes: Foxhole, with words from the game and our glossary, and Normal, with everyday words.',
         'Everyone gets the same word, translated into the language you choose: FR, EN or 中文 (in pinyin). It is locked after your first guess.',
-        'As soon as your game is over: the ranking for that mode, by day, by week and all time, and a result to paste on Discord without giving the word away.'
+        'As soon as your game is over: the ranking for that mode, by day, by week and all time, and a result to paste on Discord without giving the word away.',
+        'Every day at noon (Paris time), the bot announces yesterday’s words and ranking on Discord.'
       ]
     },
     zh: {
@@ -27,7 +89,8 @@ export const MAJ = [
         '主页上的小游戏：每天零点（巴黎时间）换一个新词，6 次机会猜出来。',
         '两种模式：Foxhole（游戏和词汇表里的词）和普通（日常用词）。',
         '所有人猜的是同一个词，按你选择的语言显示：FR、EN 或中文（用拼音输入）。第一次猜测后不能更改语言。',
-        '玩完后即可查看该模式的排行榜（今日、本周和总榜），还可以把结果复制到 Discord，不会泄露答案。'
+        '玩完后即可查看该模式的排行榜（今日、本周和总榜），还可以把结果复制到 Discord，不会泄露答案。',
+        '每天中午 12 点（巴黎时间），机器人会在 Discord 上公布前一天的词和排行榜。'
       ]
     }
   },

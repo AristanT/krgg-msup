@@ -33,6 +33,7 @@ ALIAS = {'FortLargeRadarPart': ['SC-3 Aerial Interceptor Array Parts']}
 # batiments qui ont un stockpile : leurs noms servent a lire l'en-tete de l'export
 BATIMENTS = ['StorageFacility', 'Seaport', 'AircraftDepot']
 SECTIONS = ['items', 'vehicules', 'vehicules', 'structures', 'structures']
+PAR_CAISSE = 3   # vehicules ou structures dans une caisse de la MPF (comme extraire_couts.py)
 HEAD = re.compile(r'X:\s*-?\d+(?:[.,]\d+)?\s*Y:\s*-?\d+(?:[.,]\d+)?\s*,\s*\d{4}\.\d{1,2}\.\d{1,2}-\d{1,2}\.\d{1,2}\.\d{1,2}\s*$')
 
 
@@ -209,8 +210,12 @@ def main():
             g = 'Vehicles' if SECTIONS[min(e['sec'], 4)] == 'vehicules' else 'Structures'
         f = d.get('FactionVariant') or ''
         fac = 'W' if f.endswith('Wardens') else 'C' if f.endswith('Colonials') else ''
-        row = IDD.get(c.lower()) or {}
-        q = (row.get('QuantityPerCrate') or 0) if (e['c'] and e['sec'] == 0) else 0
+        if not e['c']:
+            q = 0
+        elif e['sec'] == 0:
+            q = (IDD.get(c.lower()) or {}).get('QuantityPerCrate') or 0
+        else:  # vehicules et structures : 3 par caisse, plus le bonus du jeu (Falchion : 5) ; un avion est seul dans la sienne
+            q = 1 if c.startswith('Aircraft') else PAR_CAISSE + int(d.get('VehiclesPerCrateBonusQuantity') or 0)
         objets.append([c, 1 if e['c'] else 0, g, fac, q])
         if c not in used:
             used.append(c)
