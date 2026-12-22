@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Mini-jeu « Mot du jour » (accueil, js/mot.js) : vérifie data/mots.json et refait les listes d'essais acceptés data/mots/.
 
-  python3 outils/mots.py                       vérifie la liste des mots du jour (à lancer après chaque ajout)
+  python3 outils/mots.py                       vérifie la liste de départ (à lancer après chaque ajout)
   python3 outils/mots.py <fr.json> <en.json>   refait aussi data/mots/fr-4.txt … en-10.txt : index.json des paquets npm
                                                an-array-of-french-words et an-array-of-english-words (licence MIT)
 
-data/mots.json : une ligne par mot, [français, anglais, chinois, pinyin avec les tons]. L'ordre des lignes est l'ordre des jours
-depuis « debut » : on ajoute à la fin, on ne déplace ni ne retire une ligne (les jours suivants seraient décalés).
+data/mots.json : une ligne par mot, [français, anglais, chinois, pinyin avec les tons]. Liste de départ : le script Google la recopie une seule fois
+dans l'onglet « Mots » du Google Sheet (jours déjà joués dans l'ordre depuis « debut », la suite au hasard) ; ensuite les mots du jour se changent
+dans cet onglet, pas ici. Elle sert aussi à la démo (depuis la fin) et aux essais acceptés d'office.
 Règles : un seul mot, 4 à 10 lettres dans chaque langue (sans compter les accents), pinyin sans « ü » (absent du clavier).
 """
 import json
@@ -54,7 +55,7 @@ def verifier():
             if pb:
                 soucis += 1
                 print(f'{mode} n° {i} {ligne} -> {", ".join(pb)}')
-        print(f'{mode} : {len(data[mode])} mots, un par jour à partir du {data["debut"]}')
+        print(f'{mode} : {len(data[mode])} mots')
     return soucis
 
 

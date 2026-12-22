@@ -7,6 +7,7 @@ import { gas, clock, FakeDate } from './gas.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const MAP = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/map.json'), 'utf8'));
+export const MOTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/mots.json'), 'utf8'));
 export const WAR = 'https://war-service-live.foxholeservices.com/api';
 export const SITE = 'https://aristant.github.io/krgg-msup/';
 export const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
@@ -47,6 +48,7 @@ export function warApi(url) {
 // réseau du script Google simulé (UrlFetchApp) ; pushes vers le Worker gardés dans S.pushes
 export function fetchSync(url, o, S) {
   if (url === SITE + 'data/map.json') return { code: 200, body: MAP };
+  if (url === SITE + 'data/mots.json') return { code: 200, body: MOTS };
   if (url.startsWith(WAR)) { const r = warApi(url); return r ? { code: 200, body: r } : null; }
   if (url === LOGI_URL + '/google') { S.pushes.push(JSON.parse(o.payload)); return { code: 200, body: { ok: true, data: {} } }; }
   return null; // Discord et le reste : injoignables (le banc n'en a pas besoin)

@@ -570,6 +570,31 @@ function techMock(a, p, now) {
   throw new ApiError('unknown_action');
 }
 
+/* ---------- Démo : mot du jour (classement seulement : les mots viennent de data/mots.json). Une partie par mode et par jour, classement rendu
+   une fois la partie finie, points comme le script ; les parties des autres joueurs sont inventées, toujours les mêmes pour un jour donné ---------- */
+const MOT_DEMO = [['Kaelen', 'fr'], ['Vosk', 'en'], ['Mira', 'fr'], ['Dunmore', 'en'], ['Hadley', 'en'], ['Brann', 'fr'], ['Ysolde', 'fr'], ['Corvin', 'en'],
+  ['Talia', 'fr'], ['Renko', 'zh'], ['Osric', 'fr'], ['Lune', 'fr'], ['Petra', 'en'], ['Aldo', 'fr'], ['Sable', 'en']];
+function motMock(a, p) {
+  if (a !== 'motFin' && a !== 'motVoir') throw new ApiError('unknown_action');
+  const moi = me().pseudo, X = M.mots ||= {}, cle = d => [moi, p.mode, d].join('|'), lundi = p.day - (p.day + 3) % 7;
+  if (a === 'motFin') X[cle(p.day)] ||= { l: p.lg, g: p.g, f: p.ok ? 1 : 2 };
+  const mine = X[cle(p.day)];
+  if (!mine) return { mine: null };
+  // essais d'un joueur un jour donné : 1 à 6, 0 raté, null pas joué
+  const joue = (i, d) => {
+    const r = rng(d * 97 + i * 7919 + (p.mode === 'normal' ? 13 : 0)); r();
+    if (r() < 0.12 + (i % 4) * 0.13) return null;
+    const x = r();
+    return x < 0.06 ? 0 : x < 0.08 ? 1 : x < 0.2 ? 2 : x < 0.48 ? 3 : x < 0.76 ? 4 : x < 0.91 ? 5 : 6;
+  };
+  const autres = MOT_DEMO.map(([n, l], i) => ({ n, l, i })).filter(x => x.n !== moi), pt = n => (n ? 7 - n : 0), nb = x => (x.f === 1 ? x.g.length : 0);
+  const points = de => [...autres.map(x => { const s = [x.n, 0, 0, 0]; for (let d = de; d <= p.day; d++) { const n = joue(x.i, d); if (n) { s[1] += pt(n); s[2]++; } } return s; }),
+    Object.keys(X).filter(k => k.startsWith(moi + '|' + p.mode + '|') && +k.split('|')[2] >= de && +k.split('|')[2] <= p.day).reduce((s, k) => [moi, s[1] + pt(nb(X[k])), s[2] + (X[k].f === 1), 1], [moi, 0, 0, 1])]
+    .sort((x, y) => y[1] - x[1] || y[2] - x[2] || x[0].localeCompare(y[0]));
+  const jour = [...autres.map(x => [x.n, x.l, joue(x.i, p.day), 0]).filter(x => x[2] !== null), [moi, mine.l, nb(mine), 1]].sort((x, y) => (x[2] || 9) - (y[2] || 9));
+  return { mine, d: jour, w: points(lundi), t: points(p.day - 45) };
+}
+
 /* ---------- Démo : évènements (mêmes règles que le script : ceux de Discord en lecture seule, tout membre en ajoute sur le site,
    chacun modifie ou supprime les siens, un admin tous). Refaits toutes les 6 h pour rester autour d'aujourd'hui. ---------- */
 const EV_KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
@@ -657,6 +682,7 @@ async function mock(a, p) {
   if (String(a).startsWith('order')) { const out = orderMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('tech')) { const out = techMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('event')) { const out = eventMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('mot')) { const out = motMock(a, p); save(); return wait(out); }
   if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {

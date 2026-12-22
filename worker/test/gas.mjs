@@ -20,6 +20,14 @@ export function prng(seed) {
 }
 
 const norm = v => (typeof v === 'string' && v.charAt(0) === "'" ? v.slice(1) : v); // apostrophe devant : texte (invisible dans la cellule)
+// ss.auto (posé par un banc) : comme dans Sheets, un texte écrit dans une cellule qui n'est pas au format texte (@) devient une date (à minuit,
+// heure de Paris) ou VRAI/FAUX quand il y ressemble
+const day = (d, tz) => new Intl.DateTimeFormat('sv-SE', { timeZone: tz }).format(d);
+function cell(sh, c, v) {
+  if (!sh.ss.auto || sh.fmt[c] === '@' || typeof v !== 'string') return norm(v);
+  if (/^\d{4}-\d\d-\d\d$/.test(v)) return [1, 2].map(h => new FakeDate(Date.parse(v) - h * 36e5)).find(d => day(d, 'Europe/Paris') === v && day(d.getTime() - 1, 'Europe/Paris') !== v);
+  return /^(true|vrai)$/i.test(v) ? true : /^(false|faux)$/i.test(v) ? false : norm(v);
+}
 
 class Range {
   // sh.maxCols (posé par un banc : feuille réduite à la main) : au-delà, erreur comme dans Sheets
@@ -42,12 +50,13 @@ class Range {
     vals.forEach((row, i) => {
       const k = this.r - 1 + i;
       while (this.sh.rows.length <= k) this.sh.rows.push([]);
-      row.forEach((v, j) => { this.sh.rows[k][this.c - 1 + j] = norm(v); });
+      row.forEach((v, j) => { this.sh.rows[k][this.c - 1 + j] = cell(this.sh, this.c + j, v); });
     });
     return this;
   }
   setValue(v) { return this.setValues([[v]]); }
   setFontWeight() { return this; }
+  setNumberFormat(f) { for (let j = 0; j < this.nc; j++) this.sh.fmt[this.c + j] = f; return this; }   // gardé par colonne
   sort(col) {
     const part = this.sh.rows.slice(this.r - 1, this.r - 1 + this.nr);
     part.sort((a, b) => { const x = a[col - 1], y = b[col - 1]; return x < y ? -1 : x > y ? 1 : 0; });
@@ -57,15 +66,16 @@ class Range {
 }
 
 class Sheet {
-  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; }
+  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.fmt = {}; }
   getName() { return this.name; }
   setName(n) { this.name = n; return this; }
   getLastRow() { let n = this.rows.length; while (n > 0 && !(this.rows[n - 1] || []).some(v => v !== '' && v !== undefined && v !== null)) n--; return n; }
   getLastColumn() { let m = 0; this.rows.forEach(r => { for (let j = r.length; j > m; j--) if (r[j - 1] !== '' && r[j - 1] !== undefined && r[j - 1] !== null) { m = j; break; } }); return m; }
   getMaxColumns() { return this.maxCols || Math.max(26, this.getLastColumn()); }   // feuille neuve : 26 colonnes
+  getMaxRows() { return Math.max(1000, this.getLastRow()); }                       // et 1000 lignes
   insertColumnsAfter(c, n) { if (this.maxCols) this.maxCols += n; }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
-  appendRow(a) { const n = this.getLastRow(); this.rows.splice(n, this.rows.length - n, a.map(norm)); return this; }
+  appendRow(a) { const n = this.getLastRow(); this.rows.splice(n, this.rows.length - n, a.map((v, j) => cell(this, j + 1, v))); return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); }
   deleteRows(r, n) { this.rows.splice(r - 1, n); }
   insertColumnBefore(c) { this.rows.forEach(r => { while (r.length < c - 1) r.push(''); r.splice(c - 1, 0, ''); }); }
@@ -131,7 +141,7 @@ export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } =
       DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, s) => sha(alg, s),
       base64Encode: v => b64(v), base64EncodeWebSafe: v => b64(v, true),
-      formatDate: (d, tz, f) => { const x = new Date(d.getTime()); if (f !== 'yyyy-MM-dd HH:mm') throw new Error('format ' + f); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())} ${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}`; },
+      formatDate: (d, tz, f) => { if (f === 'yyyy-MM-dd') return day(d.getTime(), tz); const x = new Date(d.getTime()); if (f !== 'yyyy-MM-dd HH:mm') throw new Error('format ' + f); return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())} ${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}`; },
       sleep: () => {}
     },
     UrlFetchApp: { fetch: (url, o = {}) => {
@@ -174,8 +184,8 @@ export function gas(code, { fetchSync, label = 'gas', onLock, slides = false } =
       const out = fns.doPost({ postData: { contents: JSON.stringify(req) } });
       return JSON.parse(out.getContent());
     },
-    // GET sur l'adresse du script publié (doGet)
-    get(seed = 1) { const fns = context(prng(seed)); return JSON.parse(fns.doGet().getContent()); },
+    // GET sur l'adresse du script publié (doGet) ; p : paramètres de l'adresse
+    get(seed = 1, p = {}) { const fns = context(prng(seed)); return JSON.parse(fns.doGet({ parameter: p }).getContent()); },
     run(name, seed = 1, arg) { const fns = context(prng(seed)); return fns[name](arg); }
   };
 }
