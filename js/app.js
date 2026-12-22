@@ -935,7 +935,7 @@ const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 // coûts de production : toute la page est dans js/couts.js
 function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S.query, stock: stockOn() }); }
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
-function pageStock() { newsSig = newsKey(techNews()); SK.mount($('#view'), S.stock); techWarm(); }
+function pageStock() { newsSig = newsKey(techNews()); SK.mount($('#view'), { ...S.stock, pile: S.query.p || '' }); techWarm(); }
 // todolists (tous les membres) : toute la page est dans js/todo.js
 function pageTodo() { TD.mount($('#view'), S.query.l); }
 // Intel (alpha, tous les membres validés) : toute la page est dans js/intel.js
