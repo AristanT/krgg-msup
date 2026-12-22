@@ -6,7 +6,7 @@ export const MAJ = [
     fr: {
       t: 'Une todolist depuis le train',
       p: [
-        'Fenêtre « Train vers le front » d’un hexagone : le bouton « Créer la todolist » transforme tout ce que le train emporte en todolist « Déplacer ».',
+        'Train vers le front (page d’un hexagone Front) : en bas de la fenêtre, le bouton « Créer la todolist » transforme tout ce que le train emporte en todolist « Déplacer ».',
         'Elle apparaît tout de suite sur la page Todolist et dans le salon Discord des todolists, avec les stockpiles où prendre les caisses.',
         'Chacun y note ce qu’il a déplacé, sur le site ou sur Discord : on voit ce qu’il reste à charger.',
         'Tout le monde peut en créer une ; seul un admin peut la modifier ou la supprimer.'
@@ -15,7 +15,7 @@ export const MAJ = [
     en: {
       t: 'A to-do list straight from the train',
       p: [
-        '“Train to the front” window of a hex: the “Create the to-do list” button turns everything the train carries into a “Move” to-do list.',
+        'Train to the front (page of a Front hex): at the bottom of the window, the “Create the to-do list” button turns everything the train carries into a “Move” to-do list.',
         'It shows up right away on the To-do lists page and in the Discord to-do channel, with the stockpiles to take the crates from.',
         'Everyone notes there what they moved, on the site or on Discord: you can see what is left to load.',
         'Anyone can create one; only an admin can edit or delete it.'
@@ -24,7 +24,7 @@ export const MAJ = [
     zh: {
       t: '从火车直接创建待办清单',
       p: [
-        '区域页面的“火车运往前线”窗口：点“创建待办清单”，火车运载的全部物资会生成一个“调运”待办清单。',
+        '火车运往前线（前线区域页面）：点窗口底部的“创建待办清单”，火车运载的全部物资会生成一个“调运”待办清单。',
         '清单立即显示在待办清单页面和 Discord 待办清单频道，并注明从哪些仓库取货。',
         '每个人都可以在网站或 Discord 上记录自己运送的数量，还剩什么要装一目了然。',
         '所有成员都可以创建；只有管理员可以修改或删除。'
