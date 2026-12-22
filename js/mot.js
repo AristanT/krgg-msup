@@ -5,7 +5,7 @@
 // qui rend le classement du mode : jour, semaine et total ; le script ne le donne qu'à qui a fini sa partie du jour. La première partie reçue compte,
 // même jouée sur un autre appareil. Script Google pas à jour : mots de data/mots.json, sans classement.
 // data/mots.json : liste de départ du Sheet, mots de la démo et mots acceptés d'office (voir outils/mots.py).
-// data/mots/fr-5.txt… : mots acceptés comme essais, chargés seulement pendant une partie.
+// data/mots/fr-5.txt… : mots acceptés comme essais (dictionnaires entiers, refaits par outils/mots.py), chargés seulement pendant une partie.
 import { t, lang, dur, LANGS } from './i18n.js';
 import { call, isMock } from './api.js';
 import { burst } from './confetti.js';
@@ -65,7 +65,7 @@ const langues = w => LANGS.map(([k]) => k).filter(k => !w || cible(w, k).length 
 // mots acceptés d'office : tous les mots du jeu dans la langue (et les mots anglais du mode Foxhole en français), jargon du régiment
 const libre = (g, l) => M.jargon.includes(g) || MODES.some(m => M[m].some(x => lettres(x[l === 'en' ? 1 : 0]) === g)) || (l === 'fr' && M.foxhole.some(x => lettres(x[1]) === g));
 const dicos = {};
-const dico = (l, n) => dicos[l + n] ||= fetch(`data/mots/${l}-${n}.txt`).then(r => r.ok ? r.text() : Promise.reject(r.status)).catch(() => { delete dicos[l + n]; return ''; });
+const dico = (l, n) => dicos[l + n] ||= fetch(`data/mots/${l}-${n}.txt`, { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(r.status)).catch(() => { delete dicos[l + n]; return ''; });
 async function connu(g, l) {
   if (l === 'zh') return PINYIN.test(g) || g === W.c;
   if (g === W.c || libre(g, l)) return true;

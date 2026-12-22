@@ -1,0 +1,77 @@
+# Essais acceptés du mot du jour en français, en plus des dictionnaires : mots récents, jeux, argot, gentilés.
+# Un vrai mot est refusé : l'ajouter ici, dans la bonne partie, puis lancer « python3 outils/mots.py ». Accents permis ; un mot composé s'écrit sans tiret.
+# [noms] : le pluriel en « s » est ajouté tout seul ; [verbes] : infinitif en -er, conjugué tout seul ; [adjectifs] : féminin et pluriels ajoutés ; [autres] : tel quel.
+
+[noms]
+accrodunk achélème acromégale actuateur adware aérobus agaceur aggro aimeur aimeuse airsoft ajiste ajusture alleyoop amigo anniv antigang antigrippe
+antiroman antisexuel antitout antivaxx apeurement appeleur arabiste arcadien arcadienne argotier argotière aristarque arménoïde arrachure aspi asso
+auxerrois backend backline backup bagagerie baisade balançage balistite bambino bandeur barbeuc barbotte barje barriste battle battlepass bavasseur
+baveur bazardeur beatmaker béquilleux bergerette biff bigourdan bigourdane bikepark billage bisontin bisontine biterrois biterroise biturin blaireau
+blaze bleubite bobinard bobineau bogey bolonais bolonaise bolosse bombonne boucanerie bougonneur boulisme boumerang boutanche bouzouk braiement branch
+branque bressan bressane brief browser brumaille bruschetta buff builder burpee buzzer byronien byronienne cadène cafeteur caftage calbar calbute
+calcif camper canarien canarienne cantoche capuccino capybara caqueteuse carambar cardio casso castreur cata cauchois cauchoise causaliste céfran
+cercleux cernable certif chamallow changelog charrieur chatbot châtrage chatroom chawarma cheat cheater cheateur cheateuse cheese chétivité cheum
+chialerie chino chiraquien chorba choucard chouquet chouraveur clapette claqueur clopeur clubman collie cooldown copineur copineuse coquinet corfiote
+corgi coriacité cosméto cosplayer coudreuse couvrefeu coworker coworking crachoteux crackeur craft crampette cravatage cravatière cringe crit
+croisiste cronut crop crossover crossplay crush crypto cuissette culbuto daiquiri dashboard datacenter deadline deathmatch débrief debuff décapotage
+déchard décontract déducteur dégriffeur dégueu détourneur dev déveinard devops dispo doguin donjonneux doublard download draft dubstep eagle échoppage
+éclissage écoanxiété écoanxieux égrappeur égrenoir emmanchage emo emplâtrage enterreur épectase éphédrine épirote étrangéité exam exfemme exmari exo
+fake fanart fanfic farm farmer farmeur farmeuse fauteuse feat fenestron féria fichaise fichisme fight fighter filiste finissure firewall flank flex
+flexer flingage flouerie flow follow follower food foodtruck fortif fouillage fouillette fouterie frag fragger frétillard frisselis friturier frontend
+frontline frottin fullstack gagerie galéjeur galetouse galonnage galtouse game gamepad gameplay gank ganker gapençais gargot gazeur gazpacho gelato
+ghost gidien gidienne gif gisquette glandu glissance gniard goliath gongoriste gosseline goualeuse goulette graffito graineur granola grappa
+gratouille grelotteux grind grinder gueulette gueuloir gueusard gunpla gyroroue hack hackeur hagiologie hanteur happeur hater hawaiien hawaiienne
+headshot heal healer hérédo highline hippo hoodie hotfix hoverbike howitzer hymnaire hyperloop hypotaupe iglou imbittable impratique incel inquiéteur
+insta ismaïlien jacteur jaja jalmince jaspin jedi joypad jumpscare jungler jupière kasbah keuss keylogger kiff kiffeur kiffeuse kill killer killstreak
+kimchi ladder lag laitonnage lancinance laptop lardu larp lavabilité lego leitmotif lettrique licheur licheuse ligurien ligurienne link lisbonnin
+lisbonnine lithuanien loadout logothète looser loot loseur louchebem louf louloutte lourdois lunetteux lusitain lusitaine macchab macchiato macdo
+maïolique majorquin majorquine mandala manhwa manipe mariachi marrade masaï mastard mecton medic mentule merge messéance michto midlaner miniboss
+minorquin miraud miraude mirette mixtape mochi mocktail mod moddage modder moddeur modo molesquine mondiste monoroue morfalou morlingue mouilleuse
+moumoune mozza muchacho multiplace muscu nacho nautilus néoplastie newbie niébé nivation nodus nolife noob nuiteux obtusion oinj ordurerie ostéo otaku
+ouaterie outro overboard ozoneur pactiseur paddle padel padouan padouane pagailleux pairage palois paloise panamien panamienne pano panouille papet
+parentage pastaga pédomètre pépée perchage perchette perco perk pernod petzouille pharma phishing pianola piauleur piauleuse pilonneur ping piquouze
+pisan pisane plastoc playmate playoff podcaster poke polyphone pomperie popiste pornocrate poto poucette pouffement poufiasse poulaga primarisme
+proclivité progérie provax psilocybe pultrusion push putrescine queerness quercinois quizz quokka radoubeur ragga ramen random rank ranking ransomware
+ratisseur reboot recasable rectopexie reculage récup renaudeur reniflette repo repost reset respawn restau retiro reuf reum reup rhino ripeur roadmap
+robinson roguelike roguelite rongeage rookie roteur roteuse roupette rover rubaneur rusheur rusheuse salingue saliveur salueur samoan samoane samossa
+sandbox scénar schlag schnitzel scone scroll sécu senpai sergot séropo setball sétois sétoise setup seum shader shiba shihtzu shooter shop sista skill
+skimboard slackline slasher smic snap sneaker snipe snow soba socio solidago solognot solognote sopalin spammer spawn speedrun spermato spinoff spoil
+sprinkler sprite spyware squad staffie stalker stat stream streamer streameur streameuse strélitzia striker stuff sudo sulfonate supercross surmâle
+surpatte survenant swag swipe switch syrte talkie tapinage tarderie tarentin tarentine tarpé tasmanien tchetnik team teamer teameur tectite téléport
+tératome tévé thug tignard tikka tiktokeur tiktokeuse tissutier tonic topic toplaner tote toubab trailer traileur traileuse trap treizaine trèpe
+trimeur trimeuse tringlette triskèle trolleur trolleuse trouduc tuktuk tutorial tyrien tyrienne uber udon upcycling update upload urdu vagotomie
+valdôtain valdôtaine valideur vantelle vaporetto vélorution vélotaf vélotafeur vénézolan verrage versage vétyver visio vlogueur vlogueuse voxel
+voyoute wakesurf walkie warden webinar webtoon wesh wikipédien wingsuit woke wokisme wokiste workflow workout wrap yanqui yeshiva yonnais youtuber
+zérodéchet zest zézette zicmu zik zonzon zumba
+
+[verbes]
+aborner autogérer autotuner badauder bahuter baisouiller baluchonner bardasser barytonner benchmarker bicraver binger boostrer bouqueter boutiquer
+bringuer bruiner brumer bruncher buffer bugger buissonner busquer buvarder cadavériser calancher calencher caluger camber caper cartayer chatter
+cheater checker chiller chougner chromiser circuiter clasher clavarder cliquer coalescer cocarder cocoler compoter cosplayer coworker craboter crafter
+crinquer crusher curariser débloguer débraser débugger débuguer décabosser déclinquer déconjuguer deepfaker déloguer dépieuter dépoiler désadopter
+désaimer désangler désapeurer désenlaider disliker downloader dracher dunker éliciter emmailler emparadiser emphatiser enchrister encoconner
+encotonner enfouiller entrefermer exorbiter faker farauder farmer fataliser fighter flanker fleureter fleuronner flexer focuser follower fragger
+freestyler frencher fruiter gamifier genrer géotaguer googler googliser gosser gourmer grêler grinder hacker hashtaguer headshoter headshotter
+houiller hyper ischémier ivrogner ixer jachérer jaser jasser jogger jumper karchériser kicker killer kiter labéliser lagger laguer larmer layonner
+leader lettrer linker logger loguer longboarder looter ludifier lyriser mailer maléficier mégenrer mentaliser merger modder mondaniser morfaler
+morganer neiger nerfer niaiser nigauder outer paqueter photoshoper piffrer pimper pinçoter pinger pitcher pixelliser placoter pleuviner portager
+poulotter préférencer pugiler puller pusher putasser quizzer quotienter raciser raider rapiater réadopter réattaquer rebaiser rebloguer rebooter
+rebourrer recasser recliquer recogner redépecer réemballer réembarquer réencadrer réendosser réenterrer refactorer refumer regoûter relisser reloguer
+relourder renettoyer renoter reréserver resaper reseter resetter respawner retouper retuer ricasser rocher roublarder ruginer rusher sailler sampler
+scraper scroller shazamer silicoser skater skyper slacker slamer slammer sniper snowboarder spatuler spawner spinner spoiler sprinter stalker streamer
+stuffer surdouer surfer surjecter surpeupler swiper switcher tabouer tanker tchatcher tchatter teamer teaser tensoriser trivialiser troller tuner
+twitter uberiser unfollower unliker updater uploader uploder urbanifier urger vacher vaper vapocraquer vedettiser vélotafer vendiquer venter verglacer
+victimer videler violeter virailler virevousser vivisecter vloguer vulnérer wakeboarder yasser youtuber zéroter
+
+[adjectifs]
+broutant citérieur comblant confinant déshabité donnant embaumant embijouté embruiné emmouflé éversé foncedé fonsdé impollué imprononcé inaverti
+infranchi insurpassé masterisé overbooké serrant skillé suradapté swagé véner voletant
+
+[autres]
+adios adjas agrég aloha aprem askip balec balek bessif biribi bismillah bitches blackjack bluetooth bogoss boudu branding calmos check checks chill
+chouf cloc cooking covid covids crafting crari critter croa crossfit daily desktop ducon ethernet farming flexi gaming gangsta gelati ghosting glagla
+gnagna gnagnagna gold golri gothic grinding groovy hahaha hallelujah hamdoulah hanouka hehe hess hihi hihihi houla hourrah impec inchallah kawaii
+kedal kippour kpop lala longboard mazeltov mcdo mentoring mihauteur modding mouhaha nada namaste niet noobie nutête offline okay online osef ouaip
+ouep ouiche party pécho phoning plaf please plop pouet poum pristi prosit prrt pschit punches rapidos ratata reggaeton reich salam sanspareil shalom
+sorry spawning spinning splatch sriracha stalking stories story surfing tada tagada tarpin tchac tchin tchouk tchuss thanks trolling tsoin wahou
+wakeboard wallah walou wech wouah yalla yeah youhou youp youpla youplaboum zarma zbeul zorbing

@@ -1,5 +1,17 @@
-Listes d'essais acceptés du mini-jeu « Mot du jour » (fr-4.txt … en-10.txt), refaites par outils/mots.py
-(mots de 4 à 10 lettres, sans accents) à partir de deux paquets npm sous licence MIT :
+Listes d'essais acceptés du mini-jeu « Mot du jour » (fr-4.txt … en-10.txt), refaites par « python3 outils/mots.py refaire »
+(mots de 4 à 10 lettres, sans accents). Elles réunissent les mots ajoutés à la main (outils/mots-plus-fr.txt et mots-plus-en.txt)
+et ceux des dictionnaires libres suivants.
+
+Français (fr-*.txt) :
+- Dictionnaires orthographiques français, Olivier R. et les contributeurs de Dicollecte, https://grammalecte.net/ : version 7.5 « classique »
+  (paquet npm dictionary-fr 3.0.0) et version 7.0 « toutes variantes » (paquet Ubuntu hunspell-fr-comprehensive 7.0-1). Toutes les formes
+  de leurs mots ont été calculées. Licence Mozilla Public License 2.0, http://mozilla.org/MPL/2.0/ : ce qui en vient dans fr-*.txt reste
+  sous cette licence, et les fichiers d'origine sont aux adresses données dans outils/mots.py.
+
+Anglais (en-*.txt) :
+- SCOWL 2020.12.07, Copyright 2000-2018 by Kevin Atkinson, http://wordlist.aspell.net/ : avis et licences dans LICENCE-SCOWL.txt.
+
+Français et anglais, deux paquets npm sous licence MIT :
 - an-array-of-french-words 2.0.0, Copyright (c) 2016 Zeke Sikelianos <zeke@sikelianos.com>
 - an-array-of-english-words 2.0.0, Copyright (c) 2014 Zeke Sikelianos <zeke@sikelianos.com>
 

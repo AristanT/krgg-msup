@@ -1,0 +1,17 @@
+# Essais acceptés du mot du jour en anglais, en plus des dictionnaires : mots récents, jeux, internet.
+# Un vrai mot est refusé : l'ajouter ici, puis lancer « python3 outils/mots.py ». Écrire aussi le pluriel et les autres formes ; un mot composé s'écrit sans tiret.
+
+[autres]
+airsoft altcoin altcoins antivax antivaxxer athleisure backend backends backline backlines backlink backlinks bibimbap bingeable biohack biohacker
+biohacks bootcamp bootcamps bruh bulgogi catfished catfishing changelog changelogs chillwave clickbaity copypasta cosplayer cosplayers cosplaying
+coulda cronut cronuts crossfit dancefloor deadname deadnamed deadnames debuff debuffed debuffs doomscroll downvote downvoted downvotes edgelord esport
+esports everytime fanart fanfiction fangirl fangirls finna fintech freemium friendzone frontend frontends froyo gamepad gamepads geofence geofenced
+griefing hackathon hackathons hella hotfix hotfixes humblebrag hygge incel incels isekai jeggings kawaii kettlebell keychain keychains killstreak
+kitesurf kitesurfer kombucha kpop lifecycle lifecycles listicle listicles livecam livestream loadout loadouts makerspace manhwa mansplain mansplains
+manspread matcha matchas mecha memed microbiome midquel mixtape mixtapes mochi mochis motorsport nerf nerfed nerfing nerfs normie normies offboard
+onboarding onesie onesies otakus oughta passcode passcodes paywalled photobomb photobombs pilates playtest playtested playtester playtests ragequit
+respawn respawned respawner respawning respawns rewatch rewatched rewatches rewatching rideshare screencap screencaps screencast screengrab senpai
+setlist setlists shitpost shitposter shitposts shojo shonen shoulda sidehustle signup signups simping smishing speedrun speedruns stablecoin stan
+stanning stans stormwater subreddit subreddits supermoon synthwave tankettes teamkill teamkiller teamkills transphobe trenchline unfollow unfollows
+upcycle upcycled upcycling upvote upvoted upvotes vaporwave videogame videogames warfighter weeb weebs whatcha wishlist wishlists wokeism wokeist
+wokeness woulda yeet yeeted yeeting yeets youtuber youtubers zipline ziplined ziplines ziplining zumba
