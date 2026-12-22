@@ -1,6 +1,7 @@
 // Todolists : portage de la partie « Todolists » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
 // Créées par les admins (brouillon puis envoyée), vues et validées par tous les membres ; terminée quand tout est fait,
-// affichée encore 30 min puis masquée (gardée dans la base).
+// affichée encore 30 min puis masquée (gardée dans la base). Ajout du Worker (absent du script) : todoTrain, la todolist « Déplacer »
+// que tout membre crée depuis la fenêtre du train (js/convoi.js, demande d'Ari du 22 décembre 2026).
 // Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
@@ -10,6 +11,7 @@ import { scope } from './stock.js';
 
 const TODO_TYPES = ['craft', 'farm', 'move'];
 const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
+const TRAIN_MAX = 20;   // todolists créées d'un coup par un train : une par ville de départ, et par paquet de 80 objets
 export const TODO_SHOW_DONE = 30 * 6e4;
 const RETRY = 8;
 
@@ -64,6 +66,7 @@ export async function todo(env, c, a, req, now) {
     case 'todoStats': return todoStats(env, c, req, now);
     case 'todoValidate': return todoValidate(env, c, req, now);
     case 'todoUndo': return todoUndo(env, c, req, now);
+    case 'todoTrain': return todoTrain(env, c, req, now);
   }
   if (c.u.role !== 'admin') throw E('forbidden');
   switch (a) {
@@ -125,9 +128,8 @@ async function settle(d, x, vals, now) {
   }
 }
 
-async function todoSave(env, c, req, now) {
-  const type = String(req.type || '');
-  if (TODO_TYPES.indexOf(type) < 0) throw E('invalid_text');
+// contenu envoyé par le site, contrôlé : objets, titre, note, trajet ou lieu
+function content(type, req) {
   const rawL = Array.isArray(req.lines) ? req.lines : [];
   if (!rawL.length || rawL.length > 80) throw E('invalid_text');
   const seen = {};
@@ -149,12 +151,18 @@ async function todoSave(env, c, req, now) {
     from: type === 'move' ? todoPlace(req.from) : '', to: type === 'move' ? todoPlace(req.to) : '', place: type === 'farm' && req.place ? todoPlace(req.place) : ''
   };
   if (type === 'move' && v.from === v.to) throw E('invalid_text');
-  const d = db(env), u = c.u;
+  return { ...v, lines };
+}
+
+async function todoSave(env, c, req, now) {
+  const type = String(req.type || '');
+  if (TODO_TYPES.indexOf(type) < 0) throw E('invalid_text');
+  const v = content(type, req), d = db(env), u = c.u;
   for (let n = 0; ; n++) {
     let x, isNew = false;
     if (req.id) { x = await find(d, req.id); if (x.type !== type) throw E('invalid_text'); }
     else { x = { id: newId('T', now), type, state: 'draft', createdAt: now, createdBy: u.email, sentAt: 0, doneAt: 0, war: c.war.n, ver: 0 }; isNew = true; }
-    x.title = v.title; x.note = v.note; x.from = v.from; x.to = v.to; x.place = v.place; x.lines = lines;
+    Object.assign(x, v);
     x.updatedAt = now; x.updatedBy = u.email;
     if (req.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
     const vals = isNew ? [] : await valsOf(d, x.id);
@@ -164,6 +172,19 @@ async function todoSave(env, c, req, now) {
     if (w.meta && w.meta.changes) { x.ver++; return todoPub(x, vals, u, whoOf(c.names)); }
     if (n >= RETRY) throw E('busy');
   }
+}
+
+// train : { lists: [{ from, to, title, note, lines }] }, déplacements créés et envoyés tout de suite, tous ou aucun. Tout membre, comme la
+// fenêtre du train ; toujours de nouvelles todolists (jamais d'identifiant lu) : les modifier et les supprimer reste aux admins
+async function todoTrain(env, c, req, now) {
+  const L = Array.isArray(req.lists) ? req.lists : [];
+  if (!L.length || L.length > TRAIN_MAX) throw E('invalid_text');
+  const d = db(env), u = c.u;
+  // now + i : identifiants différents, et l'ordre du train gardé sur le site et dans le salon Discord
+  const made = L.map((l, i) => ({ id: newId('T', now + i), type: 'move', state: 'open', ...content('move', l || {}),
+    createdAt: now, createdBy: u.email, updatedAt: now, updatedBy: u.email, sentAt: now, doneAt: 0, war: c.war.n, ver: 0 }));
+  await d.batch(made.map(x => insertTodo(d, x)));
+  return made.map(x => todoPub(x, [], u, whoOf(c.names)));
 }
 
 async function todoDelete(env, c, req) {

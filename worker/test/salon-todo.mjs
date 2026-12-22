@@ -3,7 +3,8 @@
 // à la suite, limites de Discord (40 composants, 4 000 caractères, 10 volets), « Quand valider ? » en haut (craft, farm, déplacer),
 // clic Valider, commande déjà prise, fenêtres de saisie (nombre seulement : texte, 0, trop grand refusés), MPF ou Factory au choix,
 // farm en caisses déposées (gardé en ressource comme le site), déplacement, Annuler (10 min, sa validation seulement), todolist
-// modifiée entre-temps, todolist terminée (merci, retirée 30 min après), Cron qui ne repasse que si quelque chose a changé.
+// modifiée entre-temps, todolist terminée (merci, retirée 30 min après), Cron qui ne repasse que si quelque chose a changé ;
+// todolist « Déplacer » créée par un membre depuis la fenêtre du train (todoTrain), jusqu'au clic sur Discord.
 // Lancer : node worker/test/salon-todo.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
@@ -379,5 +380,62 @@ for (const id of ['T5', 'T6']) {
   assert.ok(m.length >= 10 && m.length <= 14, id + ' : ' + m.length + ' messages');
 }
 step(`deux todolists de 80 objets : ${msgsOf(/Grosse commande T5/).length} + ${msgsOf(/Grosse commande T6/).length} messages à la suite, envoyés en ${passes} passage${passes > 1 ? "s" : ""}, limites tenues`);
+
+/* 17. fenêtre du train (todoTrain) : un membre crée d'un coup ses deux déplacements (deux villes de départ), le site demande le salon
+   (todoSalon) : messages au bon endroit, dans l'ordre, puis déplacement noté depuis Discord */
+const sid = n => 'c0de'.repeat(15) + String(n).padStart(4, '0');
+for (const [n, key] of [[1, 'd:3001'], [2, 'd:1001'], [3, 'd:1002']]) await RAW.prepare('INSERT INTO sessions (h, ukey, at) VALUES (?, ?, ?)').bind(hex(await crypto.subtle.digest('SHA-256', enc(sid(n)))), key, Date.now()).run();
+const ARI = 1, KAELEN = 2;
+const api = async (n, action, p = {}) => (await worker.fetch(new Request('http://krgg-api.test/', { method: 'POST', body: JSON.stringify({ action, session: sid(n), ...p }) }), env)).json();
+const nLists = async () => (await sql('SELECT COUNT(*) AS n FROM todos'))[0].n;
+const AW = 'V:Deadlands|Abandoned Ward', lines = (from, n, q) => pool.slice(from, from + n).map(key => ({ key, n: q }));
+const train = [{ from: 'V:Reaching Trail|Brodytown', to: AW, title: 'Train → Abandoned Ward', note: 'À prendre dans : Public (300 caisses), 01 (100 caisses)', lines: lines(0, 20, 20) },
+  { from: 'V:Reaching Trail|Mousetrap', to: AW, title: 'Train → Abandoned Ward', note: 'À prendre dans : @everyone (260 caisses)', lines: lines(5, 13, 20) }];
+reset();
+const n0 = await nLists();
+r = await api(KAELEN, 'todoTrain', { lists: train });
+assert.ok(r.ok, JSON.stringify(r)); assert.equal(r.data.length, 2); assert.equal(await nLists(), n0 + 2);
+assert.deepEqual(r.data.map(x => [x.type, x.state, x.by, x.from, x.to, x.lines.length, x.vals.length]), [['move', 'open', 'Kaelen', train[0].from, AW, 20, 0], ['move', 'open', 'Kaelen', train[1].from, AW, 13, 0]]);
+assert.deepEqual(r.data[0].lines, train[0].lines, 'objets dans l’ordre des conteneurs');
+LIM('todoTrain');
+const made = r.data.map(x => x.id);
+assert.ok(made[0] < made[1]);
+assert.deepEqual((await api(ARI, 'todoList')).data.lists.filter(x => made.includes(x.id)).map(x => x.by), ['Kaelen', 'Kaelen'], 'visibles par tous sur le site');
+reset();
+r = await api(KAELEN, 'todoSalon');
+assert.ok(r.ok && r.data.sent >= 1, JSON.stringify(r));
+for (let k = 0; k < 6 && (await cron()).more; k++) reset();
+const tr = msgsOf(/Train → Abandoned Ward/), mine = id => tr.filter(m => JSON.stringify(body(m)).includes(':' + id + ':'));
+assert.equal(mine(made[0]).length, 2, '20 objets : 2 messages (10 volets au plus par message)'); assert.equal(mine(made[1]).length, 2);
+assert.deepEqual(ids().slice(ids().indexOf(tr[0])), tr, 'à la suite, dans l’ordre du train, en bas du salon');
+tr.forEach(m => { checkLimits(body(m)); assert.deepEqual(body(m).allowed_mentions, { parse: [] }, 'aucune mention'); });
+const trTop = top(body(tr[0])).split('\n');
+assert.match(trTop[0], /^## <:k_todo:\d+> Train → Abandoned Ward$/);
+assert.match(trTop[1], /^`▱{10}` \*\*0 %\*\* · 0 \/ 400 caisses déplacées$/);
+assert.match(trTop[2], /^-# Déplacer · Brodytown \\\(Reaching Trail\\\) › Abandoned Ward \\\(Deadlands\\\) · 20 objets · envoyée par Kaelen <t:\d+:R> · message 1 sur 2$/);
+assert.equal(trTop[3], '**Quand valider ?** Dès que les caisses sont déposées à l’arrivée.');
+assert.match(trTop[4], /^À prendre dans : Public \\\(300 caisses\\\), 01 \\\(100 caisses\\\)$/);
+const trCid = vols(body(tr[0]))[0].components[1].components[0].custom_id;
+await submit('2004', trCid, '20', { nick: 'Lou' });
+assert.deepEqual((await vals(made[0])).map(x => [x.line, x.q, x.pseudo]), [[train[0].lines[0].key, 20, 'Lou']]);
+step('fenêtre du train : un membre crée ses deux déplacements d’un coup, dans le salon tout de suite et dans l’ordre ; déplacement noté depuis Discord');
+
+/* 18. todoTrain : que des déplacements neufs, tous ou aucun ; modifier et supprimer restent aux admins ; pas un membre : refusé */
+const n1 = await nLists(), bad = async (lists, code, p = {}) => { const x = await api(KAELEN, 'todoTrain', { lists, ...p }); assert.equal(x.ok, false, JSON.stringify(x)); assert.equal(x.error, code, String(JSON.stringify(lists)).slice(0, 80)); };
+const one = train[0];
+for (const l of [undefined, [], {}, [null], ['x'], Array(21).fill(one), [{ ...one, lines: [] }], [{ ...one, lines: lines(0, 1, 5).concat(lines(0, 1, 6)) }], [{ ...one, lines: Array.from({ length: 81 }, (_, i) => ({ key: 'K' + i, n: 1 })) }],
+  [{ ...one, from: AW }], [{ ...one, from: 'H:Reaching Trail' }], [{ ...one, to: '' }], [{ ...one, title: 'T'.repeat(81) }], [{ ...one, note: 'n'.repeat(301) }]]) await bad(l, 'invalid_text');
+await bad([{ ...one, lines: [{ key: 'Cloth:c', n: 0 }] }], 'invalid_number');
+await bad([one, { ...one, from: AW }], 'invalid_text');   // la 2e est refusée : la 1re n'est pas créée
+assert.equal(await nLists(), n1, 'rien créé');
+r = await api(KAELEN, 'todoTrain', { id: made[0], lists: [{ ...one, id: made[0], type: 'craft', state: 'done', createdBy: 'd:3001' }] });
+assert.ok(r.ok && !made.includes(r.data[0].id)); assert.deepEqual([r.data[0].type, r.data[0].state, r.data[0].by], ['move', 'open', 'Kaelen'], 'identifiant, type, état et auteur envoyés : pas lus');
+assert.equal(await nLists(), n1 + 1); assert.equal((await vals(made[0])).length, 1, 'la première n’a pas bougé');
+for (const [a, p] of [['todoSave', { id: made[0], type: 'move', ...one, send: true }], ['todoSave', { type: 'move', ...one, send: true }], ['todoDelete', { id: made[0] }]]) assert.equal((await api(KAELEN, a, p)).error, 'forbidden', a + ' : admins seulement');
+await RAW.prepare("UPDATE meta SET v = ? WHERE k = 'users'").bind(JSON.stringify([['d:3001', 'Ari', 'admin'], ['d:1001', 'Kaelen', 'member'], ['d:1002', 'Recrue', 'pending']])).run();
+r = await api(3, 'todoTrain', { lists: train });
+assert.equal(r.ok, false); assert.equal(await nLists(), n1 + 1, 'compte pas validé : rien créé (' + r.error + ')');
+assert.ok((await api(ARI, 'todoDelete', { id: made[1] })).ok, 'un admin la supprime');
+step('todoTrain : trajets, objets, quantités et textes contrôlés, tout ou rien ; toujours une nouvelle todolist ; modifier et supprimer : admins ; compte pas validé refusé');
 
 console.log(`\n${ok} étapes, 0 échec`);

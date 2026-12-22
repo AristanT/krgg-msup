@@ -201,7 +201,8 @@ function ask({ title, text = '', input = null, ok = t('confirm.ok'), danger = fa
     (inp || $('[data-a="1"]', w)).focus();
     const done = v => { w.remove(); res(v); };
     w.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) done(a.dataset.a === '1' ? (inp ? inp.value.trim() : true) : null); else if (e.target === w) done(null); });
-    w.addEventListener('keydown', e => { if (e.key === 'Escape') done(null); if (e.key === 'Enter' && inp) done(inp.value.trim()); });
+    // Échap : ferme la question seulement, pas la fenêtre d'où elle vient (train…)
+    w.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } if (e.key === 'Enter' && inp) done(inp.value.trim()); });
   });
 }
 const langsHTML = () => `<div class="langs" role="group" aria-label="Langue">${LANGS.map(([k, l]) => `<button data-l="${k}" class="${k === lang() ? 'on' : ''}" aria-pressed="${k === lang()}">${l}</button>`).join('')}</div>`;
@@ -247,7 +248,7 @@ async function boot() {
   catch (e) { document.body.textContent = 'KRGG HOME : data/map.json'; return; }
   if (isMock()) initMock(S.meta);
   SK.init({ meta: S.meta, toast, ask, bindTips, demoBar, onData: stockData, me: () => S.user && S.user.pseudo, todoRows: TD.xlsxRows, todoStats: TD.statRows, techNews });
-  CV.init({ toast, bindTips });
+  CV.init({ toast, bindTips, todoTrain: TD.fromTrain });
   AR.init({ toast, bindTips });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });

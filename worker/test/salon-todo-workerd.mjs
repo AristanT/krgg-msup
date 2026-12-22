@@ -1,6 +1,7 @@
 // Salon Discord des todolists dans workerd (le moteur de Cloudflare) avec une vraie base D1 locale : données du site (stock.json,
 // couts.json) chargées par le Worker, requêtes du passage (empreinte, todolists envoyées et terminées), clic Valider signé,
-// fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping. API Discord simulée par un petit serveur local.
+// fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping, puis todolists « Déplacer » créées par un membre
+// depuis la fenêtre du train (todoTrain, 20 à la fois). API Discord simulée par un petit serveur local.
 // Lancer : node worker/test/salon-todo-workerd.mjs
 import assert from 'node:assert/strict';
 import { flat } from './volets.mjs';
@@ -110,9 +111,32 @@ try {
   await cron();
   assert.equal(D.calls.filter(c => c.includes('/channels/')).length, 0, 'Cron calme : rien de changé');
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 9); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
+  assert.equal(ping.data.rev, 10); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
   assert.ok(!JSON.stringify(ping).includes('jeton'));
   step('Annuler dans workerd ; Cron calme ensuite (aucun message touché) ; /ping : salon des todolists prêt, sans valeur secrète');
+
+  /* 6. fenêtre du train : un membre crée deux déplacements d'un coup, le site demande le salon ; un trajet refusé dans le lot : rien créé */
+  const sid = 'c0de'.repeat(16), AW = 'V:Deadlands|Abandoned Ward';
+  await q(`INSERT INTO sessions (h, ukey, at) VALUES ('${hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sid)))}', 'd:1001', ${Date.now()})`);
+  await q(`UPDATE meta SET v = '${JSON.stringify([['d:3001', 'Ari', 'admin'], ['d:1001', 'Kaelen', 'member']])}' WHERE k = 'users'`);
+  const api = async (action, p2 = {}) => (await fetch(mf.url + '/', { method: 'POST', body: JSON.stringify({ action, session: sid, ...p2 }) })).json();
+  const l1 = { from: 'V:Reaching Trail|Brodytown', to: AW, title: 'Train → Abandoned Ward', note: 'À prendre dans : Public (40 caisses)', lines: [{ key: 'RifleAmmo:c', n: 30 }, { key: 'GasMaskFilter:c', n: 10 }] };
+  const l2 = { ...l1, from: 'V:Reaching Trail|Mousetrap', lines: [{ key: 'Cloth:c', n: 60 }] };
+  let a = await api('todoTrain', { lists: [l1, { ...l2, from: AW }] });
+  assert.equal(a.ok, false); assert.equal(a.error, 'invalid_text');
+  assert.deepEqual(await q('SELECT COUNT(*) AS n FROM todos'), [{ n: 1 }], 'rien créé');
+  a = await api('todoTrain', { lists: [l1, l2] });
+  assert.ok(a.ok, JSON.stringify(a)); assert.deepEqual(a.data.map(x => [x.by, x.state, x.lines.length]), [['Kaelen', 'open', 2], ['Kaelen', 'open', 1]]);
+  const made = a.data.map(x => x.id);
+  assert.deepEqual(await api('todoSalon'), { ok: true, data: { queued: true } });
+  await waitFor(() => D.order.filter(id => /Train → Abandoned Ward/.test(top(id))).length === 2, 'les deux déplacements dans le salon');
+  const tr = D.order.filter(id => /Train → Abandoned Ward/.test(top(id)));
+  assert.deepEqual(tr.map(id => top(id).split('\n')[1]), ['`▱▱▱▱▱▱▱▱▱▱` **0 %** · 0 / 40 caisses déplacées', '`▱▱▱▱▱▱▱▱▱▱` **0 %** · 0 / 60 caisses déplacées']);
+  assert.ok(top(tr[0]).includes('Brodytown') && top(tr[1]).includes('Mousetrap'));
+  assert.equal((await api('todoDelete', { id: made[0] })).error, 'forbidden');
+  a = await api('todoTrain', { lists: Array(20).fill(l1) });
+  assert.ok(a.ok && a.data.length === 20 && new Set(a.data.map(x => x.id)).size === 20, '20 todolists à la fois (vraie D1, un seul envoi groupé)');
+  step('fenêtre du train dans workerd : deux déplacements créés d’un coup par un membre, dans le salon tout de suite ; un trajet refusé : rien créé ; 20 à la fois');
 } finally {
   await mf.stop();
   srv.close();
