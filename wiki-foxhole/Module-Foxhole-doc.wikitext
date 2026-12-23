@@ -1,0 +1,20 @@
+Ce module affiche les fiches du jeu Foxhole : véhicules, objets et structures, en français, anglais et allemand.
+
+== Utilisation ==
+Une page contient une seule ligne. Le nom est toujours le nom anglais du jeu.
+* Fiche : <code><nowiki>{{#invoke:Foxhole|fiche|Silverhand - Mk. IV|lang=fr}}</nowiki></code>
+* Catalogue : <code><nowiki>{{#invoke:Foxhole|liste|vehicules|lang=fr}}</nowiki></code> (ou <code>objets</code>, <code>structures</code>)
+La barre de menu, le titre et la description pour les moteurs de recherche sont ajoutés tout seuls.
+
+== Chiffres ==
+Les chiffres viennent des données brutes du [https://foxhole.wiki.gg wiki officiel de Foxhole] (CC BY-NC-SA 4.0). Ils ne se corrigent pas à la main : ils sont remplacés en bloc à chaque mise à jour du jeu.
+* [[Module:Foxhole/vehicules]], [[Module:Foxhole/objets]], [[Module:Foxhole/structures]] : chiffres
+* [[Module:Foxhole/recettes]] : fabrication
+* [[Module:Foxhole/degats]] : résistances, pour les coups pour détruire
+* [[Module:Foxhole/noms]] : noms français et allemands
+* [[Module:Foxhole/icones]] : icônes
+* [[Module:Foxhole/textes]] : tous les mots affichés, dans les trois langues
+* [[Module:Foxhole/styles.css]] : apparence
+
+== Mettre à jour ==
+Le script d'import et son mode d'emploi sont dans le dossier <code>wiki-foxhole</code> du dépôt du régiment.
