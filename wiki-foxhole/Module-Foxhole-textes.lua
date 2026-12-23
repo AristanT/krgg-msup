@@ -53,7 +53,7 @@ p.fr = {
 	engine = 'Moteur', wing = 'Ailes', tail = 'Queue', fuselage = 'Fuselage',
 	repair = 'Réparation complète', mines = 'Déclenche',
 	-- Coups pour détruire
-	hits = 'Coups pour détruire', hitsPen = 'Tirs qui percent le blindage', hitsDis = 'Hors service : %s', hitsNone = 'Aucune arme courante n\'en vient à bout.',
+	hits = 'Coups pour détruire', hitsPen = 'Tirs qui percent le blindage', hitsDis = 'Hors service : %s', hitsTrench = 'En tranchée : %s', hitsNone = 'Aucune arme courante n\'en vient à bout.',
 	-- Logistique
 	logistics = 'Logistique', size = 'Taille emballée', stored = 'Stockage', crate = 'Caisse', perCrate = '%s par caisse',
 	slots = 'Cases d\'inventaire', fuel = 'Réservoir', burn = 'Consommation', water = 'Vitesse sur l\'eau', boost = 'Vitesse en boost',
@@ -107,7 +107,7 @@ p.en = {
 	perHit = '%s%% per hit',
 	engine = 'Engine', wing = 'Wings', tail = 'Tail', fuselage = 'Fuselage',
 	repair = 'Full repair', mines = 'Sets off',
-	hits = 'Hits to destroy', hitsPen = 'Hits that penetrate the armour', hitsDis = 'Disabled: %s', hitsNone = 'No common weapon can destroy it.',
+	hits = 'Hits to destroy', hitsPen = 'Hits that penetrate the armour', hitsDis = 'Disabled: %s', hitsTrench = 'In a trench: %s', hitsNone = 'No common weapon can destroy it.',
 	logistics = 'Logistics', size = 'Package size', stored = 'Storage', crate = 'Crate', perCrate = '%s per crate',
 	slots = 'Inventory slots', fuel = 'Fuel tank', burn = 'Consumption', water = 'Speed on water', boost = 'Boosted speed',
 	dive = 'Submerged speed', tow = 'Can tow', towed = 'Towed weight', intel = 'Intel radius', jam = 'Jamming radius',
@@ -158,7 +158,7 @@ p.de = {
 	perHit = '%s %% pro Treffer',
 	engine = 'Motor', wing = 'Tragflächen', tail = 'Heck', fuselage = 'Rumpf',
 	repair = 'Volle Reparatur', mines = 'Löst aus',
-	hits = 'Treffer bis zur Zerstörung', hitsPen = 'Treffer, die durchschlagen', hitsDis = 'Außer Gefecht: %s', hitsNone = 'Keine übliche Waffe zerstört es.',
+	hits = 'Treffer bis zur Zerstörung', hitsPen = 'Treffer, die durchschlagen', hitsDis = 'Außer Gefecht: %s', hitsTrench = 'Im Graben: %s', hitsNone = 'Keine übliche Waffe zerstört es.',
 	logistics = 'Logistik', size = 'Verpackungsgröße', stored = 'Lagerung', crate = 'Kiste', perCrate = '%s pro Kiste',
 	slots = 'Inventarplätze', fuel = 'Tank', burn = 'Verbrauch', water = 'Tempo im Wasser', boost = 'Tempo mit Boost',
 	dive = 'Tempo getaucht', tow = 'Kann ziehen', towed = 'Zuggewicht', intel = 'Aufklärungsradius', jam = 'Störradius',

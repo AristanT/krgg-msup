@@ -237,7 +237,9 @@ local function hitsCard(parent, rows, kind)
 		local vals, worst = {}, 0
 		for _, c in ipairs(cols) do
 			local m = D.resist[a.t] and D.resist[a.t][c.arm]
-			local s, h = hitRange(c.hp, a, m)
+			local s, h
+			-- Une charge de sape démonte d'un coup ce qui se démonte à la clé
+			if a.w and c.wr then s, h = '1', 1 else s, h = hitRange(c.hp, a, m) end
 			vals[#vals + 1] = { c, s, m, h }
 			if h then worst = math.max(worst, h) end
 		end
@@ -260,6 +262,9 @@ local function hitsCard(parent, rows, kind)
 				if x[1].dis and x[4] and x[4] > 1 then
 					local s = hitRange(x[1].hp * (100 - x[1].dis) / 100, a, x[3])
 					if s then v:tag('span'):addClass('kj-hit-d'):wikitext(string.format(t.hitsDis, s)) end
+				elseif x[1].hpt then
+					local s = hitRange(x[1].hpt, a, x[3])
+					if s then v:tag('span'):addClass('kj-hit-d'):wikitext(string.format(t.hitsTrench, s)) end
 				end
 			end
 		end
@@ -833,8 +838,8 @@ local function structure(root, key)
 		end
 	end
 	local cols = {}
-	for _, r in ipairs(rs) do cols[#cols + 1] = { hp = r.hp, arm = r.arm, short = level(r) } end
-	if #cols <= 3 then hitsCard(root, cols, 'structure') end
+	for _, r in ipairs(rs) do cols[#cols + 1] = { hp = r.hp, hpt = r.hpt, arm = r.arm, wr = r.wr, short = level(r) } end
+	hitsCard(root, cols, 'structure')
 
 	-- Ce que le bâtiment fabrique
 	local outs = recipes(function (r) return r.s == key end)
@@ -868,7 +873,7 @@ local function wrap(frame, root, seo)
 	local css = frame:extensionTag('templatestyles', '', { src = ROOT .. 'styles.css' })
 	local head = ''
 	if not frame.args.nu then
-		head = frame:expandTemplate { title = 'Barre Foxhole', args = { lang = lang, fr = seo.pages.fr, en = seo.pages.en, de = seo.pages.de } }
+		head = frame:expandTemplate { title = 'Pleine page' } .. frame:expandTemplate { title = 'Barre Foxhole', args = { lang = lang, fr = seo.pages.fr, en = seo.pages.en, de = seo.pages.de } }
 		frame:callParserFunction('#seo', {
 			title = seo.title .. ' · KRGG Wiki',
 			description = seo.description,

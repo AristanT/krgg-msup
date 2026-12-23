@@ -132,6 +132,8 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 `.trim().split('\n').reduce((o, l) => { const [en, fr, de] = l.split('|'); o[en] = { fr, de }; return o; }, {});
 
 	/* ---------- Armes du tableau « Coups pour détruire », par sorte de cible ---------- */
+	// Charges qui démontent d'un coup une structure démontable à la clé (Module:StructureHealthDataRow du wiki officiel)
+	const SAPE = ['Alligator Charge', "Hydra's Whisper"];
 	const TIRS = {
 		char: ['20mm', '30mm', '40mm', '68mm', '75mm', '94.5mm', 'AP⧸RPG', 'ARC⧸RPG', 'RPG', 'Ignifist 30', 'Anti-Tank Sticky Bomb', 'B2 Varsi Anti-Tank Grenade', 'BF5 White Ash Flask Grenade', 'Abisme AT-99 Mine'],
 		leger: ['7.62mm', '7.92mm', '12.7mm', '14.5mm', '20mm', '30mm', '40mm', '68mm', 'RPG', 'ARC⧸RPG', 'Mammon 91-b', 'Anti-Tank Sticky Bomb', "Crow's Foot Mine"],
@@ -370,7 +372,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 			const variante = r.name.replace(/\s*\(Tier \d\)$/, '');
 			return {
 				n: r.name.replace(/^Deployed /, ''), l: niveau ? +niveau : undefined, k: !seul && niveau && variante !== r.page_name ? variante : undefined,
-				y: r.type || undefined, ch: r.ChassisName || undefined, f: r.faction || undefined, hp: pv, hpt: n(r['structure hp entrenched']), arm: r['armour type'] || undefined, rep: reparer(+pv, +r.repair),
+				y: r.type || undefined, ch: r.ChassisName || undefined, f: r.faction || undefined, hp: pv, hpt: n(r['structure hp entrenched']), wr: r.wrenchable === 'Yes' || undefined, arm: r['armour type'] || undefined, rep: reparer(+pv, +r.repair),
 				ba: n(r['build amount']), bm: ref(r['build material']), bw: r['built with'] && nk(r['built with']) !== nk(r['build material']) ? ref(r['built with']) : undefined,
 				ai: n(r['ai range']), ret: n(r['retaliation range']), in1: n(r['intel range']), int: r['intel type'] || undefined, slots: n(r.slots), mnt: n(r['maintenance amount']),
 				ds: n(r['decay start']), dd: n(r['decay duration']), hh: n(r['husk hp']), fc: n(r.fuelcap), ft: ref(r.fueltype), a: w.a, corr: w.corr,
@@ -421,7 +423,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		});
 		const tirs = {};
 		Object.entries(TIRS).forEach(([k, l]) => {
-			tirs[k] = l.map(x => { const key = ref(x), o = objets[key]; return o && o.d ? { k: key, d: o.d, t: o.dt, g: o.rng } : null; }).filter(Boolean);
+			tirs[k] = l.map(x => { const key = ref(x), o = objets[key]; return o && o.d ? { k: key, d: o.d, t: o.dt, g: o.rng, w: SAPE.includes(x) || undefined } : null; }).filter(Boolean);
 			if (tirs[k].length < l.length) rapport.inconnus.push('tirs ' + k + ' : ' + l.filter(x => !(objets[ref(x)] || {}).d).join(', '));
 		});
 
