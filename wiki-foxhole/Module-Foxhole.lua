@@ -565,7 +565,7 @@ local function armsHeight(arms)
 	for _, a in ipairs(arms or {}) do
 		local n = 0
 		for _, k in ipairs { 'hv', 'x', 'xs', 'r', 'm', 'c', 'ft', 't', 'am', 'ha' } do n = n + (a[k] and 1 or 0) end
-		h = h + 70 + 55 * math.ceil((n + 1) / 4)
+		h = h + 66 + 50 * math.ceil((n + 1) / 4)
 	end
 	return h > 0 and h + 80 or 0
 end
