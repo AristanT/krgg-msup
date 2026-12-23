@@ -6,7 +6,8 @@
  *   p.lancer();           // écrit en arrière-plan ; p.suivi montre l'avancement, p.arreter() arrête
  *   await p.verifier();   // après coup : pages absentes, erreurs de script, images manquantes
  *
- * images  : [{ nom: 'X.png', url | contenu, texte }]         envoyées si elles n'existent pas encore
+ * images  : [{ nom: 'X.png', url | contenu, texte }]         envoyées si elles n'existent pas encore ;
+ *           force: true envoie aussi un fichier dont le nom a déjà servi puis été supprimé
  * modules : [{ titre, texte, modele }]                        créés ou remplacés si le texte a changé
  * pages   : [{ titre, texte }]                                créées ; une page qui existe déjà n'est jamais touchée
  * L'ordre est celui des listes : images, modules, puis pages. Relancer reprend là où c'était arrêté.
@@ -79,7 +80,7 @@ window.FoxPublier = lot => {
 				b = await x.blob();
 				if (!x.ok || !/^image\//.test(b.type)) throw new Error('image illisible : ' + i.url);
 			}
-			const j = await ecrire({ action: 'upload', filename: i.nom, text: i.texte, comment: resume }, b);
+			const j = await ecrire({ action: 'upload', filename: i.nom, text: i.texte, comment: resume, ...(i.force ? { ignorewarnings: '1' } : {}) }, b);
 			const w = j.upload.warnings;
 			if (j.upload.result !== 'Success') throw new Error('envoi refusé : ' + JSON.stringify(w || j.upload.result));
 			return 'cree';
