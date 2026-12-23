@@ -50,7 +50,7 @@ p.fr = {
 	track = 'Perte des chenilles', tank = 'Fuite du réservoir', turret = 'Panne de tourelle', turret2 = 'Panne de 2e arme',
 	perHit = '%s %% par coup',
 	engine = 'Moteur', wing = 'Ailes', tail = 'Queue', fuselage = 'Fuselage',
-	repair = 'Réparation complète', mines = 'Fait exploser',
+	repair = 'Réparation complète', mines = 'Déclenche',
 	-- Coups pour détruire
 	hits = 'Coups pour détruire', hitsPen = 'Tirs qui percent le blindage', hitsDis = 'Hors service : %s', hitsNone = 'Aucune arme courante n\'en vient à bout.',
 	-- Logistique
@@ -59,7 +59,7 @@ p.fr = {
 	dive = 'Vitesse en plongée', tow = 'Peut tracter', towed = 'Poids à tracter', intel = 'Rayon de renseignement', jam = 'Rayon de brouillage',
 	intelAnchored = 'Renseignement à l\'ancre', intelType = { ground = 'au sol', air = 'en l\'air', all = 'au sol et en l\'air' },
 	snow = 'Insensible à la neige',
-	family = 'Même famille',
+	family = 'Même famille', upgrades = 'Transformations',
 	-- Objets
 	details = 'Détails', ammo = 'Munition', slot = 'Emplacement', mode = 'Mode de tir', fuze = 'Détonation', packable = 'Mise en caisse',
 	pallet = 'Par palette', weightWorn = 'Poids porté', degrades = 'Use le blindage',
@@ -111,7 +111,7 @@ p.en = {
 	dive = 'Submerged speed', tow = 'Can tow', towed = 'Towed weight', intel = 'Intel radius', jam = 'Jamming radius',
 	intelAnchored = 'Intel at anchor', intelType = { ground = 'ground', air = 'air', all = 'ground and air' },
 	snow = 'Immune to snow',
-	family = 'Same family',
+	family = 'Same family', upgrades = 'Upgrades',
 	details = 'Details', ammo = 'Ammo', slot = 'Slot', mode = 'Firing mode', fuze = 'Fuze', packable = 'Crating',
 	pallet = 'Per pallet', weightWorn = 'Weight when worn', degrades = 'Wears armour down',
 	byTarget = 'Damage by target', byTargetNote = 'Per hit',
@@ -161,7 +161,7 @@ p.de = {
 	dive = 'Tempo getaucht', tow = 'Kann ziehen', towed = 'Zuggewicht', intel = 'Aufklärungsradius', jam = 'Störradius',
 	intelAnchored = 'Aufklärung vor Anker', intelType = { ground = 'am Boden', air = 'in der Luft', all = 'am Boden und in der Luft' },
 	snow = 'Unempfindlich gegen Schnee',
-	family = 'Gleiche Familie',
+	family = 'Gleiche Familie', upgrades = 'Umbauten',
 	details = 'Details', ammo = 'Munition', slot = 'Ausrüstungsplatz', mode = 'Feuermodus', fuze = 'Zünder', packable = 'In Kisten',
 	pallet = 'Pro Palette', weightWorn = 'Gewicht am Körper', degrades = 'Nutzt Panzerung ab',
 	byTarget = 'Schaden nach Ziel', byTargetNote = 'Pro Treffer',

@@ -119,7 +119,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 
 	/* ---------- Armes du tableau « Coups pour détruire », par sorte de cible ---------- */
 	const TIRS = {
-		char: ['20mm', '30mm', '40mm', '68mm', '75mm', '94.5mm', 'AP⧸RPG', 'ARC⧸RPG', 'RPG', 'Ignifist 30', 'Anti-Tank Sticky Bomb', 'B2 Varsi Anti-Tank Grenade', 'BF5 White Ash Flask Grenade', 'Abisme AT-99 Mine', '120mm'],
+		char: ['20mm', '30mm', '40mm', '68mm', '75mm', '94.5mm', 'AP⧸RPG', 'ARC⧸RPG', 'RPG', 'Ignifist 30', 'Anti-Tank Sticky Bomb', 'B2 Varsi Anti-Tank Grenade', 'BF5 White Ash Flask Grenade', 'Abisme AT-99 Mine'],
 		leger: ['7.62mm', '7.92mm', '12.7mm', '14.5mm', '20mm', '30mm', '40mm', '68mm', 'RPG', 'ARC⧸RPG', 'Mammon 91-b', 'Anti-Tank Sticky Bomb', "Crow's Foot Mine"],
 		avion: ['7.62mm', '7.92mm', '12.7mm', '14.5mm', '20mm', '40mm', '950-70b Anti-Aircraft Shell', '120mm', 'RPG'],
 		navire: ['20mm', '30mm', '40mm', '68mm', '75mm', '94.5mm', '120mm', '150mm', 'RPG', 'ARC⧸RPG', 'Moray Torpedo', 'Tenta Torpedo', 'Quillback Torpedo', 'E681-B Hullbreaker Mine', 'Model-7 “Evie”'],

@@ -266,6 +266,32 @@ local function recipe(parent, r, showOut, fac)
 	if meta[1] then box:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
 end
 
+-- La même, vue du résultat : ce qu'on obtient, où, et avec quoi
+local function outcome(parent, r, place, skipVehicle)
+	local box = parent:tag('div'):addClass('kj-rec')
+	local head = box:tag('div'):addClass('kj-rec-h')
+	iconBox(head, r.o, 34)
+	head:tag('span'):addClass('kj-rec-s'):wikitext(link(r.o))
+	if place then head:tag('span'):addClass('kj-rec-c'):wikitext(link(r.s) .. (r.c and ', ' .. term(r.c) or '')) end
+	local parts = box:tag('div'):addClass('kj-parts')
+	if r.v and not skipVehicle then part(parts, 1, nil, r.v) end
+	if r.k then part(parts, r.kq or 1, nil, r.k) end
+	for _, i in ipairs(list(r.i)) do part(parts, i[2], i[3], i[1]) end
+	local meta = {}
+	if r.u == 'L' then
+		meta[1] = num(r.q) .. ' L'
+	elseif r.u then
+		meta[1] = num(r.q) .. ' ' .. r.u
+	elseif r.q then
+		meta[1] = num(r.q) .. ' ' .. t.units
+	end
+	if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
+	if r.t then meta[#meta + 1] = duration(r.t) end
+	if r.w then meta[#meta + 1] = string.format(t.power, num(r.w)) end
+	if r.m then meta[#meta + 1] = t.mpf end
+	if meta[1] then box:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
+end
+
 local function recipes(filter)
 	local out = {}
 	for _, r in ipairs(mw.loadData(ROOT .. 'recettes').recettes) do
@@ -294,7 +320,7 @@ local function usedCard(parent, key)
 		table.insert(groups[place], { out, q })
 	end
 	for _, r in ipairs(mw.loadData(ROOT .. 'recettes').recettes) do
-		if r.v == key or r.k == key then add(r.s, r.o, r.v and 1 or r.kq) end
+		if r.k == key then add(r.s, r.o, r.kq) end
 		for _, i in ipairs(list(r.i)) do
 			if i[1] == key then add(r.s, r.o, i[2]) end
 		end
@@ -529,12 +555,19 @@ local function vehicle(root, key)
 	push(logi, t.jam, r.jam and num(r.jam) .. ' m')
 	push(logi, t.snow, r.snow and t.yes)
 	if logi[1] then rows(card(right, t.logistics), logi) end
-	familyCard(right, key, r)
+	if r.base then
+		familyCard(right, key, r)
+	else
+		local ups = recipes(function (x) return x.v == key end)
+		if ups[1] then
+			local g = card(right, t.upgrades):tag('div'):addClass('kj-recs')
+			for _, x in ipairs(ups) do outcome(g, x, true, true) end
+		end
+	end
 
 	local kind = r.arm == 'Tier1Aircraft' and 'avion' or r.arm and r.arm:find('Ship') and 'navire'
 		or r.arm == 'LightVehicle' and 'leger' or 'char'
 	hitsCard(root, { { hp = r.hp, arm = r.arm, dis = r.dis } }, kind)
-	usedCard(root, key)
 	return { page = key, dev = r.dev, corr = r.corr }
 end
 
@@ -776,21 +809,7 @@ local function structure(root, key)
 		for _, g in ipairs(order) do
 			if g ~= '' then box:tag('div'):addClass('kj-use-h'):wikitext(term(g)) end
 			local grid = box:tag('div'):addClass('kj-recs')
-			for _, r in ipairs(groups[g]) do
-				local it = grid:tag('div'):addClass('kj-rec')
-				local hd = it:tag('div'):addClass('kj-rec-h')
-				iconBox(hd, r.o, 30)
-				hd:tag('span'):addClass('kj-rec-s'):wikitext(link(r.o))
-				local ps = it:tag('div'):addClass('kj-parts')
-				if r.v then part(ps, 1, nil, r.v) end
-				if r.k then part(ps, r.kq or 1, nil, r.k) end
-				for _, i in ipairs(list(r.i)) do part(ps, i[2], i[3], i[1]) end
-				local meta = {}
-				if r.q then meta[#meta + 1] = qty(r.q, r.u):gsub(' ×$', '') .. (r.u == 'L' and '' or ' ' .. t.units) end
-				if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
-				if r.t then meta[#meta + 1] = duration(r.t) end
-				if meta[1] then it:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
-			end
+			for _, r in ipairs(groups[g]) do outcome(grid, r) end
 		end
 	end
 	madeCard(root, key)
