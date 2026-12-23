@@ -516,7 +516,7 @@ end
 ---------------------------------------------------------------- Véhicules
 
 -- Véhicule d'origine et variantes
-local function familyCard(parent, key, r)
+local function family(key, r)
 	local V = mw.loadData(ROOT .. 'vehicules')
 	local fam, seen = {}, { [key] = true }
 	local function add(k)
@@ -529,11 +529,51 @@ local function familyCard(parent, key, r)
 	for _, k in ipairs(list(r.var)) do add(k) end
 	local base = r.base and V[r.base]
 	for _, k in ipairs(list(base and base.var)) do add(k) end
+	return fam
+end
+
+local function familyCard(parent, fam)
 	if not fam[1] then return end
+	local V = mw.loadData(ROOT .. 'vehicules')
 	local g = card(parent, t.family):tag('div'):addClass('kj-tiles')
 	for _, k in ipairs(fam) do
 		tileFor(g, k):tag('span'):addClass('kj-tile-d'):wikitext(V[k] and term(V[k].y) or '')
 	end
+end
+
+-- Répartit les cartes sur deux colonnes de hauteur proche. Une carte : h = hauteur estimée en pixels,
+-- col = colonne habituelle (1 ou 2), fix = ne change jamais de colonne. Rend la colonne de chaque carte.
+local function balance(cards)
+	local best, sides
+	for mask = 0, 2 ^ #cards - 1 do
+		local h, s, cost, m = { 0, 0 }, {}, 0, mask
+		for i, c in ipairs(cards) do
+			s[i] = m % 2 + 1
+			m = math.floor(m / 2)
+			h[s[i]] = h[s[i]] + c.h
+			if s[i] ~= c.col then cost = cost + (c.fix and 1e6 or 60) end
+		end
+		cost = cost + math.abs(h[1] - h[2])
+		if not best or cost < best then best, sides = cost, s end
+	end
+	return sides
+end
+
+-- Hauteurs estimées : une arme (quatre chiffres par ligne), une recette (une ligne par ingrédient)
+local function armsHeight(arms)
+	local h = 0
+	for _, a in ipairs(arms or {}) do
+		local n = 0
+		for _, k in ipairs { 'hv', 'x', 'xs', 'r', 'm', 'c', 'ft', 't', 'am', 'ha' } do n = n + (a[k] and 1 or 0) end
+		h = h + 70 + 55 * math.ceil((n + 1) / 4)
+	end
+	return h > 0 and h + 80 or 0
+end
+
+local function recipesHeight(rs)
+	local h = 0
+	for _, r in ipairs(rs) do h = h + 95 + 46 * (#list(r.i) + (r.k and 1 or 0)) end
+	return h > 0 and h + 80 or 0
 end
 
 local function vehicle(root, key)
@@ -564,12 +604,6 @@ local function vehicle(root, key)
 	if r.base then lead = lead .. ' ' .. string.format(t.variantOf, link(r.base)) end
 	root:node(hero(key, { faction = r.f, type = term(r.y), lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
 
-	-- Deux colonnes : armement et protection à gauche, fabrication, logistique et famille à droite
-	local two = root:tag('div'):addClass('kj-two')
-	local left = two:tag('div'):addClass('kj-col')
-	local right = two:tag('div'):addClass('kj-col')
-	armsCard(left, r.a)
-	madeCard(right, key)
 	local prot = {}
 	push(prot, t.armourType, r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang])
 	if r.uns then
@@ -590,7 +624,6 @@ local function vehicle(root, key)
 	end
 	push(prot, t.repair, r.rep and num(r.rep) .. ' ' .. link('Basic Materials'))
 	push(prot, t.mines, r.mi and term(r.mi, 'mine'))
-	if prot[1] then rows(card(left, t.protection), prot) end
 
 	-- Déplacement : vitesses, carburant, et ce que ce genre de véhicule franchit ou écrase
 	local move = {}
@@ -610,7 +643,6 @@ local function vehicle(root, key)
 		push(move, t.handling, m.note and t.how[m.note] .. (m.loco and not r.sp and ', ' .. t.needLoco or ''))
 	end
 	push(move, t.snow, r.snow and t.yes)
-	if move[1] then rows(card(left, t.movement), move) end
 
 	local logi = {}
 	push(logi, t.research, r.tech and t.yes)
@@ -623,16 +655,28 @@ local function vehicle(root, key)
 	push(logi, t.intel, r.in1 and num(r.in1) .. ' m' .. (r.int and ', ' .. t.intelType[r.int] or ''))
 	push(logi, t.intelAnchored, r.in2 and num(r.in2) .. ' m')
 	push(logi, t.jam, r.jam and num(r.jam) .. ' m')
-	if logi[1] then rows(card(right, t.logistics), logi) end
-	if r.base then
-		familyCard(right, key, r)
-	else
-		local ups = recipes(function (x) return x.v == key end)
-		if ups[1] then
-			local g = card(right, t.upgrades):tag('div'):addClass('kj-recs')
-			for _, x in ipairs(ups) do outcome(g, x, true, true) end
-		end
-	end
+
+	-- Deux colonnes : armement, protection et déplacement à gauche, fabrication, logistique et famille à droite,
+	-- sauf si l'une des deux devient bien plus longue que l'autre
+	local ups = not r.base and recipes(function (x) return x.v == key end) or {}
+	local kin = r.base and family(key, r) or {}
+	local cards = {
+		{ h = armsHeight(r.a), col = 1, fix = true, f = function (col) armsCard(col, r.a) end },
+		{ h = recipesHeight(recipes(function (x) return x.o == key end)), col = 2, fix = true, f = function (col) madeCard(col, key) end },
+		{ h = #prot > 0 and 84 + 42 * #prot or 0, col = 1, f = function (col) if prot[1] then rows(card(col, t.protection), prot) end end },
+		{ h = #move > 0 and 84 + 42 * #move or 0, col = 1, f = function (col) if move[1] then rows(card(col, t.movement), move) end end },
+		{ h = #logi > 0 and 84 + 42 * #logi or 0, col = 2, f = function (col) if logi[1] then rows(card(col, t.logistics), logi) end end },
+		{ h = #kin > 0 and 80 + 76 * math.ceil(#kin / 2) or recipesHeight(ups), col = 2, f = function (col)
+			familyCard(col, kin)
+			if ups[1] then
+				local g = card(col, t.upgrades):tag('div'):addClass('kj-recs')
+				for _, x in ipairs(ups) do outcome(g, x, true, true) end
+			end
+		end },
+	}
+	local two = root:tag('div'):addClass('kj-two')
+	local cols = { two:tag('div'):addClass('kj-col'), two:tag('div'):addClass('kj-col') }
+	for i, side in ipairs(balance(cards)) do cards[i].f(cols[side]) end
 
 	local kind = r.arm == 'Tier1Aircraft' and 'avion' or r.arm and r.arm:find('Ship') and 'navire'
 		or r.arm == 'LightVehicle' and 'leger' or 'char'
