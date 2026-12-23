@@ -541,12 +541,21 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		Object.keys(icones).forEach(k => delete manque[k]);
 		rapport.sansIcone = manque;
 
+		/* Pas de fiche pour ce qui n'a aucun chiffre ni aucune recette dans les tables (pierres runiques, gisements…) */
+		const chiffre = o => Object.entries(o).some(([c, v]) => v !== undefined && v !== false && !['y', 'ch', 'f', 'n', 'wld', 'enc'].includes(c));
+		const enRecette = JSON.stringify(recettes);
+		rapport.sansFiche = Object.keys(noms).filter(k => {
+			const lignesK = objets[k] ? [objets[k]] : structures[k] ? structures[k].r : null;
+			return lignesK && !noms[k].p && !lignesK.some(chiffre) && !enRecette.includes(JSON.stringify(k));
+		});
+		rapport.sansFiche.forEach(k => { noms[k].x = true; });
+
 		/* Pages à créer */
 		const titre = k => {
 			const t = noms[k].t || {}, fr = t.fr || affiche(k, 'fr'), en = t.en || affiche(k, 'en'), de = t.de || affiche(k, 'de');
 			return { fr, en: en === fr ? fr + '/en' : en, de: de === fr || de === en ? fr + '/de' : de };
 		};
-		const fiches = Object.keys(noms).filter(k => !noms[k].p).map(k => ({
+		const fiches = Object.keys(noms).filter(k => !noms[k].p && !noms[k].x).map(k => ({
 			cle: k, lot: noms[k].c, famille: noms[k].g, titres: titre(k),
 			contenu: l => `{{#invoke:Foxhole|fiche|${k}|lang=${l}}}`,
 		}));

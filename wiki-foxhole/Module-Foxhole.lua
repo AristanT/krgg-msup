@@ -90,11 +90,11 @@ local function pageTitle(key, l)
 	return (de == fr or de == en) and fr .. '/de' or de
 end
 
--- Lien vers une fiche ; simple texte tant que son lot n'est pas en ligne
+-- Lien vers une fiche ; simple texte sans fiche (x) ou tant que son lot n'est pas en ligne
 local function link(key, label)
 	local n = N.noms[key]
 	label = label or name(key)
-	if n and T.enLigne[n.c] then return '[[' .. pageTitle(key, lang) .. '|' .. label .. ']]' end
+	if n and not n.x and T.enLigne[n.c] then return '[[' .. pageTitle(key, lang) .. '|' .. label .. ']]' end
 	return label
 end
 
@@ -1027,7 +1027,7 @@ function p.liste(frame)
 	local def = t.sets[set]
 	local groups, count = {}, 0
 	for key, n in pairs(N.noms) do
-		if n.c == c and not n.p then
+		if n.c == c and not n.p and not n.x then
 			local g = n.g or 'autre'
 			groups[g] = groups[g] or {}
 			table.insert(groups[g], key)
