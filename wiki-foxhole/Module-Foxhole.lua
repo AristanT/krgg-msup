@@ -989,7 +989,9 @@ local function wrap(frame, root, seo)
 	local head = ''
 	if not frame.args.nu then
 		head = frame:expandTemplate { title = 'Pleine page' } .. frame:expandTemplate { title = 'Barre Foxhole', args = { lang = lang, fr = seo.pages.fr, en = seo.pages.en, de = seo.pages.de } }
+		-- Le premier paramètre, vide, est obligatoire : sans lui le module s'arrête en erreur
 		frame:callParserFunction('#seo', {
+			'',
 			title = seo.title .. ' · KRGG Wiki',
 			description = seo.description,
 			image = 'KRGGLogoCircleFree_HD1x1.png',
