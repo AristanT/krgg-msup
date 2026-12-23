@@ -241,7 +241,7 @@ local function part(parent, q, unit, key)
 end
 
 -- Une recette : lieu, ingrédients, résultat, temps
-local function recipe(parent, r, showOut)
+local function recipe(parent, r, showOut, fac)
 	local box = parent:tag('div'):addClass('kj-rec')
 	local place = link(r.s)
 	local head = box:tag('div'):addClass('kj-rec-h')
@@ -262,7 +262,7 @@ local function recipe(parent, r, showOut)
 	if r.h then meta[#meta + 1] = t.byHammer end
 	if r.w then meta[#meta + 1] = string.format(t.power, num(r.w)) end
 	if r.m then meta[#meta + 1] = t.mpf end
-	if r.f then meta[#meta + 1] = t.faction[r.f] end
+	if r.f and r.f ~= fac then meta[#meta + 1] = t.faction[r.f] end
 	if meta[1] then box:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
 end
 
@@ -279,7 +279,7 @@ local function madeCard(parent, key, title)
 	if not rs[1] then return false end
 	local box = card(parent, title or t.made)
 	local grid = box:tag('div'):addClass('kj-recs')
-	for _, r in ipairs(rs) do recipe(grid, r, r.o ~= key) end
+	for _, r in ipairs(rs) do recipe(grid, r, r.o ~= key, N.noms[key] and N.noms[key].f) end
 	return true
 end
 
@@ -407,6 +407,13 @@ local function armsCard(parent, arms)
 			c:tag('b'):wikitext(v)
 			c:tag('span'):wikitext(label)
 		end
+		local am1 = list(a.a)
+		if am1[1] and not am1[2] then
+			local o = mw.loadData(ROOT .. 'objets')[am1[1]]
+			if o and o.d then
+				stat(o.rng and num(o.d) .. '–' .. num(math.floor(o.d * 1.5)) or num(o.d), t.damage .. (o.dt and ', ' .. mw.ustring.lower(term(o.dt)) or ''))
+			end
+		end
 		stat(reach(a.e, a.x), t.range)
 		if a.xs then stat(meters(a.xs), term(a.s) or t.range) end
 		stat(a.r and num(a.r) .. ' s', a.ra and t.reloadAll or t.reload)
@@ -429,6 +436,31 @@ local function footer(root, r)
 end
 
 ---------------------------------------------------------------- Véhicules
+
+-- Véhicule d'origine et variantes
+local function familyCard(parent, key, r)
+	local V = mw.loadData(ROOT .. 'vehicules')
+	local fam, seen = {}, { [key] = true }
+	local function add(k)
+		if k and not seen[k] and N.noms[k] then
+			seen[k] = true
+			fam[#fam + 1] = k
+		end
+	end
+	add(r.base)
+	for _, k in ipairs(list(r.var)) do add(k) end
+	local base = r.base and V[r.base]
+	for _, k in ipairs(list(base and base.var)) do add(k) end
+	if not fam[1] then return end
+	local g = card(parent, t.family):tag('div'):addClass('kj-tiles')
+	for _, k in ipairs(fam) do
+		local tile = g:tag('div'):addClass('kj-tile')
+		iconBox(tile, k, 48)
+		local b = tile:tag('div'):addClass('kj-tile-b')
+		b:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
+		b:tag('span'):addClass('kj-tile-d'):wikitext(V[k] and term(V[k].y) or '')
+	end
+end
 
 local function vehicle(root, key)
 	local r = mw.loadData(ROOT .. 'vehicules')[key]
@@ -456,14 +488,12 @@ local function vehicle(root, key)
 	if r.base then lead = lead .. ' ' .. string.format(t.variantOf, link(r.base)) end
 	root:node(hero(key, { faction = r.f, type = term(r.y), lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
 
-	-- Armement et fabrication
+	-- Deux colonnes : armement et protection à gauche, fabrication, logistique et famille à droite
 	local two = root:tag('div'):addClass('kj-two')
-	local a = armsCard(two, r.a)
-	local b = madeCard(two, key)
-	if not (a and b) then two:addClass('kj-solo') end
-
-	-- Protection et logistique
-	local two2 = root:tag('div'):addClass('kj-two')
+	local left = two:tag('div'):addClass('kj-col')
+	local right = two:tag('div'):addClass('kj-col')
+	armsCard(left, r.a)
+	madeCard(right, key)
 	local prot = {}
 	push(prot, t.armourType, r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang])
 	if r.pmin and r.pmax then push(prot, t.pen, string.format(t.penRange, num(r.pmin), num(r.pmax))) end
@@ -480,7 +510,7 @@ local function vehicle(root, key)
 	end
 	push(prot, t.repair, r.rep and num(r.rep) .. ' ' .. link('Basic Materials'))
 	push(prot, t.mines, r.mi and term(r.mi, 'mine'))
-	if prot[1] then rows(card(two2, t.protection), prot) end
+	if prot[1] then rows(card(left, t.protection), prot) end
 
 	local logi = {}
 	push(logi, t.size, r.ship and term(r.ship, 'size'))
@@ -498,37 +528,12 @@ local function vehicle(root, key)
 	push(logi, t.intelAnchored, r.in2 and num(r.in2) .. ' m')
 	push(logi, t.jam, r.jam and num(r.jam) .. ' m')
 	push(logi, t.snow, r.snow and t.yes)
-	if logi[1] then rows(card(two2, t.logistics), logi) end
-	if not (prot[1] and logi[1]) then two2:addClass('kj-solo') end
+	if logi[1] then rows(card(right, t.logistics), logi) end
+	familyCard(right, key, r)
 
 	local kind = r.arm == 'Tier1Aircraft' and 'avion' or r.arm and r.arm:find('Ship') and 'navire'
 		or r.arm == 'LightVehicle' and 'leger' or 'char'
 	hitsCard(root, { { hp = r.hp, arm = r.arm, dis = r.dis } }, kind)
-
-	-- Même famille
-	local fam, seen = {}, { [key] = true }
-	local function add(k)
-		if k and not seen[k] and N.noms[k] then
-			seen[k] = true
-			fam[#fam + 1] = k
-		end
-	end
-	add(r.base)
-	for _, k in ipairs(list(r.var)) do add(k) end
-	local base = r.base and mw.loadData(ROOT .. 'vehicules')[r.base]
-	for _, k in ipairs(list(base and base.var)) do add(k) end
-	if fam[1] then
-		local box = card(root, t.family)
-		local g = box:tag('div'):addClass('kj-tiles')
-		for _, k in ipairs(fam) do
-			local x = mw.loadData(ROOT .. 'vehicules')[k]
-			local tile = g:tag('div'):addClass('kj-tile')
-			iconBox(tile, k, 48)
-			local tb = tile:tag('div'):addClass('kj-tile-b')
-			tb:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
-			tb:tag('span'):addClass('kj-tile-d'):wikitext(x and term(x.y) or '')
-		end
-	end
 	usedCard(root, key)
 	return { page = key, dev = r.dev, corr = r.corr }
 end

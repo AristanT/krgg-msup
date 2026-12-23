@@ -35,16 +35,8 @@
 }
 .kj-crumb { color: rgba(245, 240, 235, .72); font-size: 14px; }
 .kj .kj-crumb a { color: #f5f0eb; }
-.kj-langs { display: inline-flex; gap: 4px; }
-.kj-lang {
-	background: rgba(0, 0, 0, .25);
-	border-radius: 999px;
-	color: #f5f0eb;
-	font-size: 13px;
-	font-weight: 600;
-	line-height: 1;
-	padding: 8px 12px;
-}
+.kj-langs { background: rgba(0, 0, 0, .35); border-radius: 999px; display: inline-flex; gap: 2px; padding: 4px; }
+.kj-lang { border-radius: 999px; color: #f5f0eb; font-size: 13px; font-weight: 700; line-height: 1; padding: 8px 11px; }
 .kj .kj-lang a { color: #f5f0eb; }
 .kj-lang-on { background: #f5f0eb; color: #1d1a18; }
 .kj-id { align-items: center; display: flex; gap: 24px; }
@@ -112,7 +104,8 @@
 .kj-key-s { color: rgba(245, 240, 235, .7); font-size: 13px; }
 
 /* Cartes */
-.kj-two { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+.kj-two { align-items: start; display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+.kj-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .kj-solo { grid-template-columns: minmax(0, 1fr); }
 .kj-two:empty { display: none; }
 .kj-card { background: #1d1a18; border-radius: 24px; margin-bottom: 16px; padding: 20px 22px 22px; }
