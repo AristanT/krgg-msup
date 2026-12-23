@@ -1,12 +1,13 @@
 // Banc de test de la lecture des membres du serveur Discord (worker/src/membres.js, action guildRead) : le Worker dans Node (base D1
 // simulée), sessions vérifiées par le vrai script Google (gas.mjs), API Discord simulée.
-// Compte propriétaire seulement (autre admin, membre, session inventée : refusés sans appeler Discord), 4 lectures et rien d'autre,
+// Compte d'Ari seulement (propriétaire de l'appli, autre admin, membre, session inventée : refusés sans appeler Discord), 4 lectures et rien d'autre,
 // réponse rendue telle quelle, paramètres contrôlés, Discord qui refuse, en panne ou qui freine, jeton du bot absent.
 // Lancer : node worker/test/membres.mjs
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { d1 } from './d1.mjs';
 import { clock } from './gas.mjs';
-import { USERS, KEY, makeGoogle, freshen, codeNew } from './common.mjs';
+import { USERS, OWNER, KEY, makeGoogle, freshen, codeNew } from './common.mjs';
 
 const worker = (await import('../src/index.js')).default;
 const API = 'http://discord.test/api/v10', G = '/guilds/815567975603109909', SCRIPT_URL = 'http://script.test/exec';
@@ -41,6 +42,7 @@ globalThis.fetch = async (url, init = {}) => {
 const env = { DB: d1(), LOGI_KEY: KEY, SCRIPT_URL, DISCORD_API: API, DISCORD_BOT_TOKEN: 'jeton-du-bot' };
 const W = async (session, p) => (await worker.fetch(new Request('http://krgg-api.test/', { method: 'POST', body: JSON.stringify({ action: 'guildRead', session, ...p }) }), env, { waitUntil() {} })).json();
 const ari = p => W(USERS.ari[0], p);
+const empreinte = k => createHash('sha256').update(k).digest('hex');
 
 for (const [who, code] of [['kae', 'forbidden'], ['vosk', 'forbidden'], ['mira', 'forbidden'], ['rec', 'forbidden'], ['ban', 'blocked'], ['old', 'auth']]) {
   const r = await W(USERS[who][0], { what: 'roles' });
@@ -48,15 +50,18 @@ for (const [who, code] of [['kae', 'forbidden'], ['vosk', 'forbidden'], ['mira',
 }
 assert.equal((await W('f'.repeat(64), { what: 'roles' })).error, 'auth');
 assert.equal((await W(undefined, { what: 'roles' })).error, 'auth');
+assert.equal((await ari({ what: 'roles' })).error, 'forbidden');        // compte du banc : propriétaire de l'appli, mais pas AristanT_
+env.GUILD_READER = empreinte(OWNER);                                     // puis le compte du banc à la place d'AristanT_
+assert.equal((await W(USERS.kae[0], { what: 'roles' })).error, 'forbidden');
 assert.equal(DS.calls.length, 0);
-step('autre admin, membres, compte en attente, bloqué, session inventée ou absente : refusés, Discord jamais appelé');
+step('compte propriétaire, autre admin, membres, compte en attente, bloqué, session inventée ou absente : refusés, Discord jamais appelé');
 
 let r = await ari({ what: 'roles' });
 assert.deepEqual(r, { ok: true, data: [{ id: '816614320217260072', name: 'Officer FOX ✬', position: 9 }] });
 r = await ari({ what: 'counts' });
 assert.deepEqual(r, { ok: true, data: { '816614320217260072': 19 } });
 assert.deepEqual(DS.calls.splice(0), ['/roles', '/roles/member-counts']);
-step('propriétaire : rôles et nombre de membres par rôle');
+step('compte accepté : rôles et nombre de membres par rôle');
 
 r = await ari({ what: 'search', q: '✬' });
 assert.ok(r.ok);

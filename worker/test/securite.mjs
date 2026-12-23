@@ -51,7 +51,7 @@ const many = async (n, from, ip) => { const out = []; for (let i = 0; i < n; i++
 const all = (list, code) => list.every(x => !x.ok && x.error === code);
 
 let r = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env)).json();
-ok(r.ok && r.data.rev === 11, '/ping : rev 11');
+ok(r.ok && r.data.rev === 12, '/ping : rev 12');
 r = await W(USERS.vosk[0], '198.51.100.1');
 ok(r.ok && google === 1, 'membre : session vérifiée par Google au premier appel');
 google = 0;

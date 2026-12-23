@@ -1,5 +1,5 @@
 // KRGG HOME - membres du serveur Discord et leurs rôles, lus par le bot (Worker « krgg-api »), demande d'Ari du 23 décembre 2026 :
-// tenir à jour la liste des officiers sur le wiki (krgg.wiki, page Membres). Lecture seule, réservée au compte propriétaire de l'appli.
+// tenir à jour la liste des officiers sur le wiki (krgg.wiki, page Membres). Lecture seule, réservée au compte d'Ari (AristanT_).
 // Action guildRead { session, what, after ou q } : la réponse de Discord est rendue telle quelle, sans être relue (10 ms de calcul par
 // requête, offre gratuite) ; c'est l'appelant qui trie.
 //   what 'roles'    rôles du serveur (identifiant, nom, couleur, position)
@@ -8,10 +8,13 @@
 //                   (⁂, ✬, ≣…), un appel par symbole suffit
 //   what 'members'  tous les membres, 1 000 par page (after : dernier identifiant reçu). Discord ne l'accepte que si l'option
 //                   « Server Members Intent » du bot est activée (portail Discord > Bot) ; sinon : erreur discord_denied
-import { E, raw, str } from './util.js';
+import { E, raw, str, sha256 } from './util.js';
 import { GUILD, dc, runOf } from './salon.js';
 
-const OWNER = 'd:882630896421863524';                        // compte propriétaire (DC_OWNER de Code.gs) : le seul accepté, même parmi les admins
+// seul compte accepté, même parmi les admins : AristanT_, le compte d'Ari sur KRGG HOME (le compte DC_OWNER de Code.gs en est un autre).
+// Empreinte SHA-256 de sa clé « d:<identifiant Discord> », pour ne pas écrire l'identifiant dans ce dépôt public.
+// Changer de compte sans toucher au code : variable GUILD_READER du Worker (même forme)
+const READER = 'cf17ad6c4657d8fa2376b30a9517de7324bae69ea2db280762f8675a6f090563';
 const READ = {
   roles: () => '/roles',
   counts: () => '/roles/member-counts',
@@ -24,7 +27,7 @@ const READ = {
 };
 
 export async function guildRead(env, c, p) {
-  if (c.u.email !== OWNER) throw E('forbidden');
+  if (await sha256(c.u.email) !== String(env.GUILD_READER || READER)) throw E('forbidden');
   if (!Object.prototype.hasOwnProperty.call(READ, p.what)) throw E('unknown_action');
   const path = '/guilds/' + GUILD + READ[p.what](p);
   if (!String(env.DISCORD_BOT_TOKEN || '').trim()) throw E('discord_down');
