@@ -230,7 +230,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 	const PICTOS = {
 		factions: { War: 'Warden.png', Col: 'Colonial.png' },
 		familles: {
-			'v:chars': 'tank', 'v:blindes': 'car', 'v:campagne': 'cannon', 'v:eclaireurs': 'car', 'v:logistique': 'truck', 'v:trains': 'train', 'v:navires': 'anchor', 'v:avions': 'plane', 'v:reliques': 'car',
+			'v:chars': 'char', 'v:blindes': 'car', 'v:campagne': 'cannon', 'v:eclaireurs': 'car', 'v:logistique': 'truck', 'v:trains': 'train', 'v:navires': 'anchor', 'v:avions': 'plane', 'v:reliques': 'car',
 			'o:legeres': 'rifle', 'o:lourdes': 'bomb', 'o:munitions': 'shell', 'o:utilitaire': 'wrench', 'o:medical': 'medic', 'o:materiaux': 'crate', 'o:uniformes': 'uniform', 'o:pieces': 'gear', 'o:lore': 'book', 'o:autre': 'gear',
 			's:bases': 'home', 's:auto': 'bunker', 's:servies': 'cannon', 's:passives': 'wall', 's:production': 'factory', 's:stockage': 'depot', 's:utilitaire': 'wrench', 's:ponts': 'bridge', 's:pieces': 'gear', 's:autre': 'home',
 		},
