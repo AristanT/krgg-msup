@@ -246,4 +246,6 @@
 	.kj-card { border-radius: 20px; padding: 16px; }
 	.kj-hits, .kj-tiles, .kj-recs { grid-template-columns: minmax(0, 1fr); }
 	.kj-bar { gap: 10px; grid-template-columns: 128px minmax(0, 1fr) 48px; }
+	.kj .kj-tab th, .kj .kj-tab td { padding: 9px 8px; }
+	.kj .kj-tab th:first-child { padding-left: 0; }
 }
