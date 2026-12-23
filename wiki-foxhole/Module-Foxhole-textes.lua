@@ -20,7 +20,7 @@ p.fr = {
 	locale = 'fr_FR',
 	unknown = 'Fiche inconnue : « %s ». Vérifie le nom anglais du jeu.',
 	seo = '%s dans Foxhole : statistiques, fabrication et coups pour détruire, à jour de la mise à jour %s. Wiki du régiment KRGG.',
-	home = { 'Foxhole', 'Foxhole' },
+	home = { 'Mainpage foxhole guild/fr', 'Foxhole' },
 	sets = {
 		vehicules = { 'Véhicules de Foxhole', 'Véhicules', 'Véhicules de Foxhole', '%s véhicules, chars, navires, trains et avions des deux factions.', 'Vehicles' },
 		objets = { 'Objets de Foxhole', 'Objets', 'Objets de Foxhole', '%s armes, munitions, équipements et matériaux des deux factions.', 'Items' },
@@ -80,7 +80,7 @@ p.en = {
 	locale = 'en_GB',
 	unknown = 'Unknown sheet: "%s". Check the English in-game name.',
 	seo = '%s in Foxhole: stats, production and hits to destroy, up to date with update %s. Wiki of the KRGG regiment.',
-	home = { 'Foxhole/en', 'Foxhole' },
+	home = { 'Mainpage foxhole guild/en', 'Foxhole' },
 	sets = {
 		vehicules = { 'Foxhole vehicles', 'Vehicles', 'Foxhole vehicles', '%s vehicles, tanks, ships, trains and aircraft of both factions.', 'Vehicles' },
 		objets = { 'Foxhole items', 'Items', 'Foxhole items', '%s weapons, ammo, gear and materials of both factions.', 'Items' },
@@ -130,7 +130,7 @@ p.de = {
 	locale = 'de_DE',
 	unknown = 'Unbekannte Seite: „%s“. Bitte den englischen Namen im Spiel prüfen.',
 	seo = '%s in Foxhole: Werte, Herstellung und Treffer bis zur Zerstörung, Stand Update %s. Wiki des Regiments KRGG.',
-	home = { 'Foxhole/de', 'Foxhole' },
+	home = { 'Mainpage foxhole guild/de', 'Foxhole' },
 	sets = {
 		vehicules = { 'Foxhole-Fahrzeuge', 'Fahrzeuge', 'Foxhole-Fahrzeuge', '%s Fahrzeuge, Panzer, Schiffe, Züge und Flugzeuge beider Fraktionen.', 'Vehicles' },
 		objets = { 'Foxhole-Gegenstände', 'Gegenstände', 'Foxhole-Gegenstände', '%s Waffen, Munition, Ausrüstung und Materialien beider Fraktionen.', 'Items' },
@@ -260,6 +260,10 @@ p.termes = {
 	['Super Tank'] = { fr = 'Super char', de = 'Superschwerer Panzer' },
 	['Barge'] = { fr = 'Barge', de = 'Lastkahn' },
 	['Tankette'] = { fr = 'Chenillette', de = 'Tankette' },
+	['Advanced Structure Manufactory'] = { fr = 'Fabrique de structures avancée', de = 'Erweiterte Strukturfertigung' },
+	['Demolition Rocket'] = { de = 'Sprengrakete' },
+	['Torpedo Net'] = { de = 'Torpedonetz' },
+	['Buoy'] = { de = 'Boje' },
 	['Mech'] = { fr = 'Mécha', de = 'Mech' },
 	-- Lieux
 	['Beach'] = { fr = 'Plage', de = 'Strand' },

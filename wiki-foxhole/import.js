@@ -29,16 +29,81 @@ window.FoxImport = (() => {
 		},
 	};
 
-	/* ---------- Noms du jeu à corriger : absents, ambigus ou mal formés dans la table des traductions ---------- */
-	const NOMS = {
-		RPG: { fr: 'RPG', de: 'RPG' },
-		Pipe: { fr: 'Tuyau', de: 'Rohr' },
-		Gravel: { fr: 'Gravier', de: 'Schotter' },
-		Catwalk: { fr: 'Passerelle', de: 'Catwalk' },
-		Foundation: { fr: 'Fondation', de: 'Fundament' },
-		'A0E-9 Rocket Parts': { fr: 'Pièces de Fusée A0E-9', de: 'A0E-9 Raketenteile' },
-		'A0E-9 Rocket Booster': { fr: 'Propulseur de Fusée A0E-9', de: 'A0E-9 Raketenbooster' },
-	};
+	/* ---------- Noms absents, ambigus ou mal formés dans la table des traductions du jeu : « anglais | français | allemand »,
+	   case vide = garder le nom du jeu ---------- */
+	const NOMS = `
+RPG|RPG|RPG
+Pipe|Tuyau|Rohr
+Gravel|Gravier|Schotter
+Catwalk|Passerelle|Catwalk
+Foundation|Fondation|Fundament
+A0E-9 Rocket Parts|Pièces de Fusée A0E-9|A0E-9 Raketenteile
+A0E-9 Rocket Booster|Propulseur de Fusée A0E-9|A0E-9 Raketenbooster
+228 Satterley Heavy Storm Rifle|Fusil d'Assaut Lourd 228 Satterley|228 Satterley Schweres Sturmgewehr
+KRN886-127 Gast Machine Gun|Mitrailleuse KRN886-127 Gast|KRN886-127 Gast Maschinengewehr
+No.1 “The Liar” Submachine Gun|Pistolet-mitrailleur No.1 “The Liar”|No.1 “The Liar” Maschinenpistole
+B2 Varsi Anti-Tank Grenade|Grenade Antichar B2 Varsi|B2 Varsi Panzerabwehrgranate
+250mm “Fury” Shell|Obus de 250 mm “Fury”|250 mm “Fury” Granate
+250mm “Purity” Shell|Obus de 250 mm “Purity”|250 mm “Purity” Granate
+912 Shrike Rounds|Munitions 912 Shrike|912 Shrike Geschosse
+921 Ogre Rocket|Roquette 921 Ogre|921 Ogre Rakete
+Cloud Tooth Rocket|Roquette Cloud Tooth|Cloud Tooth Rakete
+Shatter Missile||Shatter-Rakete
+Alligator Charge|Charge Alligator|“Alligator” Explosivladung
+Abisme AT-99 Mine|Mine Abisme AT-99|Abisme AT-99-Mine
+Crow's Foot Mine|Mine Crow's Foot|Crow's-Foot-Mine
+E681-B Hullbreaker Mine|Mine E681-B Hullbreaker|E681-B-Hullbreaker-Mine
+Abisme AT-99 Minefield|Champ de Mines Abisme AT-99|Abisme AT-99 Minenfeld
+E680-S Rudder Lock Minefield|Champ de Mines E680-S Rudder Lock|E680-S Rudder Lock Minenfeld
+E681-B Hullbreaker Minefield|Champ de Mines E681-B Hullbreaker|E681-B Hullbreaker Minenfeld
+Moray Torpedo||Moray-Torpedo
+Quillback Torpedo||Quillback-Torpedo
+Tenta Torpedo||Tenta-Torpedo
+Naval Buoy||Seeboje
+Air Raid Siren||Luftschutzsirene
+Flight Mask||Fliegermaske
+Flask|Flasque|Flachmann
+Fists|Poings|Fäuste
+Facility Power|Électricité de Facility|Anlagenstrom
+Rusty Shovel|Pelle Rouillée|Rostige Schaufel
+Small key|Petite Clé|Kleiner Schlüssel
+Bloodied Rifle|Fusil Ensanglanté|Blutiges Gewehr
+Peculiar Book|Livre Étrange|Seltsames Buch
+Colonial Aircraft Mechanical Parts (Small)||Colonial mechanisches Flugzeugteil (Klein)
+Damaged Colonial Aircraft Engine (Large)||Beschädigter Colonial Flugzeugmotor (Groß)
+Damaged Colonial Aircraft Engine (Small)||Beschädigter Colonial Flugzeugmotor (Klein)
+Damaged Colonial Aircraft Mechanical Parts (Large)||Beschädigtes Colonial mechanisches Flugzeugteil (Groß)
+Damaged Colonial Aircraft Mechanical Parts (Small)||Beschädigtes Colonial mechanisches Flugzeugteil (Klein)
+Warden Aircraft Engine (Large)||Warden Flugzeugmotor (Groß)
+Warden Aircraft Mechanical Parts (Small)||Warden mechanisches Flugzeugteil (Klein)
+Damaged Warden Aircraft Engine (Large)||Beschädigter Warden Flugzeugmotor (Groß)
+Damaged Warden Aircraft Mechanical Parts (Small)||Beschädigtes Warden mechanisches Flugzeugteil (Klein)
+SC-3 Aerial Interceptor Array Parts|Pièces de SC-3 Aerial Interceptor Array|SC-3 Aerial Interceptor Array Teilstücke
+Relic Vault|Chambre Forte Relique|Reliktgewölbe
+Shippable Crate|Caisse Transportable|Transportkiste
+Anti-Air Gun||Flugabwehrkanone
+Infantry Support Gun Pillbox||Infanteriegeschütz-Unterstand
+ISG Overwatch Garrison|Garnison ISG Overwatch|ISG-Overwatch-Bunker
+Radar Bunker|Bunker Radar|Radarbunker
+Long Bridge|Pont Long|Lange Brücke
+Double Bridge|Pont Double|Doppelbrücke
+Two Tier Bridge|Pont à Deux Niveaux|Zweistöckige Brücke
+Train Bridge|Pont Ferroviaire|Eisenbahnbrücke
+Train Bridge (Short)|Pont Ferroviaire (Court)|Eisenbahnbrücke (Kurz)
+Train Bridge (Long)|Pont Ferroviaire (Long)|Eisenbahnbrücke (Lang)
+Preplaced Railway Track|Voie Ferroviaire d'Origine|Vorhandenes Eisenbahngleis
+Railway Track (Town)|Voie Ferroviaire (Ville)|Eisenbahngleis (Stadt)
+Pipe (Transfer Point)|Tuyau (Point de Transfert)|Rohr (Umschlagpunkt)
+Relic Base (Small)|Petite Base Relique|Kleine Reliktbasis
+Relic Base (Medium)|Base Relique Moyenne|Mittlere Reliktbasis
+Relic Base (Large)|Grande Base Relique|Große Reliktbasis
+Garrisoned House - Small|Petite Maison Fortifiée|Kleines Garnisonshaus
+Garrisoned House - Medium|Maison Fortifiée Moyenne|Mittleres Garnisonshaus
+Garrisoned House - Large|Grande Maison Fortifiée|Großes Garnisonshaus
+Post Office|Bureau de Poste|Postamt
+School|École|Schule
+Town Center|Centre-ville|Stadtzentrum
+`.trim().split('\n').reduce((o, l) => { const [en, fr, de] = l.split('|'); o[en] = { fr, de }; return o; }, {});
 
 	/* ---------- Titres déjà pris sur krgg.wiki par une page qui n'est pas une fiche ---------- */
 	const PRIS = ['Foxhole', 'Raffinerie'];
@@ -244,14 +309,18 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		// Guillemets droits ou dépareillés → “ ”
 		const guillemets = s => s.replace(/["“”]([^"“”]+)["“”]/g, '“$1”');
 		const nom = (en, l) => {
-			if (NOMS[en]) return NOMS[en][l];
+			if (NOMS[en] && NOMS[en][l]) return NOMS[en][l];
 			const c = {};
 			(loc[nk(en)] || []).forEach(r => {
 				const v = (r[l] || '').trim();
 				if (v && !(v === v.toUpperCase() && /[A-ZÀ-Ü]{4}/.test(v))) c[v] = (c[v] || 0) + 1;
 			});
 			const a = Object.entries(c).sort((x, y) => y[1] - x[1] || majuscules(x[0]) - majuscules(y[0]));
-			return a.length ? guillemets(a[0][0]) : undefined;
+			if (a.length) return guillemets(a[0][0]);
+			// « Bunker Base (Tier 2) » absent de la table : « Base Bunker (Niveau 2) »
+			const [, base, niveau] = en.match(/^(.*) \(Tier (\d)\)$/) || [];
+			const b = base && nom(base, l);
+			return b ? `${b} (${l === 'fr' ? 'Niveau' : 'Stufe'} ${niveau})` : undefined;
 		};
 		const sansNiveau = s => s && s.replace(/\s*\((Niveau|Stufe|Tier) \d\)$/, '');
 		// « Char de Bataille » → « Char de bataille »
