@@ -40,6 +40,9 @@ window.FoxImport = (() => {
 		'A0E-9 Rocket Booster': { fr: 'Propulseur de Fusée A0E-9', de: 'A0E-9 Raketenbooster' },
 	};
 
+	/* ---------- Titres déjà pris sur krgg.wiki par une page qui n'est pas une fiche ---------- */
+	const PRIS = ['Foxhole', 'Raffinerie'];
+
 	/* ---------- Armes montées : « nom anglais | français | allemand » ---------- */
 	const ARMES = `
 7.92mm Machine Gun|Mitrailleuse de 7,92 mm|7,92-mm-Maschinengewehr
@@ -302,11 +305,12 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		['fr', 'en', 'de'].forEach(l => {
 			const par = {};
 			Object.keys(noms).forEach(k => { if (!noms[k].p) { const t = nk(affiche(k, l)); (par[t] = par[t] || []).push(k); } });
-			Object.values(par).filter(x => x.length > 1).forEach(x => {
+			const pris = k => PRIS.includes(affiche(k, l));
+			Object.values(par).filter(x => x.length > 1 || pris(x[0])).forEach(x => {
 				x.sort((a, b) => 'ovs'.indexOf(noms[a].c) - 'ovs'.indexOf(noms[b].c));
 				x.forEach((k, i) => {
 					const meme = x.filter(y => noms[y].c === noms[k].c).length > 1;
-					if (!i && !meme) return;
+					if (!i && !meme && !pris(k)) return;
 					noms[k].t = { ...noms[k].t, [l]: affiche(k, l) + ' (' + (meme ? CAMP[noms[k].f] || k : SORTE[l][noms[k].c]) + ')' };
 				});
 				rapport.doublons.push(l + ' : ' + x.join(' = '));
