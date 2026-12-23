@@ -327,7 +327,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		};
 		const sansNiveau = s => s && s.replace(/\s*\((Niveau|Stufe|Tier) \d\)$/, '');
 		// « Char de Bataille » → « Char de bataille »
-		const minuscules = s => s && s.replace(/(^|[\s'(])([A-ZÀ-Ü][a-zà-ü-]+)/g, (m, a, b, i) => (i === 0 || /^(Colonial|Warden|Storm|Lore)/.test(b) ? m : a + b.toLowerCase()));
+		const minuscules = s => s && s.replace(/(^|[\s'(-])([A-ZÀ-Ü][a-zà-ü]+)/g, (m, a, b, i) => (i === 0 || /^(Colonial|Warden|Storm|Lore)/.test(b) ? m : a + b.toLowerCase()));
 
 		const V = fx.vehicles.filter(actif), O = fx.itemdata.filter(actif), S = fx.structures.filter(actif);
 		const classes = Object.fromEntries(fx.VehicleClass.map(c => [c.name, c]));

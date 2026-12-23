@@ -40,11 +40,23 @@ end
 -- passent avant les noms du jeu ; « sorte » distingue les mots qui changent de sens (size:Large, slot:Large…).
 local function term(s, sorte)
 	if not s then return nil end
-	local v = T.termes[sorte and sorte .. ':' .. s or s]
+	local v = sorte and T.termes[sorte .. ':' .. s] or T.termes[s]
 	if v and v[lang] then return v[lang] end
 	if lang == 'en' then return (s:gsub('⧸', '/')) end
 	v = N.termes[s]
 	return v and v[lang] or (s:gsub('⧸', '/'))
+end
+
+-- Type d'un objet sans le nom du camp, déjà dit à côté : « Uniforme de pilote Warden » → « Uniforme de pilote »
+local function bare(s)
+	if not s then return nil end
+	s = mw.text.trim((s:gsub('%f[%a]Warden%f[%A]', ''):gsub('%f[%a]Colonial%f[%A]', ''):gsub('%s+', ' ')))
+	return mw.ustring.upper(mw.ustring.sub(s, 1, 1)) .. mw.ustring.sub(s, 2)
+end
+
+-- Deux bornes : « 400–1 000 », ou un seul nombre si elles sont égales
+local function between(a, b)
+	return (not b or a == b) and num(a) or num(a) .. '–' .. num(b)
 end
 
 -- Nom affiché d'une fiche
@@ -166,8 +178,8 @@ end
 -- « 25-600 » → « 25–600 m »
 local function meters(v)
 	if not v then return nil end
-	if type(v) == 'number' then return num(v) .. ' m' end
-	return (tostring(v):gsub('%-', '–')) .. ' m'
+	local a, b = tostring(v):match('^([%d%.]+)%-([%d%.]+)$')
+	return (a and between(tonumber(a), tonumber(b)) or num(v)) .. ' m'
 end
 
 -- Portée efficace et portée max : « 35 / 50 m », avec le libellé qui va avec
@@ -498,8 +510,8 @@ local function armsCard(parent, arms)
 		stat(a.c and num(a.c) .. ' /min', t.rate)
 		if a.ft and a.m and a.m > 1 then stat(num(round((a.m - 1) * a.ft, 1)) .. ' s', t.salvo) end
 		if a.t == 0 then stat(t.fixed, t.turn) else stat(a.t and num(a.t) .. '°', t.turn .. (a.rs and a.rs > 0 and ', ' .. num(a.rs) .. '°/s' or '')) end
-		if a.am then stat(num(a.am) .. '–' .. num(a.ax or a.am) .. ' m', t.spread) end
-		if a.ha and a.hb then stat(cone(a.ha) .. '–' .. cone(a.hb), t.cone) end
+		if a.am then stat(between(a.am, a.ax) .. ' m', t.spread) end
+		if a.ha and a.hb then stat(a.ha == a.hb and cone(a.ha) or cone(a.ha) .. '–' .. cone(a.hb), t.cone) end
 	end
 	return true
 end
@@ -728,7 +740,7 @@ local function item(root, key)
 	end
 	if r.d then
 		local d = r.d
-		if r.d2 then d = num(r.d) .. '–' .. num(r.d2) elseif r.rng then d = num(r.d) .. '–' .. num(math.floor(r.d * 1.5)) else d = num(d) end
+		d = between(r.d, r.d2 or r.rng and math.floor(r.d * 1.5))
 		keys[#keys + 1] = { d, t.damage, r.dt and term(r.dt) or nil }
 	elseif r.mul then
 		keys[#keys + 1] = { shot(r.mul), t.damage, O[ammo[1]] and O[ammo[1]].dt and term(O[ammo[1]].dt) or nil }
@@ -741,7 +753,7 @@ local function item(root, key)
 	if r.rate then keys[#keys + 1] = { num(r.rate) .. '<small> /min</small>', t.rate } end
 	if r.rel then keys[#keys + 1] = { num(r.rel) .. '<small> s</small>', t.reload } end
 	if r.r2 then
-		keys[#keys + 1] = { (r.r1 and num(r.r1) .. '–' or '') .. num(r.r2) .. '<small> m</small>', t.blast }
+		keys[#keys + 1] = { between(r.r1 or r.r2, r.r2) .. '<small> m</small>', t.blast }
 	end
 	-- Une caisse d'une seule pièce n'apprend rien : la palette la remplace
 	local pallet = r.pal and num(r.pal)
@@ -758,7 +770,7 @@ local function item(root, key)
 		weight = nil
 	end
 
-	local typ = term(r.ch or r.y) or t.thing.o
+	local typ = bare(term(r.ch or r.y)) or t.thing.o
 	local lead = string.format(t.lead[r.f or 'Both'], typ)
 	root:node(hero(key, { faction = r.f, type = typ, lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
 
@@ -813,19 +825,21 @@ local function item(root, key)
 
 	-- Dégâts selon la cible
 	if r.d and r.dt then
-		local D = mw.loadData(ROOT .. 'degats')
-		local res = D.resist[r.dt]
-		if res then
+		local res = mw.loadData(ROOT .. 'degats').resist[r.dt] or {}
+		-- Mêlée, fumée, fusée éclairante : la table ne donne de dégâts sur aucune cible, le tableau n'apprendrait rien
+		local hurts = false
+		for _, c in ipairs(T.cibles) do hurts = hurts or res[c] and res[c] < 1 end
+		if hurts then
 			local box = card(root, t.byTarget, t.byTargetNote)
 			local g = box:tag('div'):addClass('kj-bars')
 			for _, c in ipairs(T.cibles) do
 				local m = res[c]
 				if m then
-					local d = math.floor(r.d * (1 - m) + 1e-7)
+					local d = r.d * (1 - m)
 					local it = g:tag('div'):addClass('kj-bar')
 					it:tag('span'):addClass('kj-bar-l'):wikitext(T.blindage[c][lang])
 					it:tag('span'):addClass('kj-bar-t'):tag('span'):addClass('kj-bar-f'):css('width', math.max(0, round((1 - m) * 100)) .. '%')
-					it:tag('span'):addClass('kj-bar-v'):wikitext(num(d))
+					it:tag('span'):addClass('kj-bar-v'):wikitext(d > 0 and d < 1 and '&lt;&nbsp;1' or num(math.floor(d + 1e-7)))
 				end
 			end
 		end
@@ -858,7 +872,7 @@ local function structure(root, key)
 		fac = fac or r.f
 	end
 	local first = rs[1]
-	local typ = term(first.y or first.ch) or t.thing.s
+	local typ = term(first.y or first.ch, 'bati') or t.thing.s
 	local keys = {}
 	local function span(field, f)
 		local lo, hi
@@ -887,8 +901,10 @@ local function structure(root, key)
 	if ai then keys[#keys + 1] = { ai .. '<small> m</small>', t.ai } end
 	local sl = span('slots')
 	if sl then keys[#keys + 1] = { sl, t.slots } end
-	local ch = first.ch and term(first.ch)
-	root:node(hero(key, { faction = fac, type = typ, lead = string.format(t.lead[fac or 'Both'], typ), keys = keys, tags = ch and ch ~= typ and { ch } or nil }))
+	-- Deuxième étiquette : la sorte de structure, sauf quand elle répète le type ou le nom d'une fiche
+	local ch = first.ch and not N.noms[first.ch] and term(first.ch)
+	if ch and mw.ustring.lower(ch) == mw.ustring.lower(typ) then ch = nil end
+	root:node(hero(key, { faction = fac, type = typ, lead = string.format(t.lead[fac or 'Both'], typ), keys = keys, tags = ch and { ch } or nil }))
 
 	-- Tableau : une colonne par niveau (ou par variante)
 	local lines = {}
@@ -1056,7 +1072,7 @@ function p.liste(frame)
 			for _, k in ipairs(keys) do
 				local n = N.noms[k]
 				local tile = tileFor(grid, k)
-				tile:tag('span'):addClass('kj-tile-d'):wikitext(term(n.y) or '')
+				tile:tag('span'):addClass('kj-tile-d'):wikitext(bare(term(n.y)) or '')
 			end
 		end
 	end
