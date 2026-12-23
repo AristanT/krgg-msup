@@ -1,0 +1,882 @@
+-- Module:Foxhole
+-- Encyclopédie du jeu dans la DA KRGG HOME : une fiche par véhicule, objet ou structure, et les catalogues.
+--   {{#invoke:Foxhole|fiche|Silverhand - Mk. IV|lang=fr}}     fiche (le nom est toujours le nom anglais du jeu)
+--   {{#invoke:Foxhole|liste|vehicules|lang=fr}}               catalogue (vehicules, objets, structures)
+-- Chiffres : Module:Foxhole/vehicules, /objets, /structures, /recettes, /degats et /noms. Ces pages sont fabriquées
+-- par l'import des données brutes du wiki officiel : ne pas les modifier à la main, l'import suivant les remplace.
+-- Textes de l'interface et réglages : Module:Foxhole/textes. Icônes disponibles : Module:Foxhole/icones.
+-- Style : Module:Foxhole/styles.css (classes kj-…)
+
+local p = {}
+
+local ROOT = 'Module:Foxhole/'
+local T = mw.loadData(ROOT .. 'textes')
+local N = mw.loadData(ROOT .. 'noms')
+local ICONS = mw.loadData(ROOT .. 'icones')
+
+local LANGS = { 'fr', 'en', 'de' }
+local SETS = { v = 'vehicules', o = 'objets', s = 'structures' }
+
+local lang, t, fmt = 'fr', T.fr, nil
+
+---------------------------------------------------------------- Outils
+
+local function setLang(l)
+	lang = T[l] and l or 'fr'
+	t = T[lang]
+	fmt = mw.language.new(lang)
+end
+
+local function num(n)
+	if type(n) ~= 'number' then return n end
+	return fmt:formatNum(n)
+end
+
+local function round(n, d)
+	local m = 10 ^ (d or 0)
+	return math.floor(n * m + 0.5) / m
+end
+
+-- Terme du jeu (type, bâtiment, catégorie…) dans la langue de la page. Les corrections de Module:Foxhole/textes
+-- passent avant les noms du jeu ; « sorte » distingue les mots qui changent de sens (size:Large, slot:Large…).
+local function term(s, sorte)
+	if not s then return nil end
+	local v = T.termes[sorte and sorte .. ':' .. s or s]
+	if v and v[lang] then return v[lang] end
+	if lang == 'en' then return (s:gsub('⧸', '/')) end
+	v = N.termes[s]
+	return v and v[lang] or (s:gsub('⧸', '/'))
+end
+
+-- Nom affiché d'une fiche
+local function name(key)
+	local n = N.noms[key]
+	if not n then return term(key) end
+	return lang ~= 'en' and n[lang] or n.en or key
+end
+
+-- Titre de la page dans une langue : FR sans suffixe, EN et DE avec /en ou /de quand le nom est déjà pris
+local function pageTitle(key, l)
+	local n = N.noms[key]
+	if not n then return nil end
+	if n.p then
+		key = n.p
+		n = N.noms[key]
+	end
+	local en = n.en or key
+	local fr = n.t or n.fr or en
+	if l == 'fr' then return fr end
+	if l == 'en' then return en == fr and fr .. '/en' or en end
+	local de = n.de or en
+	return (de == fr or de == en) and fr .. '/de' or de
+end
+
+-- Lien vers une fiche ; simple texte tant que son lot n'est pas en ligne
+local function link(key, label)
+	local n = N.noms[key]
+	label = label or name(key)
+	if n and T.enLigne[n.c] then return '[[' .. pageTitle(key, lang) .. '|' .. label .. ']]' end
+	return label
+end
+
+local function file(f, size, alt)
+	return '[[File:' .. f .. '|' .. size .. 'x' .. size .. 'px|link=|alt=' .. (alt or '') .. ']]'
+end
+
+-- Icône du jeu si on a le droit de l'utiliser, sinon un pictogramme KRGG
+local function icon(key, size)
+	local f = ICONS.jeu[key]
+	if f then return file(f, size), true end
+	local n = N.noms[key]
+	if n and n.p then
+		if ICONS.jeu[n.p] then return file(ICONS.jeu[n.p], size), true end
+		n = N.noms[n.p]
+	end
+	return file('KRGG-icon-' .. (n and ICONS.familles[n.c .. ':' .. (n.g or '')] or 'factory') .. '.svg', math.floor(size * 0.6)), false
+end
+
+local function iconBox(parent, key, size, cls)
+	local img, real = icon(key, size)
+	return parent:tag('span'):addClass('kj-i ' .. (cls or '')):addClass(not real and 'kj-i-p' or nil):wikitext(img)
+end
+
+local function list(v)
+	local out = {}
+	if type(v) == 'table' then
+		for _, x in ipairs(v) do out[#out + 1] = x end
+	elseif v then
+		out[1] = v
+	end
+	return out
+end
+
+local function card(parent, title, note, cls)
+	local box = parent:tag('div'):addClass('kj-card'):addClass(cls)
+	local head = box:tag('div'):addClass('kj-head')
+	head:tag('h2'):addClass('kj-h'):wikitext(title)
+	if note then head:tag('span'):addClass('kj-note'):wikitext(note) end
+	return box
+end
+
+local function duration(s)
+	s = tonumber(s)
+	if not s then return nil end
+	if s < 90 then return num(s) .. ' s' end
+	local m = s / 60
+	if m < 90 then return num(round(m, 1)) .. ' min' end
+	return num(round(m / 60, 1)) .. ' h'
+end
+
+local function hours(h)
+	h = tonumber(h)
+	if not h then return nil end
+	if h < 1 then return num(round(h * 60)) .. ' min' end
+	return num(round(h, 1)) .. ' h'
+end
+
+-- « 25-600 » → « 25–600 m »
+local function meters(v)
+	if not v then return nil end
+	if type(v) == 'number' then return num(v) .. ' m' end
+	return (tostring(v):gsub('%-', '–')) .. ' m'
+end
+
+-- Portée efficace et portée max : « 35–50 m »
+local function reach(e, x)
+	if type(e) == 'number' and type(x) == 'number' and e ~= x then return num(e) .. '–' .. num(x) .. ' m' end
+	return meters(x or e)
+end
+
+-- Plus grande portée d'une arme, en mètres
+local function far(a)
+	local x = a.x or a.e
+	return type(x) == 'number' and x or x and tonumber((x:gsub('^.-%-', '')))
+end
+
+local function join(parts, sep)
+	return table.concat(parts, sep or ' · ')
+end
+
+---------------------------------------------------------------- Dégâts
+
+-- Coups nécessaires : dégâts réduits par la résistance de la cible, comme dans le jeu
+local function hits(hp, base, mit)
+	if not hp or not base or not mit or mit >= 1 then return nil end
+	local d = math.max(1, math.floor(base * (1 - mit) + 1e-7))
+	return math.ceil(hp / d)
+end
+
+local function hitRange(hp, a, mit)
+	if a.g then
+		local low, high = hits(hp, a.d * 1.5, mit), hits(hp, a.d, mit)
+		if not low then return nil end
+		return low == high and num(low) or num(low) .. '–' .. num(high), high
+	end
+	local h = hits(hp, a.d, mit)
+	return h and num(h), h
+end
+
+local function hitsCard(parent, rows, kind)
+	local D = mw.loadData(ROOT .. 'degats')
+	local cols = {}
+	for _, r in ipairs(rows) do
+		if r.hp and r.arm then cols[#cols + 1] = r end
+	end
+	if not cols[1] then return end
+	local set = D.armes[kind]
+	if not set then return end
+	local box = card(parent, t.hits, kind == 'char' and t.hitsPen or nil)
+	local grid = box:tag('div'):addClass('kj-hits')
+	local any = false
+	for _, a in ipairs(set) do
+		local vals, worst = {}, 0
+		for _, c in ipairs(cols) do
+			local m = D.resist[a.t] and D.resist[a.t][c.arm]
+			local s, h = hitRange(c.hp, a, m)
+			vals[#vals + 1] = { c, s, m, h }
+			if h then worst = math.max(worst, h) end
+		end
+		if worst > 0 and worst <= 400 then
+			any = true
+			local it = grid:tag('div'):addClass('kj-hit')
+			iconBox(it, a.k, 34)
+			local b = it:tag('div'):addClass('kj-hit-b')
+			b:tag('span'):addClass('kj-hit-n'):wikitext(link(a.k))
+			local v = b:tag('span'):addClass('kj-hit-v')
+			for i, x in ipairs(vals) do
+				if #cols > 1 then v:tag('span'):addClass('kj-hit-t'):wikitext(x[1].short or tostring(i)) end
+				v:tag('strong'):wikitext(x[2] or '–')
+				if #cols == 1 and x[1].dis and x[4] and x[4] > 1 then
+					local s = hitRange(x[1].hp * (100 - x[1].dis) / 100, a, x[3])
+					if s then v:tag('span'):addClass('kj-hit-d'):wikitext(string.format(t.hitsDis, s)) end
+				end
+			end
+		end
+	end
+	if not any then box:tag('div'):addClass('kj-p'):wikitext(t.hitsNone) end
+end
+
+---------------------------------------------------------------- Recettes
+
+local function qty(q, unit)
+	if not q then return '' end
+	if unit == 'L' then return num(q) .. ' L' end
+	return num(q) .. ' ×'
+end
+
+local function part(parent, q, unit, key)
+	local it = parent:tag('span'):addClass('kj-part')
+	iconBox(it, key, 28)
+	it:tag('span'):addClass('kj-part-q'):wikitext(qty(q, unit))
+	it:tag('span'):addClass('kj-part-n'):wikitext(link(key))
+	return it
+end
+
+-- Une recette : lieu, ingrédients, résultat, temps
+local function recipe(parent, r, showOut)
+	local box = parent:tag('div'):addClass('kj-rec')
+	local place = link(r.s)
+	local head = box:tag('div'):addClass('kj-rec-h')
+	head:tag('span'):addClass('kj-rec-s'):wikitext(place)
+	if r.c then head:tag('span'):addClass('kj-rec-c'):wikitext(term(r.c)) end
+	local parts = box:tag('div'):addClass('kj-parts')
+	if r.v then part(parts, 1, nil, r.v) end
+	if r.k then part(parts, r.kq or 1, nil, r.k) end
+	for _, i in ipairs(list(r.i)) do part(parts, i[2], i[3], i[1]) end
+	if showOut then
+		parts:tag('span'):addClass('kj-to'):attr('aria-hidden', 'true'):wikitext('→')
+		part(parts, r.q or 1, r.u, r.o)
+	end
+	local meta = {}
+	if r.q and r.q > 1 and not showOut then meta[#meta + 1] = string.format(t.makes, num(r.q)) end
+	if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
+	if r.t then meta[#meta + 1] = duration(r.t) end
+	if r.h then meta[#meta + 1] = t.byHammer end
+	if r.w then meta[#meta + 1] = string.format(t.power, num(r.w)) end
+	if r.m then meta[#meta + 1] = t.mpf end
+	if r.f then meta[#meta + 1] = t.faction[r.f] end
+	if meta[1] then box:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
+end
+
+local function recipes(filter)
+	local out = {}
+	for _, r in ipairs(mw.loadData(ROOT .. 'recettes').recettes) do
+		if filter(r) then out[#out + 1] = r end
+	end
+	return out
+end
+
+local function madeCard(parent, key, title)
+	local rs = recipes(function (r) return r.o == key or r.o2 == key or r.o3 == key end)
+	if not rs[1] then return false end
+	local box = card(parent, title or t.made)
+	local grid = box:tag('div'):addClass('kj-recs')
+	for _, r in ipairs(rs) do recipe(grid, r, r.o ~= key) end
+	return true
+end
+
+-- Tout ce qui se fabrique avec un objet, groupé par lieu
+local function usedCard(parent, key)
+	local groups, order = {}, {}
+	local function add(place, out, q)
+		if not groups[place] then
+			groups[place] = {}
+			order[#order + 1] = place
+		end
+		table.insert(groups[place], { out, q })
+	end
+	for _, r in ipairs(mw.loadData(ROOT .. 'recettes').recettes) do
+		if r.v == key or r.k == key then add(r.s, r.o, r.v and 1 or r.kq) end
+		for _, i in ipairs(list(r.i)) do
+			if i[1] == key then add(r.s, r.o, i[2]) end
+		end
+	end
+	for page, s in pairs(mw.loadData(ROOT .. 'structures')) do
+		for _, r in ipairs(s.r) do
+			if r.bm == key and r.n ~= key and r.ba and page ~= key then add('__build', r.n, r.ba) end
+		end
+	end
+	if not order[1] then return end
+	table.sort(order, function (a, b)
+		if #groups[a] ~= #groups[b] then return #groups[a] > #groups[b] end
+		return a < b
+	end)
+	local box = card(parent, t.used)
+	for _, place in ipairs(order) do
+		local g = groups[place]
+		table.sort(g, function (a, b) return name(a[1]) < name(b[1]) end)
+		local sec = box:tag('div'):addClass('kj-use')
+		local h = sec:tag('div'):addClass('kj-use-h')
+		h:wikitext(place == '__build' and t.built or link(place))
+		h:tag('span'):addClass('kj-use-c'):wikitext(num(#g))
+		local chips = sec:tag('div'):addClass('kj-chips')
+		for _, x in ipairs(g) do
+			local c = chips:tag('span'):addClass('kj-chip')
+			c:wikitext(link(x[1]))
+			if x[2] then c:tag('b'):wikitext(num(x[2])) end
+		end
+	end
+end
+
+---------------------------------------------------------------- Haut de la fiche
+
+local function hero(key, opt)
+	local n = N.noms[key]
+	local fac = opt.faction or 'Both'
+	local root = mw.html.create('div'):addClass('kj-hero kj-f-' .. fac:lower())
+	local top = root:tag('div'):addClass('kj-top')
+	local crumb = { '[[' .. t.home[1] .. '|' .. t.home[2] .. ']]' }
+	local cat = t.sets[SETS[n.c]]
+	crumb[2] = T.enLigne[n.c] and '[[' .. cat[1] .. '|' .. cat[2] .. ']]' or cat[2]
+	if opt.type then crumb[3] = opt.type end
+	top:tag('span'):addClass('kj-crumb'):wikitext(join(crumb, ' › '))
+	local langs = top:tag('span'):addClass('kj-langs')
+	for _, l in ipairs(LANGS) do
+		if l == lang then
+			langs:tag('span'):addClass('kj-lang kj-lang-on'):wikitext(l:upper())
+		else
+			langs:tag('span'):addClass('kj-lang'):wikitext('[[' .. pageTitle(key, l) .. '|' .. l:upper() .. ']]')
+		end
+	end
+	local id = root:tag('div'):addClass('kj-id')
+	iconBox(id, opt.icon or key, 112, 'kj-ico')
+	local b = id:tag('div'):addClass('kj-idt')
+	local tags = b:tag('div'):addClass('kj-tags')
+	local ft = tags:tag('span'):addClass('kj-tag kj-tag-f')
+	if ICONS.factions[fac] then ft:wikitext(file(ICONS.factions[fac], 18)) end
+	ft:tag('span'):wikitext(t.faction[fac])
+	if opt.type then tags:tag('span'):addClass('kj-tag'):wikitext(opt.type) end
+	for _, x in ipairs(opt.tags or {}) do tags:tag('span'):addClass('kj-tag'):wikitext(x) end
+	b:tag('h1'):addClass('kj-title'):wikitext(name(key))
+	if opt.lead then b:tag('div'):addClass('kj-lead'):wikitext(opt.lead) end
+	if t.inEnglish and name(key) ~= (n.en or key) then
+		b:tag('div'):addClass('kj-alias'):wikitext(string.format(t.inEnglish, n.en or key))
+	end
+	if opt.keys and opt.keys[1] then
+		local keys = root:tag('div'):addClass('kj-keys')
+		for _, k in ipairs(opt.keys) do
+			local it = keys:tag('div'):addClass('kj-key')
+			it:tag('span'):addClass('kj-key-n'):wikitext(k[1])
+			it:tag('span'):addClass('kj-key-t'):wikitext(k[2])
+			if k[3] then it:tag('span'):addClass('kj-key-s'):wikitext(k[3]) end
+		end
+	end
+	return root
+end
+
+local function rows(parent, items)
+	local dl = parent:tag('div'):addClass('kj-rows')
+	for _, it in ipairs(items) do
+		local r = dl:tag('div'):addClass('kj-row')
+		r:tag('span'):addClass('kj-l'):wikitext(it[1])
+		r:tag('span'):addClass('kj-v'):wikitext(it[2])
+	end
+	return dl
+end
+
+local function push(tbl, label, v)
+	if v ~= nil and v ~= '' then tbl[#tbl + 1] = { label, v } end
+end
+
+-- Armes d'un véhicule ou d'une structure
+local function armsCard(parent, arms)
+	if not arms or not arms[1] then return false end
+	local box = card(parent, t.arms)
+	for _, a in ipairs(arms) do
+		local w = box:tag('div'):addClass('kj-arm')
+		local h = w:tag('div'):addClass('kj-arm-h')
+		h:tag('span'):addClass('kj-arm-n'):wikitext(term(a.n))
+		local am = h:tag('span'):addClass('kj-arm-a')
+		for _, k in ipairs(list(a.a)) do
+			local c = am:tag('span'):addClass('kj-ammo')
+			iconBox(c, k, 22)
+			c:tag('span'):wikitext(link(k))
+		end
+		local s = w:tag('div'):addClass('kj-stats')
+		local function stat(v, label)
+			if not v then return end
+			local c = s:tag('span'):addClass('kj-stat')
+			c:tag('b'):wikitext(v)
+			c:tag('span'):wikitext(label)
+		end
+		stat(reach(a.e, a.x), t.range)
+		if a.xs then stat(meters(a.xs), term(a.s) or t.range) end
+		stat(a.r and num(a.r) .. ' s', a.ra and t.reloadAll or t.reload)
+		stat(a.m and num(a.m), t.mag)
+		stat(a.c and num(a.c) .. ' /min', t.rate)
+		stat(a.t and num(a.t) .. '°', t.turn)
+		if a.hv then stat((a.hv > 0 and '+' or '−') .. num(math.abs(a.hv)) .. ' %', t.velocity) end
+		if a.am then stat(num(a.am) .. '–' .. num(a.ax or a.am) .. ' m', t.spread) end
+	end
+	return true
+end
+
+local function footer(root, r)
+	local f = root:tag('div'):addClass('kj-foot')
+	f:tag('span'):addClass('kj-ver'):wikitext(string.format(t.version, T.version.jeu))
+	local s = string.format(t.source, T.version.date[lang], 'https://foxhole.wiki.gg/wiki/' .. mw.uri.encode(r.page, 'WIKI'))
+	if r.dev then s = t.devbranch .. ' ' .. s end
+	if r.corr then s = string.format(t.corrected, r.corr) .. ' ' .. s end
+	f:tag('span'):wikitext(s)
+end
+
+---------------------------------------------------------------- Véhicules
+
+local function vehicle(root, key)
+	local r = mw.loadData(ROOT .. 'vehicules')[key]
+	local keys, best = {}, nil
+	for _, a in ipairs(r.a or {}) do
+		local m = far(a)
+		if m and (not best or m > best) then best = m end
+	end
+	if r.hp then keys[#keys + 1] = { num(r.hp), t.hp } end
+	if r.ahp then keys[#keys + 1] = { num(r.ahp), t.armour } end
+	local speed = r.sp or r.sw or r.sa
+	if speed then
+		keys[#keys + 1] = { num(speed) .. '<small> m/s</small>', t.speed, r.so and r.so ~= r.sp and string.format(t.offroad, num(r.so)) or nil }
+	end
+	if r.crew then
+		keys[#keys + 1] = { num(r.crew), t.crew, r.pass and string.format(t.passengers, num(r.pass)) or nil }
+	end
+	if best then keys[#keys + 1] = { num(best) .. '<small> m</small>', t.rangeMax } end
+	local cap, rate = tonumber(r.fc), tonumber(r.fr)
+	if cap and rate and rate > 0 then
+		keys[#keys + 1] = { num(round(cap / rate)) .. '<small> min</small>', t.autonomy, num(cap) .. (r.ft == 'Coal' and '' or ' L') }
+	end
+
+	local lead = string.format(t.lead[r.f or 'Both'], term(r.y))
+	if r.base then lead = lead .. ' ' .. string.format(t.variantOf, link(r.base)) end
+	root:node(hero(key, { faction = r.f, type = term(r.y), lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
+
+	-- Armement et fabrication
+	local two = root:tag('div'):addClass('kj-two')
+	local a = armsCard(two, r.a)
+	local b = madeCard(two, key)
+	if not (a and b) then two:addClass('kj-solo') end
+
+	-- Protection et logistique
+	local two2 = root:tag('div'):addClass('kj-two')
+	local prot = {}
+	push(prot, t.armourType, r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang])
+	if r.pmin and r.pmax then push(prot, t.pen, string.format(t.penRange, num(r.pmin), num(r.pmax))) end
+	if r.dis and r.hp then push(prot, t.disabled, string.format(t.disabledAt, num(r.dis), num(round(r.hp * r.dis / 100)))) end
+	push(prot, t.track, r.dtr and string.format(t.perHit, num(r.dtr)))
+	push(prot, t.tank, r.dfu and string.format(t.perHit, num(r.dfu)))
+	push(prot, t.turret, r.dtu and string.format(t.perHit, num(r.dtu)))
+	push(prot, t.turret2, r.dt2 and string.format(t.perHit, num(r.dt2)))
+	if r.part then
+		push(prot, t.engine, num(r.part.e))
+		push(prot, t.wing, num(r.part.w))
+		push(prot, t.tail, num(r.part.t))
+		push(prot, t.fuselage, num(r.part.f))
+	end
+	push(prot, t.repair, r.rep and num(r.rep) .. ' ' .. link('Basic Materials'))
+	push(prot, t.mines, r.mi and term(r.mi, 'mine'))
+	if prot[1] then rows(card(two2, t.protection), prot) end
+
+	local logi = {}
+	push(logi, t.size, r.ship and term(r.ship, 'size'))
+	push(logi, t.stored, r.sto and term(r.sto, 'stor'))
+	push(logi, t.crate, r.crate and string.format(t.perCrate, num(r.crate)))
+	push(logi, t.slots, r.slots and num(r.slots))
+	push(logi, t.fuel, cap and num(cap) .. (r.ft == 'Coal' and ' ' or ' L ') .. (r.ft and link(r.ft) or link('Diesel') .. ' / ' .. link('Petrol')))
+	push(logi, t.burn, rate and num(rate) .. (r.ft == 'Coal' and '' or ' L') .. '/min')
+	push(logi, t.water, r.sw and r.sp and num(r.sw) .. ' m/s')
+	push(logi, t.boost, r.sb and num(r.sb) .. ' m/s')
+	push(logi, t.dive, r.su and num(r.su) .. ' m/s')
+	push(logi, t.tow, r.tow and term(r.tow, 'tow'))
+	push(logi, t.towed, r.twd and term(r.twd, 'tow'))
+	push(logi, t.intel, r.in1 and num(r.in1) .. ' m' .. (r.int and ', ' .. t.intelType[r.int] or ''))
+	push(logi, t.intelAnchored, r.in2 and num(r.in2) .. ' m')
+	push(logi, t.jam, r.jam and num(r.jam) .. ' m')
+	push(logi, t.snow, r.snow and t.yes)
+	if logi[1] then rows(card(two2, t.logistics), logi) end
+	if not (prot[1] and logi[1]) then two2:addClass('kj-solo') end
+
+	local kind = r.arm == 'Tier1Aircraft' and 'avion' or r.arm and r.arm:find('Ship') and 'navire'
+		or r.arm == 'LightVehicle' and 'leger' or 'char'
+	hitsCard(root, { { hp = r.hp, arm = r.arm, dis = r.dis } }, kind)
+
+	-- Même famille
+	local fam, seen = {}, { [key] = true }
+	local function add(k)
+		if k and not seen[k] and N.noms[k] then
+			seen[k] = true
+			fam[#fam + 1] = k
+		end
+	end
+	add(r.base)
+	for _, k in ipairs(list(r.var)) do add(k) end
+	local base = r.base and mw.loadData(ROOT .. 'vehicules')[r.base]
+	for _, k in ipairs(list(base and base.var)) do add(k) end
+	if fam[1] then
+		local box = card(root, t.family)
+		local g = box:tag('div'):addClass('kj-tiles')
+		for _, k in ipairs(fam) do
+			local x = mw.loadData(ROOT .. 'vehicules')[k]
+			local tile = g:tag('div'):addClass('kj-tile')
+			iconBox(tile, k, 48)
+			local tb = tile:tag('div'):addClass('kj-tile-b')
+			tb:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
+			tb:tag('span'):addClass('kj-tile-d'):wikitext(x and term(x.y) or '')
+		end
+	end
+	usedCard(root, key)
+	return { page = key, dev = r.dev, corr = r.corr }
+end
+
+---------------------------------------------------------------- Objets
+
+-- Armes, véhicules et structures qui tirent cette munition
+local function firedBy(key)
+	local out, seen = {}, {}
+	local function add(k)
+		if not seen[k] then
+			seen[k] = true
+			out[#out + 1] = k
+		end
+	end
+	for k, o in pairs(mw.loadData(ROOT .. 'objets')) do
+		for _, a in ipairs(list(o.am)) do if a == key then add(k) end end
+	end
+	for k, v in pairs(mw.loadData(ROOT .. 'vehicules')) do
+		for _, w in ipairs(v.a or {}) do
+			for _, a in ipairs(list(w.a)) do if a == key then add(k) end end
+		end
+	end
+	for k, s in pairs(mw.loadData(ROOT .. 'structures')) do
+		for _, r in ipairs(s.r) do
+			for _, w in ipairs(r.a or {}) do
+				for _, a in ipairs(list(w.a)) do if a == key then add(k) end end
+			end
+		end
+	end
+	table.sort(out, function (a, b) return name(a) < name(b) end)
+	return out
+end
+
+local function item(root, key)
+	local O = mw.loadData(ROOT .. 'objets')
+	local r = O[key]
+	local ammo = list(r.am)
+	local keys = {}
+	if r.d then
+		local d = r.d
+		if r.d2 then d = num(r.d) .. '–' .. num(r.d2) elseif r.rng then d = num(r.d) .. '–' .. num(math.floor(r.d * 1.5)) else d = num(d) end
+		keys[#keys + 1] = { d, t.damage, r.dt and term(r.dt) or nil }
+	elseif r.mul and ammo[1] and O[ammo[1]] and O[ammo[1]].d then
+		local a = O[ammo[1]]
+		local base = math.floor(a.d * r.mul + 1e-7)
+		keys[#keys + 1] = { a.rng and num(base) .. '–' .. num(math.floor(base * 1.5)) or num(base), t.damage, a.dt and term(a.dt) or nil }
+	end
+	if r.e or r.x then keys[#keys + 1] = { (reach(r.e, r.x):gsub(' m$', '<small> m</small>')), t.range } end
+	if r.mag then keys[#keys + 1] = { num(r.mag), t.mag } end
+	if r.rate then keys[#keys + 1] = { num(r.rate) .. '<small> /min</small>', t.rate } end
+	if r.rel then keys[#keys + 1] = { num(r.rel) .. '<small> s</small>', t.reload } end
+	if r.r2 then
+		keys[#keys + 1] = { (r.r1 and num(r.r1) .. '–' or '') .. num(r.r2) .. '<small> m</small>', t.blast }
+	end
+	if r.crate then keys[#keys + 1] = { num(r.crate), t.inCrate } end
+	if r.enc then keys[#keys + 1] = { num(r.enc), t.weight } end
+
+	local lead = string.format(t.lead[r.f or 'Both'], term(r.ch or r.y))
+	root:node(hero(key, { faction = r.f, type = term(r.ch or r.y), lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
+
+	local two = root:tag('div'):addClass('kj-two')
+	local info = {}
+	if ammo[1] then
+		local a = {}
+		for _, k in ipairs(ammo) do a[#a + 1] = link(k) end
+		push(info, t.ammo, join(a, ', '))
+	end
+	push(info, t.slot, r.sl and term(r.sl, 'slot'))
+	push(info, t.mode, r.mode and term(r.mode))
+	push(info, t.fuze, r.fuze and term(r.fuze))
+	push(info, t.intel, r.in1 and num(r.in1) .. ' m')
+	push(info, t.packable, r.pk and term(r.pk, 'pack'))
+	push(info, t.pallet, r.pal and num(r.pal))
+	push(info, t.weightWorn, r.encw and num(r.encw))
+	push(info, t.degrades, r.deg and t.yes)
+	local a = info[1] and rows(card(two, t.details), info)
+	local b = madeCard(two, key)
+	if not (a and b) then two:addClass('kj-solo') end
+
+	-- Une fois posé
+	local dep = r.dep
+	if dep then
+		local d = {}
+		push(d, t.hp, dep.hp and num(dep.hp))
+		push(d, t.armourType, dep.arm and T.blindage[dep.arm] and T.blindage[dep.arm][lang])
+		push(d, t.repair, dep.rep and num(dep.rep) .. ' ' .. link('Basic Materials'))
+		push(d, t.intel, meters(dep.in1))
+		push(d, t.decayStart, hours(dep.ds))
+		push(d, t.decayTime, hours(dep.dd))
+		if d[1] then rows(card(root, t.deployed), d):addClass('kj-rows-2') end
+		armsCard(root, dep.a)
+	end
+
+	-- Dégâts selon la cible
+	if r.d and r.dt then
+		local D = mw.loadData(ROOT .. 'degats')
+		local res = D.resist[r.dt]
+		if res then
+			local box = card(root, t.byTarget, t.byTargetNote)
+			local g = box:tag('div'):addClass('kj-bars')
+			for _, c in ipairs(T.cibles) do
+				local m = res[c]
+				if m then
+					local d = math.floor(r.d * (1 - m) + 1e-7)
+					local it = g:tag('div'):addClass('kj-bar')
+					it:tag('span'):addClass('kj-bar-l'):wikitext(T.blindage[c][lang])
+					it:tag('span'):addClass('kj-bar-t'):tag('span'):addClass('kj-bar-f'):css('width', math.max(0, round((1 - m) * 100)) .. '%')
+					it:tag('span'):addClass('kj-bar-v'):wikitext(num(d))
+				end
+			end
+		end
+	end
+
+	local by = firedBy(key)
+	if by[1] then
+		local box = card(root, t.firedBy, num(#by))
+		local g = box:tag('div'):addClass('kj-tiles')
+		for _, k in ipairs(by) do
+			local tile = g:tag('div'):addClass('kj-tile')
+			iconBox(tile, k, 40)
+			tile:tag('div'):addClass('kj-tile-b'):tag('span'):addClass('kj-tile-n'):wikitext(link(k))
+		end
+	end
+	usedCard(root, key)
+	return { page = key, dev = r.dev, corr = r.corr }
+end
+
+---------------------------------------------------------------- Structures
+
+-- Nom d'une colonne : le niveau, la variante, ou le nom de la structure
+local function level(r)
+	local l = r.l and string.format(t.tier, r.l)
+	local k = r.k and term(r.k, 'var')
+	return l and k and k .. ' · ' .. l or l or k or name(r.n)
+end
+
+local function structure(root, key)
+	local s = mw.loadData(ROOT .. 'structures')[key]
+	local rs, fac = {}, nil
+	for _, r in ipairs(s.r) do
+		rs[#rs + 1] = r
+		fac = fac or r.f
+	end
+	local first = rs[1]
+	local typ = term(first.y or first.ch)
+	local keys = {}
+	local function span(field, f)
+		local lo, hi
+		for _, r in ipairs(rs) do
+			local v = tonumber(r[field])
+			if v then
+				lo = lo and math.min(lo, v) or v
+				hi = hi and math.max(hi, v) or v
+			end
+		end
+		if not lo then return nil end
+		f = f or num
+		return lo == hi and f(lo) or f(lo) .. '–' .. f(hi)
+	end
+	local hp = span('hp')
+	if hp then keys[#keys + 1] = { hp, t.hp } end
+	if #rs == 1 and first.ba and first.bm then keys[#keys + 1] = { num(first.ba), name(first.bm) } end
+	local ai = span('ai')
+	if ai then keys[#keys + 1] = { ai .. '<small> m</small>', t.ai } end
+	local sl = span('slots')
+	if sl then keys[#keys + 1] = { sl, t.slots } end
+	local ch = first.ch and term(first.ch)
+	root:node(hero(key, { faction = fac, type = typ, lead = string.format(t.lead[fac or 'Both'], typ), keys = keys, tags = ch and ch ~= typ and { ch } or nil }))
+
+	-- Tableau : une colonne par niveau (ou par variante)
+	local lines = {}
+	local function line(label, f)
+		local vals, any = {}, false
+		for i, r in ipairs(rs) do
+			vals[i] = f(r)
+			any = any or vals[i] ~= nil
+		end
+		if any then lines[#lines + 1] = { label, vals } end
+	end
+	line(t.hp, function (r) return r.hp and num(r.hp) end)
+	line(t.hpTrench, function (r) return r.hpt and num(r.hpt) end)
+	line(t.cost, function (r) return r.ba and r.bm and num(r.ba) .. ' ' .. link(r.bm) end)
+	line(t.tool, function (r) return r.bw and link(r.bw) end)
+	line(t.repair, function (r) return r.rep and num(r.rep) .. ' ' .. link('Basic Materials') end)
+	line(t.armourType, function (r) return r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang] end)
+	line(t.ai, function (r) return meters(r.ai) end)
+	line(t.retaliation, function (r) return meters(r.ret) end)
+	line(t.intel, function (r) return meters(r.in1) end)
+	line(t.maintenance, function (r) return r.mnt and num(r.mnt) end)
+	line(t.decayStart, function (r) return hours(r.ds) end)
+	line(t.decayTime, function (r) return hours(r.dd) end)
+	line(t.husk, function (r) return r.hh and num(r.hh) end)
+	line(t.slots, function (r) return r.slots and num(r.slots) end)
+	line(t.fuel, function (r) return r.fc and num(r.fc) .. (r.ft == 'Gravel' and ' ' or ' L ') .. (r.ft and link(r.ft) or '') end)
+	if lines[1] then
+		local box = card(root, #rs > 1 and t.levels or t.details)
+		if #rs == 1 then
+			local items = {}
+			for _, l in ipairs(lines) do items[#items + 1] = { l[1], l[2][1] } end
+			rows(box, items):addClass('kj-rows-2')
+		else
+			local tab = box:tag('div'):addClass('kj-scroll'):tag('table'):addClass('kj-tab')
+			local h = tab:tag('tr')
+			h:tag('th'):wikitext('')
+			for _, r in ipairs(rs) do
+				h:tag('th'):wikitext(level(r))
+			end
+			for _, l in ipairs(lines) do
+				local tr = tab:tag('tr')
+				tr:tag('th'):wikitext(l[1])
+				for i = 1, #rs do tr:tag('td'):wikitext(l[2][i] or '–') end
+			end
+		end
+	end
+
+	for _, r in ipairs(rs) do
+		if r.a and r.a[1] then
+			armsCard(root, r.a)
+			break
+		end
+	end
+	local cols = {}
+	for _, r in ipairs(rs) do cols[#cols + 1] = { hp = r.hp, arm = r.arm, short = level(r) } end
+	if #cols <= 3 then hitsCard(root, cols, 'structure') end
+
+	-- Ce que le bâtiment fabrique
+	local outs = recipes(function (r) return r.s == key end)
+	if outs[1] then
+		local groups, order = {}, {}
+		for _, r in ipairs(outs) do
+			local g = r.c or ''
+			if not groups[g] then
+				groups[g] = {}
+				order[#order + 1] = g
+			end
+			table.insert(groups[g], r)
+		end
+		local box = card(root, t.produces, num(#outs))
+		for _, g in ipairs(order) do
+			if g ~= '' then box:tag('div'):addClass('kj-use-h'):wikitext(term(g)) end
+			local grid = box:tag('div'):addClass('kj-recs')
+			for _, r in ipairs(groups[g]) do
+				local it = grid:tag('div'):addClass('kj-rec')
+				local hd = it:tag('div'):addClass('kj-rec-h')
+				iconBox(hd, r.o, 30)
+				hd:tag('span'):addClass('kj-rec-s'):wikitext(link(r.o))
+				local ps = it:tag('div'):addClass('kj-parts')
+				if r.v then part(ps, 1, nil, r.v) end
+				if r.k then part(ps, r.kq or 1, nil, r.k) end
+				for _, i in ipairs(list(r.i)) do part(ps, i[2], i[3], i[1]) end
+				local meta = {}
+				if r.q then meta[#meta + 1] = qty(r.q, r.u):gsub(' ×$', '') .. (r.u == 'L' and '' or ' ' .. t.units) end
+				if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
+				if r.t then meta[#meta + 1] = duration(r.t) end
+				if meta[1] then it:tag('div'):addClass('kj-rec-m'):wikitext(join(meta)) end
+			end
+		end
+	end
+	madeCard(root, key)
+	usedCard(root, key)
+	return { page = key, dev = s.dev, corr = s.corr }
+end
+
+---------------------------------------------------------------- Pages
+
+local RENDER = { v = vehicle, o = item, s = structure }
+
+local function wrap(frame, root, seo)
+	local css = frame:extensionTag('templatestyles', '', { src = ROOT .. 'styles.css' })
+	local head = ''
+	if not frame.args.nu then
+		head = frame:expandTemplate { title = 'Barre Foxhole', args = { lang = lang, fr = seo.pages.fr, en = seo.pages.en, de = seo.pages.de } }
+		frame:callParserFunction('#seo', {
+			title = seo.title .. ' · KRGG Wiki',
+			description = seo.description,
+			image = 'KRGGLogoCircleFree_HD1x1.png',
+			site_name = 'KRGG Wiki',
+			type = 'website',
+			locale = t.locale,
+		})
+	end
+	return css .. head .. tostring(root) .. seo.cats
+end
+
+function p.fiche(frame)
+	setLang(frame.args.lang or 'fr')
+	local key = mw.text.trim(frame.args[1] or '')
+	local n = N.noms[key]
+	if not n or not RENDER[n.c] then
+		return '<strong class="error">' .. string.format(t.unknown, mw.text.nowiki(key)) .. '</strong>'
+	end
+	local root = mw.html.create('div'):addClass('kj')
+	local info = RENDER[n.c](root, key)
+	footer(root, info)
+	return wrap(frame, root, {
+		title = name(key),
+		description = string.format(t.seo, name(key), T.version.jeu),
+		pages = { fr = pageTitle(key, 'fr'), en = pageTitle(key, 'en'), de = pageTitle(key, 'de') },
+		cats = '[[Category:' .. t.sets[SETS[n.c]][3] .. ']]__NOTOC__',
+	})
+end
+
+-- Catalogue : une case par fiche, groupée par famille
+function p.liste(frame)
+	setLang(frame.args.lang or 'fr')
+	local set = mw.text.trim(frame.args[1] or 'vehicules')
+	local c = ({ vehicules = 'v', objets = 'o', structures = 's' })[set]
+	local def = t.sets[set]
+	local groups, count = {}, 0
+	for key, n in pairs(N.noms) do
+		if n.c == c and not n.p then
+			local g = n.g or 'autre'
+			groups[g] = groups[g] or {}
+			table.insert(groups[g], key)
+			count = count + 1
+		end
+	end
+	local root = mw.html.create('div'):addClass('kj')
+	local h = root:tag('div'):addClass('kj-hero kj-f-krgg')
+	local top = h:tag('div'):addClass('kj-top')
+	top:tag('span'):addClass('kj-crumb'):wikitext('[[' .. t.home[1] .. '|' .. t.home[2] .. ']] › ' .. def[2])
+	local langs = top:tag('span'):addClass('kj-langs')
+	for _, l in ipairs(LANGS) do
+		local b = langs:tag('span'):addClass('kj-lang')
+		if l == lang then b:addClass('kj-lang-on'):wikitext(l:upper()) else b:wikitext('[[' .. T[l].sets[set][1] .. '|' .. l:upper() .. ']]') end
+	end
+	h:tag('h1'):addClass('kj-title'):wikitext(def[2])
+	h:tag('div'):addClass('kj-lead'):wikitext(string.format(def[4], num(count)))
+	for _, g in ipairs(T.familles[set]) do
+		local keys = groups[g[1]]
+		if keys then
+			table.sort(keys, function (a, b)
+				local x, y = N.noms[a], N.noms[b]
+				if (x.y or '') ~= (y.y or '') then return (x.y or '') < (y.y or '') end
+				return name(a) < name(b)
+			end)
+			local box = card(root, g[lang], num(#keys))
+			local grid = box:tag('div'):addClass('kj-tiles')
+			for _, k in ipairs(keys) do
+				local n = N.noms[k]
+				local tile = grid:tag('div'):addClass('kj-tile kj-tile-' .. (n.f or 'Both'):lower())
+				iconBox(tile, k, 48)
+				local b = tile:tag('div'):addClass('kj-tile-b')
+				b:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
+				b:tag('span'):addClass('kj-tile-d'):wikitext(term(n.y) or '')
+			end
+		end
+	end
+	footer(root, { page = def[5] })
+	return wrap(frame, root, {
+		title = def[2],
+		description = string.format(def[4], num(count)),
+		pages = { fr = T.fr.sets[set][1], en = T.en.sets[set][1], de = T.de.sets[set][1] },
+		cats = '[[Category:' .. def[3] .. ']]__NOTOC__',
+	})
+end
+
+return p
