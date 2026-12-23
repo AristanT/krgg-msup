@@ -457,7 +457,7 @@ local function rows(parent, items)
 end
 
 local function push(tbl, label, v)
-	if v ~= nil and v ~= '' then tbl[#tbl + 1] = { label, v } end
+	if v and v ~= '' then tbl[#tbl + 1] = { label, v } end
 end
 
 -- Angle du cône de tir ; le jeu écrit 0,001 pour « parfait »
@@ -861,7 +861,7 @@ local function structure(root, key)
 	local function line(label, f)
 		local vals, any = {}, false
 		for i, r in ipairs(rs) do
-			vals[i] = f(r)
+			vals[i] = f(r) or nil
 			any = any or vals[i] ~= nil
 		end
 		if any then lines[#lines + 1] = { label, vals } end
