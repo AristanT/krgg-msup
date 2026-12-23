@@ -184,7 +184,7 @@ Quad Grenade Launcher|Lance-grenades quadruple|Vierlings-Granatwerfer
 921 Ogre Rockets Battery|Batterie de roquettes 921 Ogre|Raketenbatterie 921 Ogre
 Cloud Tooth Rocket Battery|Batterie de roquettes Cloud Tooth|Raketenbatterie Cloud Tooth
 Shatter Missile Battery|Batterie de missiles Shatter|Raketenbatterie Shatter
-912 Shrike Rounds Bomb|Bombe à munitions 912 Shrike|Bombe mit 912-Shrike-Munition
+912 Shrike Rounds Bomb|Bombes 912 Shrike|912-Shrike-Bomben
 Mark II Raidbreaker Bomb Bay|Soute à bombes Mark II Raidbreaker|Bombenschacht Mark II Raidbreaker
 Surface Water Mine|Mine marine de surface|Oberflächen-Seemine
 Mini Torpedoes|Mini-torpilles|Mini-Torpedos
@@ -230,9 +230,9 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 	const PICTOS = {
 		factions: { War: 'Warden.png', Col: 'Colonial.png' },
 		familles: {
-			'v:chars': 'tank', 'v:blindes': 'car', 'v:campagne': 'target', 'v:eclaireurs': 'car', 'v:logistique': 'truck', 'v:trains': 'truck', 'v:navires': 'anchor', 'v:avions': 'plane', 'v:reliques': 'car',
-			'o:legeres': 'target', 'o:lourdes': 'target', 'o:munitions': 'nuke', 'o:utilitaire': 'hammer', 'o:medical': 'users', 'o:materiaux': 'factory', 'o:uniformes': 'helmet', 'o:pieces': 'plane', 'o:lore': 'book', 'o:autre': 'code',
-			's:bases': 'home', 's:auto': 'shield', 's:servies': 'target', 's:passives': 'shield', 's:production': 'factory', 's:stockage': 'home', 's:utilitaire': 'hammer', 's:ponts': 'sitemap', 's:pieces': 'factory', 's:autre': 'home',
+			'v:chars': 'tank', 'v:blindes': 'car', 'v:campagne': 'cannon', 'v:eclaireurs': 'car', 'v:logistique': 'truck', 'v:trains': 'train', 'v:navires': 'anchor', 'v:avions': 'plane', 'v:reliques': 'car',
+			'o:legeres': 'rifle', 'o:lourdes': 'bomb', 'o:munitions': 'shell', 'o:utilitaire': 'wrench', 'o:medical': 'medic', 'o:materiaux': 'crate', 'o:uniformes': 'uniform', 'o:pieces': 'gear', 'o:lore': 'book', 'o:autre': 'gear',
+			's:bases': 'home', 's:auto': 'bunker', 's:servies': 'cannon', 's:passives': 'wall', 's:production': 'factory', 's:stockage': 'depot', 's:utilitaire': 'wrench', 's:ponts': 'bridge', 's:pieces': 'gear', 's:autre': 'home',
 		},
 	};
 
@@ -308,6 +308,8 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		const majuscules = s => (s.match(/[A-ZÀ-Ü]/g) || []).length;
 		// Guillemets droits ou dépareillés → “ ”
 		const guillemets = s => s.replace(/["“”]([^"“”]+)["“”]/g, '“$1”');
+		// « 12.7mm » → « 12,7 mm »
+		const calibre = s => s.replace(/(\d+)(?:[.,](\d+))?\s?mm\b/g, (m, a, b) => a + (b ? ',' + b : '') + ' mm');
 		const nom = (en, l) => {
 			if (NOMS[en] && NOMS[en][l]) return NOMS[en][l];
 			const c = {};
@@ -316,7 +318,8 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 				if (v && !(v === v.toUpperCase() && /[A-ZÀ-Ü]{4}/.test(v))) c[v] = (c[v] || 0) + 1;
 			});
 			const a = Object.entries(c).sort((x, y) => y[1] - x[1] || majuscules(x[0]) - majuscules(y[0]));
-			if (a.length) return guillemets(a[0][0]);
+			if (a.length) return calibre(guillemets(a[0][0]));
+			if (calibre(en) !== en) return calibre(en);
 			// « Bunker Base (Tier 2) » absent de la table : « Base Bunker (Niveau 2) »
 			const [, base, niveau] = en.match(/^(.*) \(Tier (\d)\)$/) || [];
 			const b = base && nom(base, l);
