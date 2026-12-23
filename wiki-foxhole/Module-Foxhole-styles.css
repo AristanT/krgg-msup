@@ -179,8 +179,8 @@
 .kj-hit-d { color: #948b84; font-size: 13px; }
 .kj-hit-l { align-items: center; display: inline-flex; gap: 10px; }
 .kj-hit-l .kj-i { width: 30px; }
-.kj .kj-tab-h td { color: #ffd666; font-size: 17px; font-weight: 700; }
-.kj .kj-tab-h th, .kj .kj-tab-h td { padding: 7px 12px; vertical-align: middle; }
+.kj table.kj-tab-h td { color: #ffd666; font-size: 17px; font-weight: 700; }
+.kj table.kj-tab-h th, .kj table.kj-tab-h td { padding: 7px 12px; vertical-align: middle; }
 .kj .kj-hit-l a { color: #f5f0eb; }
 .kj .kj-hit-l a:hover { color: #ffa452; }
 
