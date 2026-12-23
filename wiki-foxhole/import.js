@@ -358,12 +358,12 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 			delete noms[k].alias;
 		};
 		V.forEach(r => inscrire(r.name, r.name, { c: 'v', f: r.faction, y: r.type, g: familleV(classes[r.type]), fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name }));
-		O.forEach(r => inscrire(r.name, r.name, { c: 'o', f: r.faction, y: r.ChassisName || r.type, g: r.faction === 'Lore' ? 'lore' : FAMILLE_O[r.ItemCategory] || 'autre', fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name }));
+		O.forEach(r => inscrire(r.name, r.name, { c: 'o', f: r.faction, y: r.ChassisName || r.type, g: r.faction === 'Lore' ? 'lore' : FAMILLE_O[r.ItemCategory] || 'autre', i: ['Explosive Charge', 'Sea Mine'].includes(r.type || r.ChassisName) ? 'bomb' : undefined, fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name }));
 		Object.entries(pagesS).forEach(([p, l]) => {
 			const k = cleS(p), a = l[0], seul = l.length === 1;
 			const en = seul ? a.name : p.replace(/ \(Structure\)$/, '');
 			const f = l.map(r => r.faction).find(Boolean);
-			inscrire(k, en, { c: 's', f, y: a.type || a.ChassisName, g: FAMILLE_S[a.type] || 'autre', fr: nom(en, 'fr') || sansNiveau(nom(a.name, 'fr')), de: nom(en, 'de') || sansNiveau(nom(a.name, 'de')), alias: p });
+			inscrire(k, en, { c: 's', f, y: a.type || a.ChassisName, g: FAMILLE_S[a.type] || 'autre', i: a.type === 'Deployed Charge' || a.type === 'Passive Defense' && /\bMine(field)?$/.test(k) ? 'bomb' : undefined, fr: nom(en, 'fr') || sansNiveau(nom(a.name, 'fr')), de: nom(en, 'de') || sansNiveau(nom(a.name, 'de')), alias: p });
 			if (!seul) l.forEach(r => { if (!index[nk(r.name)]) inscrire(r.name, r.name, { c: 's', f: r.faction, y: a.type || a.ChassisName, p: k, fr: nom(r.name, 'fr'), de: nom(r.name, 'de') }); });
 		});
 		const ref = s => {

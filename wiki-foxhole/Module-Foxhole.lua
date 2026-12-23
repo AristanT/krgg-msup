@@ -111,7 +111,7 @@ local function icon(key, size)
 		if ICONS.jeu[n.p] then return file(ICONS.jeu[n.p], size), true end
 		n = N.noms[n.p]
 	end
-	return file('KRGG-icon-' .. (n and ICONS.familles[n.c .. ':' .. (n.g or '')] or 'factory') .. '.svg', math.floor(size * 0.6)), false
+	return file('KRGG-icon-' .. (n and (n.i or ICONS.familles[n.c .. ':' .. (n.g or '')]) or 'factory') .. '.svg', math.floor(size * 0.6)), false
 end
 
 local function iconBox(parent, key, size, cls)
