@@ -14,7 +14,6 @@ local T = mw.loadData(ROOT .. 'textes')
 local N = mw.loadData(ROOT .. 'noms')
 local ICONS = mw.loadData(ROOT .. 'icones')
 
-local LANGS = { 'fr', 'en', 'de' }
 local SETS = { v = 'vehicules', o = 'objets', s = 'structures' }
 
 local lang, t, fmt = 'fr', T.fr, nil
@@ -406,20 +405,11 @@ local function hero(key, opt)
 	local n = N.noms[key]
 	local fac = opt.faction or 'Both'
 	local root = mw.html.create('div'):addClass('kj-hero kj-f-' .. fac:lower())
-	local top = root:tag('div'):addClass('kj-top')
 	local crumb = { '[[' .. t.home[1] .. '|' .. t.home[2] .. ']]' }
 	local cat = t.sets[SETS[n.c]]
 	crumb[2] = T.enLigne[n.c] and '[[' .. cat[1] .. '|' .. cat[2] .. ']]' or cat[2]
 	if opt.type then crumb[3] = opt.type end
-	top:tag('span'):addClass('kj-crumb'):wikitext(join(crumb, ' › '))
-	local langs = top:tag('span'):addClass('kj-langs')
-	for _, l in ipairs(LANGS) do
-		if l == lang then
-			langs:tag('span'):addClass('kj-lang kj-lang-on'):wikitext(l:upper())
-		else
-			langs:tag('span'):addClass('kj-lang'):wikitext('[[' .. pageTitle(key, l) .. '|' .. l:upper() .. ']]')
-		end
-	end
+	root:tag('div'):addClass('kj-crumb'):wikitext(join(crumb, ' › '))
 	local id = root:tag('div'):addClass('kj-id')
 	iconBox(id, opt.icon or key, 112, 'kj-ico')
 	local b = id:tag('div'):addClass('kj-idt')
@@ -1002,13 +992,7 @@ function p.liste(frame)
 	end
 	local root = mw.html.create('div'):addClass('kj')
 	local h = root:tag('div'):addClass('kj-hero kj-f-krgg')
-	local top = h:tag('div'):addClass('kj-top')
-	top:tag('span'):addClass('kj-crumb'):wikitext('[[' .. t.home[1] .. '|' .. t.home[2] .. ']] › ' .. def[2])
-	local langs = top:tag('span'):addClass('kj-langs')
-	for _, l in ipairs(LANGS) do
-		local b = langs:tag('span'):addClass('kj-lang')
-		if l == lang then b:addClass('kj-lang-on'):wikitext(l:upper()) else b:wikitext('[[' .. T[l].sets[set][1] .. '|' .. l:upper() .. ']]') end
-	end
+	h:tag('div'):addClass('kj-crumb'):wikitext('[[' .. t.home[1] .. '|' .. t.home[2] .. ']] › ' .. def[2])
 	h:tag('h1'):addClass('kj-title'):wikitext(def[2])
 	h:tag('div'):addClass('kj-lead'):wikitext(string.format(def[4], num(count)))
 	local nav = h:tag('div'):addClass('kj-nav')
