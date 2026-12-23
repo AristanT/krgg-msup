@@ -29,6 +29,17 @@ window.FoxImport = (() => {
 		},
 	};
 
+	/* ---------- Noms du jeu à corriger : absents, ambigus ou mal formés dans la table des traductions ---------- */
+	const NOMS = {
+		RPG: { fr: 'RPG', de: 'RPG' },
+		Pipe: { fr: 'Tuyau', de: 'Rohr' },
+		Gravel: { fr: 'Gravier', de: 'Schotter' },
+		Catwalk: { fr: 'Passerelle', de: 'Catwalk' },
+		Foundation: { fr: 'Fondation', de: 'Fundament' },
+		'A0E-9 Rocket Parts': { fr: 'Pièces de Fusée A0E-9', de: 'A0E-9 Raketenteile' },
+		'A0E-9 Rocket Booster': { fr: 'Propulseur de Fusée A0E-9', de: 'A0E-9 Raketenbooster' },
+	};
+
 	/* ---------- Armes montées : « nom anglais | français | allemand » ---------- */
 	const ARMES = `
 7.92mm Machine Gun|Mitrailleuse de 7,92 mm|7,92-mm-Maschinengewehr
@@ -224,14 +235,17 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		const loc = {};
 		fx.loc.forEach(r => { const k = nk(r.en); (loc[k] = loc[k] || []).push(r); });
 		const majuscules = s => (s.match(/[A-ZÀ-Ü]/g) || []).length;
+		// Guillemets droits ou dépareillés → “ ”
+		const guillemets = s => s.replace(/["“”]([^"“”]+)["“”]/g, '“$1”');
 		const nom = (en, l) => {
+			if (NOMS[en]) return NOMS[en][l];
 			const c = {};
 			(loc[nk(en)] || []).forEach(r => {
 				const v = (r[l] || '').trim();
 				if (v && !(v === v.toUpperCase() && /[A-ZÀ-Ü]{4}/.test(v))) c[v] = (c[v] || 0) + 1;
 			});
 			const a = Object.entries(c).sort((x, y) => y[1] - x[1] || majuscules(x[0]) - majuscules(y[0]));
-			return a.length ? a[0][0] : undefined;
+			return a.length ? guillemets(a[0][0]) : undefined;
 		};
 		const sansNiveau = s => s && s.replace(/\s*\((Niveau|Stufe|Tier) \d\)$/, '');
 		// « Char de Bataille » → « Char de bataille »
