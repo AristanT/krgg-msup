@@ -7,7 +7,7 @@
 
 local p = {}
 
-p.enLigne = { v = false, o = false, s = false }
+p.enLigne = { v = true, o = true, s = true }
 
 p.version = {
 	jeu = '68',

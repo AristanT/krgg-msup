@@ -448,12 +448,18 @@ local function hero(key, opt)
 	return root
 end
 
+-- Espace insécable entre un chiffre et son unité : ils restent sur la même ligne
+local UNITS = { ['/min'] = true, ['L/min'] = true, ['%'] = true, m = true, s = true, h = true, min = true, L = true, MW = true, PV = true }
+local function tie(s)
+	return (tostring(s):gsub('(%d) ([/%a%%]+)', function (n, u) return UNITS[u] and n .. '\194\160' .. u or nil end))
+end
+
 local function rows(parent, items)
 	local dl = parent:tag('div'):addClass('kj-rows')
 	for _, it in ipairs(items) do
 		local r = dl:tag('div'):addClass('kj-row')
 		r:tag('span'):addClass('kj-l'):wikitext(it[1])
-		r:tag('span'):addClass('kj-v'):wikitext(it[2])
+		r:tag('span'):addClass('kj-v'):wikitext(tie(it[2]))
 	end
 	return dl
 end
@@ -609,7 +615,7 @@ local function vehicle(root, key)
 	if best then keys[#keys + 1] = { num(best) .. '<small> m</small>', t.rangeMax } end
 	local cap, rate = tonumber(r.fc), tonumber(r.fr or r.frw)
 	if cap and rate and rate > 0 then
-		keys[#keys + 1] = { num(round(cap / rate)) .. '<small> min</small>', t.autonomy, num(cap) .. (r.ft == 'Coal' and '' or ' L') }
+		keys[#keys + 1] = { num(round(cap / rate)) .. '<small> min</small>', t.autonomy, num(cap) .. ' ' .. (r.ft == 'Coal' and name('Coal') or 'L') }
 	end
 
 	local lead = string.format(t.lead[r.f or 'Both'], term(r.y))
