@@ -739,9 +739,7 @@ local function item(root, key)
 		return a.rng and num(d) .. '–' .. num(math.floor(d * 1.5)) or num(d)
 	end
 	if r.d then
-		local d = r.d
-		d = between(r.d, r.d2 or r.rng and math.floor(r.d * 1.5))
-		keys[#keys + 1] = { d, t.damage, r.dt and term(r.dt) or nil }
+		keys[#keys + 1] = { between(r.d, r.d2 or r.rng and math.floor(r.d * 1.5)), t.damage, r.dt and term(r.dt) or nil }
 	elseif r.mul then
 		keys[#keys + 1] = { shot(r.mul), t.damage, O[ammo[1]] and O[ammo[1]].dt and term(O[ammo[1]].dt) or nil }
 	end
