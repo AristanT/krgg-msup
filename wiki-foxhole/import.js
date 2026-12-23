@@ -29,6 +29,9 @@ window.FoxImport = (() => {
 		},
 	};
 
+	/* ---------- Icône à part quand le wiki officiel donne la même image à deux fiches différentes ---------- */
+	const ICONES = { 'Havoc Charge': 'ExplosiveTripodIcon.png' };
+
 	/* ---------- Noms absents, ambigus ou mal formés dans la table des traductions du jeu : « anglais | français | allemand »,
 	   case vide = garder le nom du jeu ---------- */
 	const NOMS = `
@@ -554,7 +557,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		const icones = {};
 		const manque = {};
 		const iconer = (k, r) => {
-			const f = r.imageOverride || r.image;
+			const f = ICONES[k] || r.imageOverride || r.image;
 			if (!k || !f || icones[k]) return;
 			const w = wiki[cleFichier(f)];
 			if (w) icones[k] = w; else manque[k] = f.replace(/_/g, ' ');
