@@ -640,8 +640,9 @@ local function item(root, key)
 	if r.crate then keys[#keys + 1] = { num(r.crate), t.inCrate } end
 	if r.enc then keys[#keys + 1] = { num(r.enc), t.weight } end
 
-	local lead = string.format(t.lead[r.f or 'Both'], term(r.ch or r.y))
-	root:node(hero(key, { faction = r.f, type = term(r.ch or r.y), lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
+	local typ = term(r.ch or r.y) or t.thing.o
+	local lead = string.format(t.lead[r.f or 'Both'], typ)
+	root:node(hero(key, { faction = r.f, type = typ, lead = lead, keys = keys, tags = r.relic and { t.relic } or nil }))
 
 	local two = root:tag('div'):addClass('kj-two')
 	local info = {}
@@ -727,7 +728,7 @@ local function structure(root, key)
 		fac = fac or r.f
 	end
 	local first = rs[1]
-	local typ = term(first.y or first.ch)
+	local typ = term(first.y or first.ch) or t.thing.s
 	local keys = {}
 	local function span(field, f)
 		local lo, hi
