@@ -194,7 +194,16 @@ local function hitsCard(parent, rows, kind)
 	local set = D.armes[kind]
 	if not set then return end
 	local box = card(parent, t.hits, kind == 'char' and t.hitsPen or nil)
-	local grid = box:tag('div'):addClass('kj-hits')
+	-- Une seule cible : des tuiles. Plusieurs niveaux : un tableau, une colonne par niveau.
+	local grid, tab
+	if #cols == 1 then
+		grid = box:tag('div'):addClass('kj-hits')
+	else
+		tab = box:tag('div'):addClass('kj-scroll'):tag('table'):addClass('kj-tab kj-tab-h')
+		local h = tab:tag('tr')
+		h:tag('th')
+		for _, c in ipairs(cols) do h:tag('th'):wikitext(c.short) end
+	end
 	local any = false
 	for _, a in ipairs(set) do
 		local vals, worst = {}, 0
@@ -206,15 +215,21 @@ local function hitsCard(parent, rows, kind)
 		end
 		if worst > 0 and worst <= 400 then
 			any = true
-			local it = grid:tag('div'):addClass('kj-hit')
-			iconBox(it, a.k, 34)
-			local b = it:tag('div'):addClass('kj-hit-b')
-			b:tag('span'):addClass('kj-hit-n'):wikitext(link(a.k))
-			local v = b:tag('span'):addClass('kj-hit-v')
-			for i, x in ipairs(vals) do
-				if #cols > 1 then v:tag('span'):addClass('kj-hit-t'):wikitext(x[1].short or tostring(i)) end
+			if tab then
+				local tr = tab:tag('tr')
+				local n = tr:tag('th'):tag('span'):addClass('kj-hit-l')
+				iconBox(n, a.k, 28)
+				n:tag('span'):wikitext(link(a.k))
+				for _, x in ipairs(vals) do tr:tag('td'):wikitext(x[2] or '–') end
+			else
+				local it = grid:tag('div'):addClass('kj-hit')
+				iconBox(it, a.k, 34)
+				local b = it:tag('div'):addClass('kj-hit-b')
+				b:tag('span'):addClass('kj-hit-n'):wikitext(link(a.k))
+				local v = b:tag('span'):addClass('kj-hit-v')
+				local x = vals[1]
 				v:tag('strong'):wikitext(x[2] or '–')
-				if #cols == 1 and x[1].dis and x[4] and x[4] > 1 then
+				if x[1].dis and x[4] and x[4] > 1 then
 					local s = hitRange(x[1].hp * (100 - x[1].dis) / 100, a, x[3])
 					if s then v:tag('span'):addClass('kj-hit-d'):wikitext(string.format(t.hitsDis, s)) end
 				end
@@ -256,8 +271,11 @@ local function recipe(parent, r, showOut, fac)
 		part(parts, r.q or 1, r.u, r.o)
 	end
 	local meta = {}
-	if r.q and r.q > 1 and not showOut then meta[#meta + 1] = string.format(t.makes, num(r.q)) end
-	if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
+	if r.b then
+		meta[1] = r.q and string.format(t.cratesOf, num(r.q), num(r.b)) or string.format(t.crateOf, num(r.b))
+	elseif r.q and not showOut then
+		meta[1] = r.u and num(r.q) .. ' ' .. r.u or string.format(t.makes, num(r.q))
+	end
 	if r.t then meta[#meta + 1] = duration(r.t) end
 	if r.h then meta[#meta + 1] = t.byHammer end
 	if r.w then meta[#meta + 1] = string.format(t.power, num(r.w)) end
@@ -278,14 +296,11 @@ local function outcome(parent, r, place, skipVehicle)
 	if r.k then part(parts, r.kq or 1, nil, r.k) end
 	for _, i in ipairs(list(r.i)) do part(parts, i[2], i[3], i[1]) end
 	local meta = {}
-	if r.u == 'L' then
-		meta[1] = num(r.q) .. ' L'
-	elseif r.u then
-		meta[1] = num(r.q) .. ' ' .. r.u
+	if r.b then
+		meta[1] = r.q and string.format(t.cratesOf, num(r.q), num(r.b)) or string.format(t.crateOf, num(r.b))
 	elseif r.q then
-		meta[1] = num(r.q) .. ' ' .. t.units
+		meta[1] = num(r.q) .. ' ' .. (r.u or t.units)
 	end
-	if r.b then meta[#meta + 1] = string.format(t.crateOf, num(r.b)) end
 	if r.t then meta[#meta + 1] = duration(r.t) end
 	if r.w then meta[#meta + 1] = string.format(t.power, num(r.w)) end
 	if r.m then meta[#meta + 1] = t.mpf end
@@ -727,9 +742,16 @@ local function structure(root, key)
 		f = f or num
 		return lo == hi and f(lo) or f(lo) .. '–' .. f(hi)
 	end
-	local hp = span('hp')
-	if hp then keys[#keys + 1] = { hp, t.hp } end
-	if #rs == 1 and first.ba and first.bm then keys[#keys + 1] = { num(first.ba), name(first.bm) } end
+	-- Une tuile par niveau, sinon les points de vie et le coût
+	if #rs > 1 and #rs <= 3 and first.l and first.hp then
+		for _, r in ipairs(rs) do
+			keys[#keys + 1] = { r.hp and num(r.hp) .. '<small> ' .. t.hpShort .. '</small>' or '–', level(r), r.ba and r.bm and num(r.ba) .. ' ' .. name(r.bm) or nil }
+		end
+	else
+		local hp = span('hp')
+		if hp then keys[#keys + 1] = { hp, t.hp } end
+		if #rs == 1 and first.ba and first.bm then keys[#keys + 1] = { num(first.ba), name(first.bm) } end
+	end
 	local ai = span('ai')
 	if ai then keys[#keys + 1] = { ai .. '<small> m</small>', t.ai } end
 	local sl = span('slots')

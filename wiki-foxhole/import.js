@@ -198,14 +198,15 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		return fx;
 	}
 
-	// Fichiers déjà présents sur krgg.wiki : « nom sans extension » → nom du fichier
+	// Images déjà présentes sur krgg.wiki : « nom sans extension » → nom du fichier. Le wiki ne sait pas réduire
+	// les .webp ni les .tga (ImageMagick absent) : on les ignore.
 	async function fichiers() {
 		const out = {};
 		let aicontinue;
 		do {
 			const u = '/api.php?' + new URLSearchParams({ action: 'query', list: 'allimages', ailimit: '500', format: 'json', formatversion: '2', ...(aicontinue ? { aicontinue } : {}) });
 			const j = await (await fetch(u)).json();
-			j.query.allimages.forEach(f => { out[cleFichier(f.name)] = f.name.replace(/_/g, ' '); });
+			j.query.allimages.filter(f => /\.(png|jpe?g|gif|svg)$/i.test(f.name)).forEach(f => { out[cleFichier(f.name)] = f.name.replace(/_/g, ' '); });
 			aicontinue = j.continue && j.continue.aicontinue;
 		} while (aicontinue);
 		return out;
