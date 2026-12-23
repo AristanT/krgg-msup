@@ -120,6 +120,16 @@ local function iconBox(parent, key, size, cls)
 	return parent:tag('span'):addClass('kj-i ' .. (cls or '')):addClass(not real and 'kj-i-p' or nil):wikitext(img)
 end
 
+-- Tuile d'une fiche : icône sur la couleur du camp, nom avec lien. Rend la colonne de texte.
+local function tileFor(parent, key)
+	local n = N.noms[key]
+	local tile = parent:tag('div'):addClass('kj-tile')
+	iconBox(tile, key, 44, 'kj-c-' .. (n and n.f or 'Both'):lower())
+	local b = tile:tag('div'):addClass('kj-tile-b')
+	b:tag('span'):addClass('kj-tile-n'):wikitext(link(key))
+	return b
+end
+
 local function list(v)
 	local out = {}
 	if type(v) == 'table' then
@@ -513,11 +523,7 @@ local function familyCard(parent, key, r)
 	if not fam[1] then return end
 	local g = card(parent, t.family):tag('div'):addClass('kj-tiles')
 	for _, k in ipairs(fam) do
-		local tile = g:tag('div'):addClass('kj-tile')
-		iconBox(tile, k, 48)
-		local b = tile:tag('div'):addClass('kj-tile-b')
-		b:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
-		b:tag('span'):addClass('kj-tile-d'):wikitext(V[k] and term(V[k].y) or '')
+		tileFor(g, k):tag('span'):addClass('kj-tile-d'):wikitext(V[k] and term(V[k].y) or '')
 	end
 end
 
@@ -719,11 +725,7 @@ local function item(root, key)
 	if by[1] then
 		local box = card(root, t.firedBy, num(#by))
 		local g = box:tag('div'):addClass('kj-tiles')
-		for _, k in ipairs(by) do
-			local tile = g:tag('div'):addClass('kj-tile')
-			iconBox(tile, k, 40)
-			tile:tag('div'):addClass('kj-tile-b'):tag('span'):addClass('kj-tile-n'):wikitext(link(k))
-		end
+		for _, k in ipairs(by) do tileFor(g, k) end
 	end
 	usedCard(root, key)
 	return { page = key, dev = r.dev, corr = r.corr }
@@ -923,23 +925,22 @@ function p.liste(frame)
 	end
 	h:tag('h1'):addClass('kj-title'):wikitext(def[2])
 	h:tag('div'):addClass('kj-lead'):wikitext(string.format(def[4], num(count)))
+	local nav = h:tag('div'):addClass('kj-nav')
 	for _, g in ipairs(T.familles[set]) do
 		local keys = groups[g[1]]
 		if keys then
+			nav:tag('span'):addClass('kj-tag'):wikitext('[[#' .. g[lang] .. '|' .. g[lang] .. ']]'):tag('b'):wikitext(num(#keys))
 			table.sort(keys, function (a, b)
 				local x, y = N.noms[a], N.noms[b]
 				if (x.y or '') ~= (y.y or '') then return (x.y or '') < (y.y or '') end
 				return byName(a, b)
 			end)
-			local box = card(root, g[lang], num(#keys))
+			local box = card(root, g[lang], num(#keys)):attr('id', g[lang])
 			local grid = box:tag('div'):addClass('kj-tiles')
 			for _, k in ipairs(keys) do
 				local n = N.noms[k]
-				local tile = grid:tag('div'):addClass('kj-tile kj-tile-' .. (n.f or 'Both'):lower())
-				iconBox(tile, k, 48)
-				local b = tile:tag('div'):addClass('kj-tile-b')
-				b:tag('span'):addClass('kj-tile-n'):wikitext(link(k))
-				b:tag('span'):addClass('kj-tile-d'):wikitext(term(n.y) or '')
+				local tile = tileFor(grid, k)
+				tile:tag('span'):addClass('kj-tile-d'):wikitext(term(n.y) or '')
 			end
 		end
 	end

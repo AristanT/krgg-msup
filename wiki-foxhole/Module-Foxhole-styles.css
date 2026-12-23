@@ -80,6 +80,9 @@
 }
 .kj-lead { color: #f5f0eb; font-size: 17px; margin-top: 8px; }
 .kj .kj-lead a { color: #fff; text-decoration: underline; }
+.kj-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.kj .kj-nav a { color: #f5f0eb; }
+.kj-nav b { color: #ffd666; }
 .kj-alias { color: rgba(245, 240, 235, .72); font-size: 14px; margin-top: 2px; }
 
 /* Chiffres clés */
@@ -194,7 +197,10 @@
 .kj-tiles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 .kj-tile { align-items: center; background: #25211e; border-radius: 16px; display: flex; gap: 12px; min-height: 64px; padding: 8px 14px 8px 10px; }
 .kj-tile:hover { background: #2f2a26; }
-.kj-tile .kj-i { width: 52px; }
+.kj-tile .kj-i { border-radius: 12px; height: 52px; width: 52px; }
+.kj-c-both, .kj-c-lore { background: #3a332e; }
+.kj-c-war { background: #2f5e94; }
+.kj-c-col { background: #55784b; }
 .kj-tile-b { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
 .kj-tile-n { color: #f5f0eb; font-weight: 600; }
 .kj-tile-d { color: #948b84; font-size: 13px; }
