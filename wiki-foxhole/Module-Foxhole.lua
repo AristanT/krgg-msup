@@ -667,7 +667,12 @@ local function item(root, key)
 		keys[#keys + 1] = { (r.r1 and num(r.r1) .. '–' or '') .. num(r.r2) .. '<small> m</small>', t.blast }
 	end
 	if r.crate then keys[#keys + 1] = { num(r.crate), t.inCrate } end
-	if r.enc then keys[#keys + 1] = { num(r.enc), t.weight } end
+	-- Six chiffres au plus en haut de la fiche : au-delà, le poids passe dans les détails
+	local weight = r.enc and num(r.enc)
+	if weight and #keys < 6 then
+		keys[#keys + 1] = { weight, t.weight }
+		weight = nil
+	end
 
 	local typ = term(r.ch or r.y) or t.thing.o
 	local lead = string.format(t.lead[r.f or 'Both'], typ)
@@ -686,6 +691,7 @@ local function item(root, key)
 	push(info, t.intel, r.in1 and num(r.in1) .. ' m')
 	push(info, t.packable, r.pk and term(r.pk, 'pack'))
 	push(info, t.pallet, r.pal and num(r.pal))
+	push(info, t.weight, weight)
 	push(info, t.weightWorn, r.encw and num(r.encw))
 	push(info, t.degrades, r.deg and t.yes)
 	local a = info[1] and rows(card(two, t.details), info)
