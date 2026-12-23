@@ -281,17 +281,22 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 			return k || s;
 		};
 
-		/* Titres français en double : on précise lequel est la structure, l'objet ou le véhicule */
-		const parTitre = {};
-		Object.entries(noms).forEach(([k, x]) => { if (!x.p) { const t = nk(x.fr || x.en || k); (parTitre[t] = parTitre[t] || []).push(k); } });
-		const PRECISION = { v: 'véhicule', o: 'objet', s: 'structure' };
-		Object.values(parTitre).filter(l => l.length > 1).forEach(l => {
-			l.sort((a, b) => 'ovs'.indexOf(noms[a].c) - 'ovs'.indexOf(noms[b].c));
-			l.slice(1).forEach((k, i) => {
-				const x = noms[k];
-				x.t = (x.fr || x.en || k) + ' (' + (l.slice(0, i + 1).some(y => noms[y].c === x.c) ? k : PRECISION[x.c]) + ')';
+		/* Deux fiches de même nom dans une langue : on précise la sorte (structure…), sinon le camp */
+		const SORTE = { fr: { v: 'véhicule', o: 'objet', s: 'structure' }, en: { v: 'vehicle', o: 'item', s: 'structure' }, de: { v: 'Fahrzeug', o: 'Gegenstand', s: 'Struktur' } };
+		const CAMP = { War: 'Warden', Col: 'Colonial' };
+		const affiche = (k, l) => (l === 'en' ? undefined : noms[k][l]) || noms[k].en || k;
+		['fr', 'en', 'de'].forEach(l => {
+			const par = {};
+			Object.keys(noms).forEach(k => { if (!noms[k].p) { const t = nk(affiche(k, l)); (par[t] = par[t] || []).push(k); } });
+			Object.values(par).filter(x => x.length > 1).forEach(x => {
+				x.sort((a, b) => 'ovs'.indexOf(noms[a].c) - 'ovs'.indexOf(noms[b].c));
+				x.forEach((k, i) => {
+					const meme = x.filter(y => noms[y].c === noms[k].c).length > 1;
+					if (!i && !meme) return;
+					noms[k].t = { ...noms[k].t, [l]: affiche(k, l) + ' (' + (meme ? CAMP[noms[k].f] || k : SORTE[l][noms[k].c]) + ')' };
+				});
+				rapport.doublons.push(l + ' : ' + x.join(' = '));
 			});
-			rapport.doublons.push(l.join(' = '));
 		});
 
 		/* Armes des véhicules et des structures */
@@ -432,7 +437,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 
 		/* Pages à créer */
 		const titre = k => {
-			const x = noms[k], en = x.en || k, fr = x.t || x.fr || en, de = x.de || en;
+			const t = noms[k].t || {}, fr = t.fr || affiche(k, 'fr'), en = t.en || affiche(k, 'en'), de = t.de || affiche(k, 'de');
 			return { fr, en: en === fr ? fr + '/en' : en, de: de === fr || de === en ? fr + '/de' : de };
 		};
 		const fiches = Object.keys(noms).filter(k => !noms[k].p).map(k => ({

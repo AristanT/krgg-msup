@@ -70,9 +70,9 @@ p.fr = {
 	maintenance = 'Entretien par heure', decayStart = 'Usure après', decayTime = 'Durée d\'usure', husk = 'PV de la ruine',
 	-- Bas de page
 	version = 'Mise à jour %s',
-	source = 'Chiffres du [%2$s wiki officiel de Foxhole], relevés le %1$s, sous licence [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr CC BY-NC-SA 4.0]. Foxhole et ses icônes : © Siege Camp.',
+	source = 'Chiffres du [$2 wiki officiel de Foxhole], relevés le $1, sous licence [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr CC BY-NC-SA 4.0]. Foxhole et ses icônes : © Siege Camp.',
 	devbranch = 'Chiffres relevés sur la version de test du jeu.',
-	corrected = 'Portée corrigée d\'après la [https://www.foxholegame.com/post/update-%1$s-release-notes note officielle de la mise à jour %1$s].',
+	corrected = 'Portée corrigée d\'après la [https://www.foxholegame.com/post/update-$1-release-notes note officielle de la mise à jour $1].',
 }
 
 p.en = {
@@ -119,9 +119,9 @@ p.en = {
 	levels = 'Tiers', tier = 'Tier %s', hpTrench = 'In a trench', ai = 'Firing range', retaliation = 'Artillery retaliation', cost = 'Cost', tool = 'Tool',
 	maintenance = 'Upkeep per hour', decayStart = 'Decays after', decayTime = 'Decay duration', husk = 'Husk health',
 	version = 'Update %s',
-	source = 'Figures from the [%2$s official Foxhole wiki], read on %1$s, under the [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en CC BY-NC-SA 4.0] licence. Foxhole and its icons: © Siege Camp.',
+	source = 'Figures from the [$2 official Foxhole wiki], read on $1, under the [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en CC BY-NC-SA 4.0] licence. Foxhole and its icons: © Siege Camp.',
 	devbranch = 'Figures read on the test version of the game.',
-	corrected = 'Range corrected from the [https://www.foxholegame.com/post/update-%1$s-release-notes official notes of update %1$s].',
+	corrected = 'Range corrected from the [https://www.foxholegame.com/post/update-$1-release-notes official notes of update $1].',
 }
 
 p.de = {
@@ -169,9 +169,9 @@ p.de = {
 	levels = 'Stufen', tier = 'Stufe %s', hpTrench = 'Im Schützengraben', ai = 'Schussweite', retaliation = 'Artillerie-Gegenfeuer', cost = 'Kosten', tool = 'Werkzeug',
 	maintenance = 'Wartung pro Stunde', decayStart = 'Verfall nach', decayTime = 'Verfallsdauer', husk = 'LP der Ruine',
 	version = 'Update %s',
-	source = 'Werte aus dem [%2$s offiziellen Foxhole-Wiki], abgerufen am %1$s, unter der Lizenz [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de CC BY-NC-SA 4.0]. Foxhole und seine Symbole: © Siege Camp.',
+	source = 'Werte aus dem [$2 offiziellen Foxhole-Wiki], abgerufen am $1, unter der Lizenz [https://creativecommons.org/licenses/by-nc-sa/4.0/deed.de CC BY-NC-SA 4.0]. Foxhole und seine Symbole: © Siege Camp.',
 	devbranch = 'Werte aus der Testversion des Spiels.',
-	corrected = 'Reichweite korrigiert nach den [https://www.foxholegame.com/post/update-%1$s-release-notes offiziellen Notizen zu Update %1$s].',
+	corrected = 'Reichweite korrigiert nach den [https://www.foxholegame.com/post/update-$1-release-notes offiziellen Notizen zu Update $1].',
 }
 
 ---------------------------------------------------------------- Catégories de résistance

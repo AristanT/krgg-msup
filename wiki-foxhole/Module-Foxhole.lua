@@ -55,7 +55,8 @@ local function name(key)
 	return lang ~= 'en' and n[lang] or n.en or key
 end
 
--- Titre de la page dans une langue : FR sans suffixe, EN et DE avec /en ou /de quand le nom est déjà pris
+-- Titre de la page dans une langue : FR sans suffixe, EN et DE avec /en ou /de quand le nom est le même.
+-- « t » donne les titres précisés par l'import quand deux fiches portent le même nom.
 local function pageTitle(key, l)
 	local n = N.noms[key]
 	if not n then return nil end
@@ -63,11 +64,12 @@ local function pageTitle(key, l)
 		key = n.p
 		n = N.noms[key]
 	end
-	local en = n.en or key
-	local fr = n.t or n.fr or en
+	local own = n.t or {}
+	local en = own.en or n.en or key
+	local fr = own.fr or n.fr or n.en or key
 	if l == 'fr' then return fr end
 	if l == 'en' then return en == fr and fr .. '/en' or en end
-	local de = n.de or en
+	local de = own.de or n.de or n.en or key
 	return (de == fr or de == en) and fr .. '/de' or de
 end
 
@@ -155,6 +157,12 @@ end
 
 local function join(parts, sep)
 	return table.concat(parts, sep or ' · ')
+end
+
+-- Remplace $1, $2… dans un texte
+local function fill(s, ...)
+	local a = { ... }
+	return (s:gsub('%$(%d)', function (i) return a[tonumber(i)] end))
 end
 
 ---------------------------------------------------------------- Dégâts
@@ -414,9 +422,9 @@ end
 local function footer(root, r)
 	local f = root:tag('div'):addClass('kj-foot')
 	f:tag('span'):addClass('kj-ver'):wikitext(string.format(t.version, T.version.jeu))
-	local s = string.format(t.source, T.version.date[lang], 'https://foxhole.wiki.gg/wiki/' .. mw.uri.encode(r.page, 'WIKI'))
+	local s = fill(t.source, T.version.date[lang], 'https://foxhole.wiki.gg/wiki/' .. mw.uri.encode(r.page, 'WIKI'))
 	if r.dev then s = t.devbranch .. ' ' .. s end
-	if r.corr then s = string.format(t.corrected, r.corr) .. ' ' .. s end
+	if r.corr then s = fill(t.corrected, tostring(r.corr)) .. ' ' .. s end
 	f:tag('span'):wikitext(s)
 end
 
