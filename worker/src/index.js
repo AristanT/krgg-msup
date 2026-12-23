@@ -6,7 +6,8 @@
 //   GET  /ping    installation : version (v, rev), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
 //   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
 //                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs) ;
-//                 stockSalon, erSalon et todoSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js)
+//                 stockSalon, erSalon et todoSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js) ;
+//                 guildRead : membres du serveur Discord et leurs rôles, compte propriétaire seulement (membres.js)
 //   POST /google  appels du script Google, clé LOGI_KEY :
 //                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
 //                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
@@ -35,6 +36,7 @@ import { syncChannel, discordRoute, lastSync, ready, runOf, CALLS } from './salo
 import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-er.js';
 import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
 import { motCron, motInfo } from './salon-mot.js';
+import { guildRead } from './membres.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
@@ -46,8 +48,9 @@ export const V = 'etape-2';
 // site (actions stockSalon et erSalon, 19 décembre 2026) ; 7 : résumé « rien d’urgent » du volet des Engine Rooms (19 décembre 2026) ;
 // 8 : salon Discord des todolists (salon-todo.js, action todoSalon, fenêtres de saisie skm:, 19 décembre 2026) ;
 // 9 : classement du mot du jour annoncé à midi dans deux salons (salon-mot.js, 22 décembre 2026) ;
-// 10 : todolist « Déplacer » créée depuis la fenêtre du train par tout membre (todoTrain, 22 décembre 2026)
-export const REV = 10;
+// 10 : todolist « Déplacer » créée depuis la fenêtre du train par tout membre (todoTrain, 22 décembre 2026) ;
+// 11 : membres du serveur Discord et leurs rôles, lus par le bot pour le compte propriétaire (guildRead, membres.js, 23 décembre 2026)
+export const REV = 11;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -74,6 +77,7 @@ export async function route(env, req, now, ip, ctx) {
     if (ctx && ctx.waitUntil) { ctx.waitUntil(job); return { queued: true }; }
     return job;
   }
+  if (a === 'guildRead') return guildRead(env, c, req);            // membres du serveur Discord : compte propriétaire seulement
   if (a.indexOf('stock') === 0) return stock(env, c, a, req, now); // stockpiles : tout membre validé ; suppression et objectifs : admins
   if (a.indexOf('todo') === 0) return todo(env, c, a, req, now);   // todolists : tout membre voit, valide et en crée depuis le train, les admins gèrent
   if (a.indexOf('order') === 0) return order(env, c, a, req, now); // commandes Facilities : tout membre commande, les admins traitent

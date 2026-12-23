@@ -90,7 +90,7 @@ step('heure de Paris et veille : hiver, été, changements d’heure, nouvel an,
 /* ---------- 2) préparation : tuiles et droits, rien d'envoyé ---------- */
 at('2026-12-22T03:00:00Z'); sessions();
 let r = await cron(); assert.equal(GS.calls, 0); assert.equal(DS.msgs.length, 0);
-let p = await ping(); assert.equal(p.rev, 10); assert.deepEqual(p.salon.mot.droits, { fr: true, en: true }); assert.equal(p.salon.mot.ready, true); assert.equal(p.salon.mot.last, null);
+let p = await ping(); assert.equal(p.rev, 11); assert.deepEqual(p.salon.mot.droits, { fr: true, en: true }); assert.equal(p.salon.mot.ready, true); assert.equal(p.salon.mot.last, null);
 let n = 1; while (DS.emo.length < 34 && n < 10) { await cron(clock.get() + 3e5); n++; }
 assert.ok(n <= 4, 'tuiles créées en ' + n + ' passages'); assert.equal(new Set(DS.emo.map(e => e.name)).size, 34); assert.equal((await ping()).salon.mot.tuiles, '34/34');
 r = await cron(clock.get() + 3e5); assert.equal(r.net, 0); assert.equal(DS.msgs.length, 0);

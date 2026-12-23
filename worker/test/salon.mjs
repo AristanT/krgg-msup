@@ -361,7 +361,7 @@ reset();
 const w = []; await worker.scheduled({}, { ...env, DISCORD_BOT_TOKEN: '' }, { waitUntil: p => w.push(p) }); await Promise.all(w);
 assert.equal(D.calls.length, 0);
 const ping = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env2)).json();
-assert.equal(ping.data.rev, 10); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
+assert.equal(ping.data.rev, 11); assert.equal(ping.data.salon.ready, true); assert.equal(ping.data.salon.last.err, '');
 assert.ok(!JSON.stringify(ping).includes('jeton-du-bot') && !JSON.stringify(ping).includes(CH2));
 step('aucun réservé : message d’attente ; sans jeton : aucun envoi ; /ping : réglages présents et dernier passage, sans valeur secrète');
 
