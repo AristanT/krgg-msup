@@ -171,10 +171,10 @@ local function meters(v)
 	return (tostring(v):gsub('%-', '–')) .. ' m'
 end
 
--- Portée efficace et portée max : « 35–50 m »
+-- Portée efficace et portée max : « 35 / 50 m », avec le libellé qui va avec
 local function reach(e, x)
-	if type(e) == 'number' and type(x) == 'number' and e ~= x then return num(e) .. '–' .. num(x) .. ' m' end
-	return meters(x or e)
+	if type(e) == 'number' and type(x) == 'number' and e ~= x then return num(e) .. ' / ' .. num(x) .. ' m', t.rangeBoth end
+	return meters(x or e), t.range
 end
 
 -- Plus grande portée d'une arme, en mètres
@@ -460,6 +460,11 @@ local function push(tbl, label, v)
 	if v ~= nil and v ~= '' then tbl[#tbl + 1] = { label, v } end
 end
 
+-- Angle du cône de tir ; le jeu écrit 0,001 pour « parfait »
+local function cone(a)
+	return num(a < 0.01 and 0 or a) .. '°'
+end
+
 -- Armes d'un véhicule ou d'une structure
 local function armsCard(parent, arms)
 	if not arms or not arms[1] then return false end
@@ -468,11 +473,21 @@ local function armsCard(parent, arms)
 		local w = box:tag('div'):addClass('kj-arm')
 		local h = w:tag('div'):addClass('kj-arm-h')
 		h:tag('span'):addClass('kj-arm-n'):wikitext(term(a.n))
+		-- Dégâts d'une munition tirée par cette arme : la vélocité de l'arme les augmente ou les réduit
+		local function damage(k)
+			local o = mw.loadData(ROOT .. 'objets')[k]
+			if not o or not o.d then return nil end
+			local m = o.d * (100 + (a.hv or 0)) / 100 + 1e-7
+			return num(math.floor(m)) .. (o.rng and '–' .. num(math.floor(m * 1.5)) or ''), o.dt
+		end
 		local am = h:tag('span'):addClass('kj-arm-a')
-		for _, k in ipairs(list(a.a)) do
+		local shells = list(a.a)
+		for _, k in ipairs(shells) do
 			local c = am:tag('span'):addClass('kj-ammo')
 			iconBox(c, k, 22)
 			c:tag('span'):wikitext(link(k))
+			local d = shells[2] and damage(k)
+			if d then c:tag('b'):wikitext(d) end
 		end
 		local s = w:tag('div'):addClass('kj-stats')
 		local function stat(v, label)
@@ -481,21 +496,20 @@ local function armsCard(parent, arms)
 			c:tag('b'):wikitext(v)
 			c:tag('span'):wikitext(label)
 		end
-		local am1 = list(a.a)
-		if am1[1] and not am1[2] then
-			local o = mw.loadData(ROOT .. 'objets')[am1[1]]
-			if o and o.d then
-				stat(o.rng and num(o.d) .. '–' .. num(math.floor(o.d * 1.5)) or num(o.d), t.damage .. (o.dt and ', ' .. mw.ustring.lower(term(o.dt)) or ''))
-			end
+		if shells[1] and not shells[2] then
+			local d, dt = damage(shells[1])
+			stat(d, t.damage .. (dt and ', ' .. mw.ustring.lower(term(dt)) or ''))
 		end
-		stat(reach(a.e, a.x), t.range)
+		if a.hv then stat((a.hv > 0 and '+' or '−') .. num(math.abs(a.hv)) .. ' %', t.velocity) end
+		stat(reach(a.e, a.x))
 		if a.xs then stat(meters(a.xs), term(a.s) or t.range) end
 		stat(a.r and num(a.r) .. ' s', a.ra and t.reloadAll or t.reload)
 		stat(a.m and num(a.m), t.mag)
 		stat(a.c and num(a.c) .. ' /min', t.rate)
-		stat(a.t and num(a.t) .. '°', t.turn)
-		if a.hv then stat((a.hv > 0 and '+' or '−') .. num(math.abs(a.hv)) .. ' %', t.velocity) end
+		if a.ft and a.m and a.m > 1 then stat(num(round((a.m - 1) * a.ft, 1)) .. ' s', t.salvo) end
+		if a.t == 0 then stat(t.fixed, t.turn) else stat(a.t and num(a.t) .. '°', t.turn .. (a.rs and a.rs > 0 and ', ' .. num(a.rs) .. '°/s' or '')) end
 		if a.am then stat(num(a.am) .. '–' .. num(a.ax or a.am) .. ' m', t.spread) end
+		if a.ha and a.hb then stat(cone(a.ha) .. '–' .. cone(a.hb), t.cone) end
 	end
 	return true
 end
@@ -543,13 +557,15 @@ local function vehicle(root, key)
 	if r.ahp then keys[#keys + 1] = { num(r.ahp), t.armour } end
 	local speed = r.sp or r.sw or r.sa
 	if speed then
-		keys[#keys + 1] = { num(speed) .. '<small> m/s</small>', t.speed, r.so and r.so ~= r.sp and string.format(t.offroad, num(r.so)) or nil }
+		-- Le jeu affiche des nœuds pour les navires et les avions (multipliés par 3,5 dans les airs)
+		local knots = not r.sp and round(speed * 1.9438452 * (r.sa and not r.sw and 3.5 or 1), 1)
+		keys[#keys + 1] = { num(speed) .. '<small> m/s</small>', t.speed, knots and string.format(t.knots, num(knots)) or r.so and r.so ~= r.sp and string.format(t.offroad, num(r.so)) or nil }
 	end
 	if r.crew then
 		keys[#keys + 1] = { num(r.crew), t.crew, r.pass and string.format(t.passengers, num(r.pass)) or nil }
 	end
 	if best then keys[#keys + 1] = { num(best) .. '<small> m</small>', t.rangeMax } end
-	local cap, rate = tonumber(r.fc), tonumber(r.fr)
+	local cap, rate = tonumber(r.fc), tonumber(r.fr or r.frw)
 	if cap and rate and rate > 0 then
 		keys[#keys + 1] = { num(round(cap / rate)) .. '<small> min</small>', t.autonomy, num(cap) .. (r.ft == 'Coal' and '' or ' L') }
 	end
@@ -566,7 +582,11 @@ local function vehicle(root, key)
 	madeCard(right, key)
 	local prot = {}
 	push(prot, t.armourType, r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang])
-	if r.pmin and r.pmax then push(prot, t.pen, string.format(t.penRange, num(r.pmin), num(r.pmax))) end
+	if r.uns then
+		push(prot, t.pen, r.pmin and string.format(t.penFixed, num(r.pmin)))
+	elseif r.pmin and r.pmax then
+		push(prot, t.pen, string.format(t.penRange, num(r.pmin), num(r.pmax)))
+	end
 	if r.dis and r.hp then push(prot, t.disabled, string.format(t.disabledAt, num(r.dis), num(round(r.hp * r.dis / 100)))) end
 	push(prot, t.track, r.dtr and string.format(t.perHit, num(r.dtr)))
 	push(prot, t.tank, r.dfu and string.format(t.perHit, num(r.dfu)))
@@ -582,22 +602,37 @@ local function vehicle(root, key)
 	push(prot, t.mines, r.mi and term(r.mi, 'mine'))
 	if prot[1] then rows(card(left, t.protection), prot) end
 
+	-- Déplacement : vitesses, carburant, et ce que ce genre de véhicule franchit ou écrase
+	local move = {}
+	push(move, t.loaded, r.sf and num(r.sf) .. ' m/s' .. (r.sof and ', ' .. string.format(t.offroad, num(r.sof)) or ''))
+	push(move, t.water, r.sw and r.sp and num(r.sw) .. ' m/s')
+	push(move, t.boost, r.sb and num(r.sb) .. ' m/s')
+	push(move, t.dive, r.su and num(r.su) .. ' m/s')
+	push(move, t.fuel, cap and num(cap) .. (r.ft == 'Coal' and ' ' or ' L ') .. (r.ft and link(r.ft) or link('Diesel') .. ' / ' .. link('Petrol')))
+	local unit = r.ft == 'Coal' and ' /min' or ' L/min'
+	push(move, t.burn, rate and num(rate) .. unit .. (r.fr and r.frw and ', ' .. string.format(t.onWater, num(r.frw)) or '') .. (r.frb and ', ' .. string.format(t.onBoost, num(r.frb)) or ''))
+	local m = T.mobilite[r.mob or '']
+	if m then
+		if m.tranchee ~= nil then push(move, t.trenches, m.tranchee and t.crosses or t.crossesNot) end
+		push(move, t.bridge, m.pont and t.bridges[m.pont])
+		push(move, t.rams, m.ecrase and t.ram[m.ecrase])
+		push(move, t.takeoff, m.piste and t.takeoffs[m.piste])
+		push(move, t.handling, m.note and t.how[m.note] .. (m.loco and not r.sp and ', ' .. t.needLoco or ''))
+	end
+	push(move, t.snow, r.snow and t.yes)
+	if move[1] then rows(card(left, t.movement), move) end
+
 	local logi = {}
+	push(logi, t.research, r.tech and t.yes)
 	push(logi, t.size, r.ship and term(r.ship, 'size'))
 	push(logi, t.stored, r.sto and term(r.sto, 'stor'))
 	push(logi, t.crate, r.crate and string.format(t.perCrate, num(r.crate)))
 	push(logi, t.slots, r.slots and num(r.slots))
-	push(logi, t.fuel, cap and num(cap) .. (r.ft == 'Coal' and ' ' or ' L ') .. (r.ft and link(r.ft) or link('Diesel') .. ' / ' .. link('Petrol')))
-	push(logi, t.burn, rate and num(rate) .. (r.ft == 'Coal' and ' /min' or ' L/min'))
-	push(logi, t.water, r.sw and r.sp and num(r.sw) .. ' m/s')
-	push(logi, t.boost, r.sb and num(r.sb) .. ' m/s')
-	push(logi, t.dive, r.su and num(r.su) .. ' m/s')
 	push(logi, t.tow, r.tow and term(r.tow, 'tow'))
 	push(logi, t.towed, r.twd and term(r.twd, 'tow'))
 	push(logi, t.intel, r.in1 and num(r.in1) .. ' m' .. (r.int and ', ' .. t.intelType[r.int] or ''))
 	push(logi, t.intelAnchored, r.in2 and num(r.in2) .. ' m')
 	push(logi, t.jam, r.jam and num(r.jam) .. ' m')
-	push(logi, t.snow, r.snow and t.yes)
 	if logi[1] then rows(card(right, t.logistics), logi) end
 	if r.base then
 		familyCard(right, key, r)
@@ -650,16 +685,24 @@ local function item(root, key)
 	local r = O[key]
 	local ammo = list(r.am)
 	local keys = {}
+	-- Dégâts d'une arme : ceux de sa munition, multipliés par le coefficient de l'arme
+	local function shot(mul)
+		local a = O[ammo[1] or '']
+		if not mul or not a or not a.d then return nil end
+		local d = math.floor(a.d * mul + 1e-7)
+		return a.rng and num(d) .. '–' .. num(math.floor(d * 1.5)) or num(d)
+	end
 	if r.d then
 		local d = r.d
 		if r.d2 then d = num(r.d) .. '–' .. num(r.d2) elseif r.rng then d = num(r.d) .. '–' .. num(math.floor(r.d * 1.5)) else d = num(d) end
 		keys[#keys + 1] = { d, t.damage, r.dt and term(r.dt) or nil }
-	elseif r.mul and ammo[1] and O[ammo[1]] and O[ammo[1]].d then
-		local a = O[ammo[1]]
-		local base = math.floor(a.d * r.mul + 1e-7)
-		keys[#keys + 1] = { a.rng and num(base) .. '–' .. num(math.floor(base * 1.5)) or num(base), t.damage, a.dt and term(a.dt) or nil }
+	elseif r.mul then
+		keys[#keys + 1] = { shot(r.mul), t.damage, O[ammo[1]] and O[ammo[1]].dt and term(O[ammo[1]].dt) or nil }
 	end
-	if r.e or r.x then keys[#keys + 1] = { (reach(r.e, r.x):gsub(' m$', '<small> m</small>')), t.range } end
+	if r.e or r.x then
+		local v, label = reach(r.e, r.x)
+		keys[#keys + 1] = { (v:gsub(' m$', '<small> m</small>')), label }
+	end
 	if r.mag then keys[#keys + 1] = { num(r.mag), t.mag } end
 	if r.rate then keys[#keys + 1] = { num(r.rate) .. '<small> /min</small>', t.rate } end
 	if r.rel then keys[#keys + 1] = { num(r.rel) .. '<small> s</small>', t.reload } end
@@ -686,14 +729,29 @@ local function item(root, key)
 		push(info, t.ammo, join(a, ', '))
 	end
 	push(info, t.slot, r.sl and term(r.sl, 'slot'))
-	push(info, t.mode, r.mode and term(r.mode))
+	local burst = r.mode and r.rate and tonumber(r.mode:match('^(%d)%-round burst$') or '')
+	push(info, t.mode, r.mode and term(r.mode) .. (burst and ', ' .. string.format(t.burst, num(round(burst * 60 / r.rate, 2))) or ''))
+	if r.mul2 then
+		push(info, t.semi, join({ string.format(t.semiDamage, shot(r.mul2) or '–'), (reach(r.e2, r.x2)), num(r.rate2) .. ' /min' }, ', '))
+	end
+	if r.ft and r.mag and r.mag > 1 then push(info, t.salvo, num(round((r.mag - 1) * r.ft, 1)) .. ' s') end
+	push(info, t.tripod, r.trip and t.yes)
+	push(info, t.cone, r.ha and r.hb and string.format(t.coneRange, cone(r.ha), cone(r.hb)))
+	push(info, t.recoil, r.sc and num(round(math.min(r.sc, 1) * 100, 1)) .. ' %')
 	push(info, t.fuze, r.fuze and term(r.fuze))
+	push(info, t.deflect, r.dvi and t.yes)
+	push(info, t.penBonus, r.tpf and r.tpf ~= 1 and '× ' .. num(r.tpf))
+	push(info, t.degrades, r.deg and t.yes)
+	push(info, t.armourBonus, r.adm and '× ' .. num(r.adm))
+	push(info, t.breach, r.brm and '× ' .. num(r.brm) .. (r.brn and ', ' .. string.format(t.breachTimes, num(r.brn)) or ''))
 	push(info, t.intel, r.in1 and num(r.in1) .. ' m')
+	push(info, t.volume, r.vol and num(r.vol) .. ' ' .. (r.unit or 'L'))
 	push(info, t.packable, r.pk and term(r.pk, 'pack'))
 	push(info, t.pallet, r.pal and num(r.pal))
 	push(info, t.weight, weight)
 	push(info, t.weightWorn, r.encw and num(r.encw))
-	push(info, t.degrades, r.deg and t.yes)
+	push(info, t.weightBonus, r.encb and num(r.encb))
+	push(info, t.research, r.tech and t.yes)
 	local a = info[1] and rows(card(two, t.details), info)
 	local b = madeCard(two, key)
 	if not (a and b) then two:addClass('kj-solo') end
@@ -782,7 +840,7 @@ local function structure(root, key)
 	else
 		local hp = span('hp')
 		if hp then keys[#keys + 1] = { hp, t.hp } end
-		if #rs == 1 and first.ba and first.bm then keys[#keys + 1] = { num(first.ba), name(first.bm) } end
+		if #rs == 1 and first.ba and first.bm then keys[#keys + 1] = { num(first.ba), name(first.bm), first.wld and t.toRebuild or nil } end
 	end
 	local ai = span('ai')
 	if ai then keys[#keys + 1] = { ai .. '<small> m</small>', t.ai } end
@@ -803,19 +861,22 @@ local function structure(root, key)
 	end
 	line(t.hp, function (r) return r.hp and num(r.hp) end)
 	line(t.hpTrench, function (r) return r.hpt and num(r.hpt) end)
-	line(t.cost, function (r) return r.ba and r.bm and num(r.ba) .. ' ' .. link(r.bm) end)
+	line(first.wld and t.rebuild or t.cost, function (r) return r.ba and r.bm and num(r.ba) .. ' ' .. link(r.bm) end)
 	line(t.tool, function (r) return r.bw and link(r.bw) end)
 	line(t.repair, function (r) return r.rep and num(r.rep) .. ' ' .. link('Basic Materials') end)
 	line(t.armourType, function (r) return r.arm and T.blindage[r.arm] and T.blindage[r.arm][lang] end)
 	line(t.ai, function (r) return meters(r.ai) end)
 	line(t.retaliation, function (r) return meters(r.ret) end)
-	line(t.intel, function (r) return meters(r.in1) end)
-	line(t.maintenance, function (r) return r.mnt and num(r.mnt) end)
+	line(t.inaccurate, function (r) return meters(r.ri) end)
+	line(t.intel, function (r) return r.in1 and meters(r.in1) .. (r.int and ', ' .. t.intelType[r.int] or '') end)
+	line(t.wrench, function (r) return r.wr and t.yes end)
+	line(t.maintenance, function (r) return r.mnt and num(r.mnt) .. ' ' .. link('Maintenance Supplies') end)
 	line(t.decayStart, function (r) return hours(r.ds) end)
 	line(t.decayTime, function (r) return hours(r.dd) end)
 	line(t.husk, function (r) return r.hh and num(r.hh) end)
 	line(t.slots, function (r) return r.slots and num(r.slots) end)
 	line(t.fuel, function (r) return r.fc and num(r.fc) .. (r.ft == 'Gravel' and ' ' or ' L ') .. (r.ft and link(r.ft) or '') end)
+	line(t.burn, function (r) return r.fc and r.fr and num(r.fr) .. ' L/min, ' .. string.format(t.tankLasts, duration(r.fc / r.fr * 60)) end)
 	if lines[1] then
 		local box = card(root, #rs > 1 and t.levels or t.details)
 		if #rs == 1 then

@@ -137,6 +137,7 @@
 .kj-arm-n { color: #f5f0eb; font-size: 16px; font-weight: 700; }
 .kj-arm-a { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .kj-ammo { align-items: center; color: #b8afa8; display: inline-flex; font-size: 14px; gap: 6px; }
+.kj-ammo b { color: #ffd666; font-weight: 700; }
 .kj-stats { display: grid; gap: 8px 14px; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
 .kj-stat { display: flex; flex-direction: column; font-size: 13px; line-height: 1.35; }
 .kj-stat b { color: #ffd666; font-size: 17px; font-weight: 700; }

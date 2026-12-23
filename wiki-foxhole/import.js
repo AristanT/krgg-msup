@@ -408,6 +408,7 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 					n: a.ArmamentName, a: liste([1, 2, 3, 4, 5].map(i => ref(a['AmmoName' + i]))),
 					e: n(a.RangeEffective), x: n(a.RangeMax), r: n(a.ReloadTime), ra: a.ReloadAllAtOnce === '1' || undefined, m: n(a.MagazineSize),
 					c: n(a.FireRate), t: n(a.Traverse), hv: n(a.VelocityMod), am: n(a.ArtyAccMin), ax: n(a.ArtyAccMax),
+					ft: n(a.FiringTime), rs: n(a.RotationSpeed), ha: n(a.HalfAngleMin), hb: n(a.HalfAngleMax),
 					s: a.SecondaryMode || undefined, xs: a.RangeSecondary ? a.RangeSecondary.replace(/m$/, '') : undefined,
 				},
 			});
@@ -418,18 +419,26 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		};
 		// Réparation complète en matériaux de base : même calcul que le wiki officiel
 		const reparer = (pv, r) => (pv && r ? Math.ceil(pv / Math.max(1, Math.floor(pv / r))) : undefined);
+		// Durée d'usure en heures : même calcul que le wiki officiel (la valeur brute est arrondie par le jeu, heure par heure)
+		const user = (pv, h) => {
+			if (!h || h < 1 || !pv) return h || undefined;
+			const parHeure = Math.floor(pv / h);
+			return parHeure ? Math.ceil(pv / parHeure) - 1 : Math.ceil(h - 1);
+		};
+		// « 5L/min », « 2L/second » → litres par minute
+		const parMinute = s => { const [, v, u] = (s || '').match(/^([\d.]+)\s*L?\/(min|second)/) || []; return v ? +v * (u === 'second' ? 60 : 1) : undefined; };
 
 		const pieces = Object.fromEntries(fx.airpart.map(r => [r.page_name, r]));
 		const vehicules = {};
 		V.forEach(r => {
 			const w = armes(r), pa = pieces[r.page_name];
 			vehicules[r.name] = {
-				y: r.type, f: r.faction, hp: n(r['vehicle hp']), ahp: n(r['armour hp']), arm: r['armour type'] || undefined,
+				y: r.type, f: r.faction, hp: n(r['vehicle hp']), ahp: n(r['armour hp']), arm: r['armour type'] || undefined, uns: r['armour is unstrippable'] === '1' || undefined,
 				pmin: n(r['min pen chance']), pmax: n(r['max pen chance']), dis: n(r.disable), rep: reparer(+r['vehicle hp'], +r.repair),
 				dtr: n(r['disable chance tracks']), dfu: n(r['disable chance fueltank']), dtu: n(r['disable chance turret']), dt2: n(r['disable chance turret2']),
 				crew: n(r.crew), pass: n(r.passengers), slots: n(r.slots), ship: r['shippable size'] || undefined, sto: r.storable || undefined, crate: n(r['crate amount']),
-				fc: n(r.fuelcap), fr: n(r.fuelrate), frw: n(r['fuelrate water']), ft: ref(r.fueltype),
-				sp: n(r.speed), so: n(r.offspeed), sb: n(r.boostspeed), sw: n(r.waterspeed), su: n(r['waterspeed Sub']), sa: n(r.airspeed),
+				fc: n(r.fuelcap), fr: n(r.fuelrate), frw: n(r['fuelrate water']), frb: n(r['fuelrate boost']), ft: ref(r.fueltype), mob: r.mobility || undefined, tech: !!r.TechID || undefined,
+				sp: n(r.speed), so: n(r.offspeed), sf: n(r['speed MaxEnc']), sof: n(r['offspeed MaxEnc']), sb: n(r.boostspeed), sw: n(r.waterspeed), su: n(r['waterspeed Sub']), sa: n(r.airspeed),
 				tow: r['towing power'] || undefined, twd: r['towed weight'] || undefined, mi: r['trigger mines'] || undefined,
 				in1: n(r['intel range']), in2: n(r['intel range anchored']), int: r['intel type'] || undefined, jam: n(r['jamming range']), snow: r['snow immune'] === '1' || undefined,
 				relic: r.status === 'Relic' || undefined, dev: r.version === 'devbranch' || undefined, corr: w.corr,
@@ -446,8 +455,9 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 				n: r.name.replace(/^Deployed /, ''), l: niveau ? +niveau : undefined, k: !seul && niveau && variante !== r.page_name ? variante : undefined,
 				y: r.type || undefined, ch: r.ChassisName || undefined, f: r.faction || undefined, hp: pv, hpt: n(r['structure hp entrenched']), wr: r.wrenchable === 'Yes' || undefined, arm: r['armour type'] || undefined, rep: reparer(+pv, +r.repair),
 				ba: n(r['build amount']), bm: ref(r['build material']), bw: r['built with'] && nk(r['built with']) !== nk(r['build material']) ? ref(r['built with']) : undefined,
-				ai: n(r['ai range']), ret: n(r['retaliation range']), in1: n(r['intel range']), int: r['intel type'] || undefined, slots: n(r.slots), mnt: n(r['maintenance amount']),
-				ds: n(r['decay start']), dd: n(r['decay duration']), hh: n(r['husk hp']), fc: n(r.fuelcap), ft: ref(r.fueltype), a: w.a, corr: w.corr,
+				ai: n(r['ai range']), ret: n(r['retaliation range']), in1: n(r['intel range']), int: r['intel type'] || undefined, slots: n(r.slots), mnt: n(r['maintenance amount']) || (r['decay duration'] ? 1 : undefined),
+				ds: n(r['decay start']), dd: user(pv, +r['decay duration']), hh: n(r['husk hp']), fc: n(r.fuelcap), fr: parMinute(r.fuelrate), ft: ref(r.fueltype),
+				ri: n(r['firing range inac']), wld: r['construction type'] === 'World Structure' || undefined, a: w.a, corr: w.corr,
 			};
 		};
 		const structures = {};
@@ -461,9 +471,12 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		const objets = {};
 		O.forEach(r => {
 			objets[r.name] = {
-				y: r.type || undefined, ch: r.ChassisName || undefined, f: r.faction, enc: n(r.encumbrance), encw: n(r['encumbrance worn']),
+				y: r.type || undefined, ch: r.ChassisName || undefined, f: r.faction, enc: n(r.encumbrance), encw: n(r['encumbrance worn']), encb: n(r['encumbrance bonus']), vol: n(r.volume), unit: r.volume && r.unit || undefined, tech: !!r.TechID || undefined, trip: r['is mounted'] === '1' || undefined,
 				d: n(r.damage), d2: n(r.damage2), rng: r['damage rng'] === '1' || undefined, dt: r['damage type'] || undefined, mul: n(r['damage multiplier']), adm: n(r.ArmourDamageModifier),
-				am: liste(['ammo', 'ammo2', 'ammo3', 'ammo4'].map(k => ref(r[k]))), e: n(r['range effective']), x: n(r['range max']), mag: n(r.magazine), rel: n(r.reload), rate: n(r['fire rate']),
+				tpf: n(r.TankArmourPenetrationFactor), dvi: r.bApplyTankArmourMechanics === '1' || undefined, brm: parseFloat(r.BreachingModifier) || undefined, brn: +((r.BreachingModifier || '').match(/rolled (\d) times/) || [])[1] || undefined,
+				am: liste(['ammo', 'ammo2', 'ammo3', 'ammo4'].map(k => ref(r[k]))), e: n(r['range effective']), x: n(r['range max']), mag: n(r.magazine), rel: n(r.reload), rate: n(r['fire rate']), ft: n(r['firing time']),
+				mul2: n(r['damage multiplier2']), e2: n(r['range effective2']), x2: n(r['range max2']), rate2: n(r['fire rate2']),
+				ha: n(r.HalfAngleMin), hb: n(r.HalfAngleMax), sc: n(r.StabilityCostPerShot), sg: n(r.StabilityGainRate),
 				mode: r['firing mode'] || undefined, fuze: r.fuze || undefined, r1: n(r['explosion radius inner']), r2: n(r['explosion radius outer']),
 				sl: r.EquipmentSlot || undefined, crate: n(r['crate amount']), pal: n(r['pallet amount']), pk: r.packable || undefined, deg: r['degrades armour'] === '1' || undefined,
 				in1: n(r['intel range']), relic: r.status === 'Relic' || undefined, dev: r.version === 'devbranch' || undefined,
