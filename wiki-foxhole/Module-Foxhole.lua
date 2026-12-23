@@ -425,7 +425,7 @@ local function hero(key, opt)
 		b:tag('div'):addClass('kj-alias'):wikitext(string.format(t.inEnglish, n.en or key))
 	end
 	if opt.keys and opt.keys[1] then
-		local keys = root:tag('div'):addClass('kj-keys')
+		local keys = root:tag('div'):addClass('kj-keys kj-keys-' .. #opt.keys)
 		for _, k in ipairs(opt.keys) do
 			local it = keys:tag('div'):addClass('kj-key')
 			it:tag('span'):addClass('kj-key-n'):wikitext(k[1])

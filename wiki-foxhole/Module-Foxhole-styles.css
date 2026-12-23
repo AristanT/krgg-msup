@@ -227,6 +227,15 @@
 .kj-foot > span:last-child { flex: 1 1 420px; }
 .kj-ver { background: #25211e; border-radius: 999px; color: #f5f0eb; font-weight: 600; padding: 5px 12px; }
 
+/* Tablette : deux rangées égales plutôt qu'une case seule en dessous */
+@media (max-width: 1060px) {
+	.kj-keys-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 900px) {
+	.kj-keys-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @media (max-width: 760px) {
 	.kj-hero { border-radius: 20px; padding: 16px 16px 18px; }
 	.kj-crumb { margin-bottom: 14px; }
