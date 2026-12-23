@@ -45,7 +45,8 @@
 .kj-id { align-items: center; display: flex; gap: 24px; }
 .kj-i { align-items: center; display: inline-flex; flex: none; justify-content: center; line-height: 0; }
 .kj-i img { height: auto; max-width: 100%; }
-.kj-i-p { opacity: .75; }
+/* Pictogramme de remplacement : blanc et discret, comme les icônes du jeu */
+.kj-i-p img { filter: brightness(0) invert(1); opacity: .55; }
 .kj-ico {
 	background: rgba(0, 0, 0, .28);
 	border-radius: 22px;
