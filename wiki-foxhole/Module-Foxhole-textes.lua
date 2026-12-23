@@ -417,7 +417,7 @@ p.termes = {
 	['Break-action'] = { fr = 'À canon basculant', de = 'Kipplauf' },
 	['2-round burst'] = { fr = 'Rafale de 2', de = '2-Schuss-Salve' },
 	['3-round burst'] = { fr = 'Rafale de 3', de = '3-Schuss-Salve' },
-	['Deployed'] = { fr = 'En appui', de = 'Aufgelegt' },
+	['Deployed'] = { fr = 'Posée sur place', en = 'Placed', de = 'Vor Ort gelegt' },
 	['Thrown'] = { fr = 'Lancée à la main', de = 'Geworfen' },
 	['Launched'] = { fr = 'Tirée au lance-grenades', de = 'Verschossen' },
 	['Thrown / Launched'] = { fr = 'À la main ou au lance-grenades', de = 'Geworfen oder verschossen' },

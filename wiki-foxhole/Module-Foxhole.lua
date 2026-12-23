@@ -604,13 +604,13 @@ local function vehicle(root, key)
 
 	-- Déplacement : vitesses, carburant, et ce que ce genre de véhicule franchit ou écrase
 	local move = {}
-	push(move, t.loaded, r.sf and num(r.sf) .. ' m/s' .. (r.sof and ', ' .. string.format(t.offroad, num(r.sof)) or ''))
+	push(move, t.loaded, r.sf and num(r.sf) .. ' m/s' .. (r.sof and ' · ' .. string.format(t.offroad, num(r.sof)) or ''))
 	push(move, t.water, r.sw and r.sp and num(r.sw) .. ' m/s')
 	push(move, t.boost, r.sb and num(r.sb) .. ' m/s')
 	push(move, t.dive, r.su and num(r.su) .. ' m/s')
 	push(move, t.fuel, cap and num(cap) .. (r.ft == 'Coal' and ' ' or ' L ') .. (r.ft and link(r.ft) or link('Diesel') .. ' / ' .. link('Petrol')))
 	local unit = r.ft == 'Coal' and ' /min' or ' L/min'
-	push(move, t.burn, rate and num(rate) .. unit .. (r.fr and r.frw and ', ' .. string.format(t.onWater, num(r.frw)) or '') .. (r.frb and ', ' .. string.format(t.onBoost, num(r.frb)) or ''))
+	push(move, t.burn, rate and num(rate) .. unit .. (r.fr and r.frw and ' · ' .. string.format(t.onWater, num(r.frw)) or '') .. (r.frb and ' · ' .. string.format(t.onBoost, num(r.frb)) or ''))
 	local m = T.mobilite[r.mob or '']
 	if m then
 		if m.tranchee ~= nil then push(move, t.trenches, m.tranchee and t.crosses or t.crossesNot) end
@@ -709,7 +709,14 @@ local function item(root, key)
 	if r.r2 then
 		keys[#keys + 1] = { (r.r1 and num(r.r1) .. '–' or '') .. num(r.r2) .. '<small> m</small>', t.blast }
 	end
-	if r.crate then keys[#keys + 1] = { num(r.crate), t.inCrate } end
+	-- Une caisse d'une seule pièce n'apprend rien : la palette la remplace
+	local pallet = r.pal and num(r.pal)
+	if r.crate and r.crate > 1 then
+		keys[#keys + 1] = { num(r.crate), t.inCrate }
+	elseif pallet then
+		keys[#keys + 1] = { pallet, t.pallet }
+		pallet = nil
+	end
 	-- Six chiffres au plus en haut de la fiche : au-delà, le poids passe dans les détails
 	local weight = r.enc and num(r.enc)
 	if weight and #keys < 6 then
@@ -730,9 +737,9 @@ local function item(root, key)
 	end
 	push(info, t.slot, r.sl and term(r.sl, 'slot'))
 	local burst = r.mode and r.rate and tonumber(r.mode:match('^(%d)%-round burst$') or '')
-	push(info, t.mode, r.mode and term(r.mode) .. (burst and ', ' .. string.format(t.burst, num(round(burst * 60 / r.rate, 2))) or ''))
+	push(info, t.mode, r.mode and term(r.mode) .. (burst and ' · ' .. string.format(t.burst, num(round(burst * 60 / r.rate, 2))) or ''))
 	if r.mul2 then
-		push(info, t.semi, join({ string.format(t.semiDamage, shot(r.mul2) or '–'), (reach(r.e2, r.x2)), num(r.rate2) .. ' /min' }, ', '))
+		push(info, t.semi, join({ string.format(t.semiDamage, shot(r.mul2) or '–'), (reach(r.e2, r.x2)), num(r.rate2) .. ' /min' }))
 	end
 	if r.ft and r.mag and r.mag > 1 then push(info, t.salvo, num(round((r.mag - 1) * r.ft, 1)) .. ' s') end
 	push(info, t.tripod, r.trip and t.yes)
@@ -743,11 +750,11 @@ local function item(root, key)
 	push(info, t.penBonus, r.tpf and r.tpf ~= 1 and '× ' .. num(r.tpf))
 	push(info, t.degrades, r.deg and t.yes)
 	push(info, t.armourBonus, r.adm and '× ' .. num(r.adm))
-	push(info, t.breach, r.brm and '× ' .. num(r.brm) .. (r.brn and ', ' .. string.format(t.breachTimes, num(r.brn)) or ''))
+	push(info, t.breach, r.brm and '× ' .. num(r.brm) .. (r.brn and ' · ' .. string.format(t.breachTimes, num(r.brn)) or ''))
 	push(info, t.intel, r.in1 and num(r.in1) .. ' m')
 	push(info, t.volume, r.vol and num(r.vol) .. ' ' .. (r.unit or 'L'))
 	push(info, t.packable, r.pk and term(r.pk, 'pack'))
-	push(info, t.pallet, r.pal and num(r.pal))
+	push(info, t.pallet, pallet)
 	push(info, t.weight, weight)
 	push(info, t.weightWorn, r.encw and num(r.encw))
 	push(info, t.weightBonus, r.encb and num(r.encb))
@@ -876,7 +883,7 @@ local function structure(root, key)
 	line(t.husk, function (r) return r.hh and num(r.hh) end)
 	line(t.slots, function (r) return r.slots and num(r.slots) end)
 	line(t.fuel, function (r) return r.fc and num(r.fc) .. (r.ft == 'Gravel' and ' ' or ' L ') .. (r.ft and link(r.ft) or '') end)
-	line(t.burn, function (r) return r.fc and r.fr and num(r.fr) .. ' L/min, ' .. string.format(t.tankLasts, duration(r.fc / r.fr * 60)) end)
+	line(t.burn, function (r) return r.fc and r.fr and num(r.fr) .. ' L/min · ' .. string.format(t.tankLasts, duration(r.fc / r.fr * 60)) end)
 	if lines[1] then
 		local box = card(root, #rs > 1 and t.levels or t.details)
 		if #rs == 1 then
@@ -893,7 +900,14 @@ local function structure(root, key)
 			for _, l in ipairs(lines) do
 				local tr = tab:tag('tr')
 				tr:tag('th'):wikitext(l[1])
-				for i = 1, #rs do tr:tag('td'):wikitext(l[2][i] or '–') end
+				-- Même valeur partout : une seule case
+				local same = true
+				for i = 2, #rs do same = same and l[2][i] == l[2][1] end
+				if same then
+					tr:tag('td'):attr('colspan', #rs):wikitext(l[2][1])
+				else
+					for i = 1, #rs do tr:tag('td'):wikitext(l[2][i] or '–') end
+				end
 			end
 		end
 	end
