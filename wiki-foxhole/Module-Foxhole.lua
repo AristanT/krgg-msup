@@ -55,6 +55,24 @@ local function name(key)
 	return lang ~= 'en' and n[lang] or n.en or key
 end
 
+-- Clé de tri d'un nom : sans guillemets, accents ramenés à la lettre simple
+local PLAIN = { ['“'] = '', ['”'] = '', ['É'] = 'e', ['é'] = 'e', ['è'] = 'e', ['ê'] = 'e', ['À'] = 'a', ['à'] = 'a', ['â'] = 'a', ['Ä'] = 'a', ['ä'] = 'a', ['Ö'] = 'o', ['ö'] = 'o', ['ô'] = 'o', ['Ü'] = 'u', ['ü'] = 'u', ['û'] = 'u', ['î'] = 'i', ['ç'] = 'c', ['ß'] = 'ss' }
+local sorted = {}
+local function sortKey(key)
+	local s = sorted[key]
+	if not s then
+		s = name(key):gsub('[\195\226][\128-\191]+', function (c) return PLAIN[c] or c end):lower():gsub('^[%s%.]+', '')
+		sorted[key] = s
+	end
+	return s
+end
+
+local function byName(a, b)
+	local x, y = sortKey(a), sortKey(b)
+	if x ~= y then return x < y end
+	return a < b
+end
+
 -- Titre de la page dans une langue : FR sans suffixe, EN et DE avec /en ou /de quand le nom est le même.
 -- « t » donne les titres précisés par l'import quand deux fiches portent le même nom.
 local function pageTitle(key, l)
@@ -353,7 +371,7 @@ local function usedCard(parent, key)
 	local box = card(parent, t.used)
 	for _, place in ipairs(order) do
 		local g = groups[place]
-		table.sort(g, function (a, b) return name(a[1]) < name(b[1]) end)
+		table.sort(g, function (a, b) return byName(a[1], b[1]) end)
 		local sec = box:tag('div'):addClass('kj-use')
 		local h = sec:tag('div'):addClass('kj-use-h')
 		h:wikitext(place == '__build' and t.built or link(place))
@@ -612,7 +630,7 @@ local function firedBy(key)
 			end
 		end
 	end
-	table.sort(out, function (a, b) return name(a) < name(b) end)
+	table.sort(out, byName)
 	return out
 end
 
@@ -911,7 +929,7 @@ function p.liste(frame)
 			table.sort(keys, function (a, b)
 				local x, y = N.noms[a], N.noms[b]
 				if (x.y or '') ~= (y.y or '') then return (x.y or '') < (y.y or '') end
-				return name(a) < name(b)
+				return byName(a, b)
 			end)
 			local box = card(root, g[lang], num(#keys))
 			local grid = box:tag('div'):addClass('kj-tiles')
