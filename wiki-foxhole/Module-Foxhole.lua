@@ -43,7 +43,7 @@ local function term(s, sorte)
 	local v = sorte and T.termes[sorte .. ':' .. s] or T.termes[s]
 	if v and v[lang] then return v[lang] end
 	if lang == 'en' then return (s:gsub('⧸', '/')) end
-	v = N.termes[s]
+	v = N.termes[s] or N.noms[s]
 	return v and v[lang] or (s:gsub('⧸', '/'))
 end
 
