@@ -11,6 +11,9 @@
 .kj * { box-sizing: border-box; }
 .kj a { color: #fd8c26; text-decoration: none; }
 .kj a:hover { color: #ffa452; text-decoration: underline; }
+.kj .kj-ammo a, .kj .kj-part a, .kj .kj-chip a, .kj .kj-tile a, .kj .kj-hit a, .kj .kj-rec-h a, .kj .kj-use-h a { color: #f5f0eb; }
+.kj .kj-ammo a:hover, .kj .kj-part a:hover, .kj .kj-chip a:hover, .kj .kj-tile a:hover, .kj .kj-hit a:hover, .kj .kj-rec-h a:hover, .kj .kj-use-h a:hover { color: #ffa452; }
+.kj .kj-rec-c a { color: #b8afa8; }
 .kj p { margin: 0; }
 .kj small { font-size: .58em; font-weight: 600; opacity: .8; }
 
