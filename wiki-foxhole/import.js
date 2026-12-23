@@ -235,6 +235,26 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 			's:bases': 'home', 's:auto': 'bunker', 's:servies': 'cannon', 's:passives': 'wall', 's:production': 'factory', 's:stockage': 'depot', 's:utilitaire': 'wrench', 's:ponts': 'bridge', 's:pieces': 'gear', 's:autre': 'home',
 		},
 	};
+	// Quand celui de la famille tromperait : par nom, sinon par type
+	const PICTO_NOM = {
+		'Aircraft Runway': 'plane', 'Aircraft Hangar': 'plane', Shipyard: 'anchor', 'Navy Pier': 'anchor', 'Naval Buoy': 'anchor', Garage: 'car', 'Field Bridge': 'bridge',
+		'Observation Bunker': 'eye', 'Observation Tower': 'eye', 'Radar Bunker': 'eye', 'Listening Kit': 'eye', 'Anti-Air Gun': 'cannon', 'Coastal Gun': 'cannon',
+		'Legion Vexillum': 'flag', 'War Ensign': 'flag', 'Wind Sock': 'flag',
+	};
+	const PICTO_TYPE = [
+		[/Rifle$|^Flamethrower$|Launcher$|RPG$|Machine Gun$|^Bayonet$/, 'rifle'],
+		[/Grenade$|Rocket$|Charge|Mine$|^Bomber Ammo$/, 'bomb'],
+		[/^Mortar$|Infantry Support Gun$/, 'cannon'],
+		[/Ammo$/, 'shell'],
+		[/^(Large Material|Supplies)$/, 'crate'],
+		[/^(Backpack|Field Gear)$/, 'uniform'],
+		[/^Medical Base$/, 'medic'],
+	];
+	const picto = (nom, famille, ...types) => {
+		const regle = types.filter(Boolean).map(t => PICTO_TYPE.find(([r]) => r.test(t))).find(Boolean);
+		const p = PICTO_NOM[nom] || (regle && regle[1]);
+		return p === PICTOS.familles[famille] ? undefined : p;
+	};
 
 	/* ---------- Lecture du wiki officiel ---------- */
 	async function api(params) {
@@ -358,12 +378,16 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 			delete noms[k].alias;
 		};
 		V.forEach(r => inscrire(r.name, r.name, { c: 'v', f: r.faction, y: r.type, g: familleV(classes[r.type]), fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name }));
-		O.forEach(r => inscrire(r.name, r.name, { c: 'o', f: r.faction, y: r.ChassisName || r.type, g: r.faction === 'Lore' ? 'lore' : FAMILLE_O[r.ItemCategory] || 'autre', i: ['Explosive Charge', 'Sea Mine'].includes(r.type || r.ChassisName) ? 'bomb' : undefined, fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name }));
+		O.forEach(r => {
+			const g = r.faction === 'Lore' ? 'lore' : FAMILLE_O[r.ItemCategory] || 'autre';
+			inscrire(r.name, r.name, { c: 'o', f: r.faction, y: r.ChassisName || r.type, g, i: picto(r.name, 'o:' + g, r.ChassisName, r.type), fr: nom(r.name, 'fr'), de: nom(r.name, 'de'), alias: r.page_name });
+		});
 		Object.entries(pagesS).forEach(([p, l]) => {
 			const k = cleS(p), a = l[0], seul = l.length === 1;
 			const en = seul ? a.name : p.replace(/ \(Structure\)$/, '');
 			const f = l.map(r => r.faction).find(Boolean);
-			inscrire(k, en, { c: 's', f, y: a.type || a.ChassisName, g: FAMILLE_S[a.type] || 'autre', i: a.type === 'Deployed Charge' || a.type === 'Passive Defense' && /\bMine(field)?$/.test(k) ? 'bomb' : undefined, fr: nom(en, 'fr') || sansNiveau(nom(a.name, 'fr')), de: nom(en, 'de') || sansNiveau(nom(a.name, 'de')), alias: p });
+			const g = FAMILLE_S[a.type] || 'autre';
+			inscrire(k, en, { c: 's', f, y: a.type || a.ChassisName, g, i: g === 'passives' && /\bMine(field)?$/.test(k) ? 'bomb' : picto(k, 's:' + g, a.type), fr: nom(en, 'fr') || sansNiveau(nom(a.name, 'fr')), de: nom(en, 'de') || sansNiveau(nom(a.name, 'de')), alias: p });
 			if (!seul) l.forEach(r => { if (!index[nk(r.name)]) inscrire(r.name, r.name, { c: 's', f: r.faction, y: a.type || a.ChassisName, p: k, fr: nom(r.name, 'fr'), de: nom(r.name, 'de') }); });
 		});
 		const ref = s => {
