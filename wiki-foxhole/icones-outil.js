@@ -106,7 +106,8 @@ window.FoxIcones = (() => {
 			petit.drawImage(image, (i % cols) * CASE, Math.floor(i / cols) * CASE, CASE, CASE, 0, 0, CASE, CASE);
 			const grand = new OffscreenCanvas(TAILLE, TAILLE);
 			grand.getContext('2d').putImageData(agrandir(petit.getImageData(0, 0, CASE, CASE).data), 0, 0);
-			vus[im.nom] = { nom: im.nom, contenu: await grand.convertToBlob({ type: 'image/png' }), texte: TEXTE };
+			// force : le wiki refuse sinon une image identique à une autre (pièce d'avion intacte et endommagée) et les noms en « MG… »
+			vus[im.nom] = { nom: im.nom, contenu: await grand.convertToBlob({ type: 'image/png' }), texte: TEXTE, force: true };
 		}
 		return Object.values(vus);
 	}
