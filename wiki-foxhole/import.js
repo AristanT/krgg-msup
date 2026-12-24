@@ -29,8 +29,15 @@ window.FoxImport = (() => {
 		},
 	};
 
-	/* ---------- Icône à part quand le wiki officiel donne la même image à deux fiches différentes ---------- */
-	const ICONES = { 'Havoc Charge': 'ExplosiveTripodIcon.png' };
+	/* ---------- Icône choisie à la main ---------- */
+	const ICONES = {
+		'Havoc Charge': 'ExplosiveTripodIcon.png', // le wiki officiel lui donne l'image d'une autre fiche
+		// Champs de mines : l'icône de la mine posée
+		'Abisme AT-99 Minefield': 'AntiTankMineItemIcon.png', 'Crow\'s Foot Minefield': 'InfantryMineIcon.png', 'E681-B Hullbreaker Minefield': 'SurfaceMineIcon.png',
+		// Icônes de carte : absentes des tables, ou déjà sur krgg.wiki en 48 px sous le nom officiel
+		'Town Base': 'MapIconTownBaseTier1.png', Shipyard: 'MapIconShipyard.png', Factory: 'MapIconFactoryLarge.png',
+		'Mass Production Factory': 'MapIconMassProductionFactoryLarge.png', 'Engineering Center': 'MapIconTechCenterLarge.png',
+	};
 
 	/* ---------- Noms absents, ambigus ou mal formés dans la table des traductions du jeu : « anglais | français | allemand »,
 	   case vide = garder le nom du jeu ---------- */
@@ -553,18 +560,20 @@ Quad Depth Charge Launcher|Lanceur quadruple de grenades sous-marines|Vierlings-
 		fx.Production.forEach(p => { terme(p.Source); terme(p.ProductionCategory, true); });
 		fx.armament2.forEach(a => { terme(a.ArmamentName, true); if (!ARMES[a.ArmamentName]) rapport.inconnus.push('arme sans traduction : ' + a.ArmamentName); });
 
-		/* Icônes : le fichier du même nom que dans les tables, s'il est sur krgg.wiki */
+		/* Icônes : le fichier du même nom que dans les tables, s'il est sur krgg.wiki, sinon l'icône de carte du bâtiment */
 		const icones = {};
 		const manque = {};
-		const iconer = (k, r) => {
-			const f = ICONES[k] || r.imageOverride || r.image;
+		const iconer = (k, f) => {
 			if (!k || !f || icones[k]) return;
 			const w = wiki[cleFichier(f)];
-			if (w) icones[k] = w; else manque[k] = f.replace(/_/g, ' ');
+			if (w) icones[k] = w; else if (!manque[k]) manque[k] = f.replace(/_/g, ' ');
 		};
-		V.forEach(r => iconer(r.name, r));
-		O.forEach(r => iconer(r.name, r));
-		S.forEach(r => { iconer(index[nk(r.name)], r); iconer(index[nk(r.page_name)], r); });
+		const image = (k, r) => iconer(k, ICONES[k] || r.imageOverride || r.image);
+		const deStructure = (r, f) => [r.name, r.page_name].forEach(n => f(index[nk(n)]));
+		V.forEach(r => image(r.name, r));
+		O.forEach(r => image(r.name, r));
+		S.forEach(r => deStructure(r, k => image(k, r)));
+		S.forEach(r => deStructure(r, k => iconer(k, r['map icon'])));
 		Object.keys(icones).forEach(k => delete manque[k]);
 		rapport.sansIcone = manque;
 
