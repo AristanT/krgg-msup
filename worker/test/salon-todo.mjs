@@ -4,7 +4,8 @@
 // clic Valider, commande déjà prise, fenêtres de saisie (nombre seulement : texte, 0, trop grand refusés), MPF ou Factory au choix,
 // farm en caisses déposées (gardé en ressource comme le site), déplacement, Annuler (10 min, sa validation seulement), todolist
 // modifiée entre-temps, todolist terminée (merci, retirée 30 min après), Cron qui ne repasse que si quelque chose a changé ;
-// todolist « Déplacer » créée par un membre depuis la fenêtre du train (todoTrain), jusqu'au clic sur Discord.
+// todolist « Déplacer » créée par un membre depuis la fenêtre du train (todoTrain), jusqu'au clic sur Discord ;
+// farming d'urgence : de la saisie du site (todoSave) au volet du salon.
 // Lancer : node worker/test/salon-todo.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
@@ -437,5 +438,39 @@ r = await api(3, 'todoTrain', { lists: train });
 assert.equal(r.ok, false); assert.equal(await nLists(), n1 + 1, 'compte pas validé : rien créé (' + r.error + ')');
 assert.ok((await api(ARI, 'todoDelete', { id: made[1] })).ok, 'un admin la supprime');
 step('todoTrain : trajets, objets, quantités et textes contrôlés, tout ou rien ; toujours une nouvelle todolist ; modifier et supprimer : admins ; compte pas validé refusé');
+
+/* 19. farming d'urgence : coché sur un matériau et pas sur l'autre ; noté dans la base, volet ouvert et « urgent » dans le salon, plus rien
+   d'urgent une fois déposé, de nouveau si le dépôt est annulé ; retiré ou changé de matériau avec « Modifier » ; jamais sur un déplacement */
+const NF = new Intl.NumberFormat('fr-FR'), salon = async () => { reset(); const x = await api(ARI, 'todoSalon'); assert.ok(x.ok, JSON.stringify(x)); for (let k = 0; k < 6 && (await cron()).more; k++) reset(); };
+const cloth = { key: 'Cloth:c', n: 2500, raw: 5000 }, wood = { key: 'Wood:c', n: 400, raw: 8000 };
+const farm = (a, b, p = {}) => ({ type: 'farm', title: 'Farm pour le front', place: AW, lines: [{ ...cloth, urgent: a }, { ...wood, urgent: b }], ...p });
+const F1 = /Farm pour le front/, sub = () => top(body(msgsOf(F1)[0])).split('\n')[2], BMAT = 'Matériaux Basiques', RMAT = 'Matériaux Raffinés';
+r = await api(ARI, 'todoSave', farm(false, true, { send: true }));
+assert.ok(r.ok, JSON.stringify(r));
+assert.deepEqual(r.data.lines, [cloth, { ...wood, urgent: true }], 'urgent : noté seulement sur le matériau coché');
+const f1 = r.data.id, stored = async () => JSON.parse((await sql('SELECT lines FROM todos WHERE id = ?', f1))[0].lines);
+assert.deepEqual(await stored(), [cloth, { ...wood, urgent: true }]);
+assert.deepEqual((await api(KAELEN, 'todoList')).data.lists.find(x => x.id === f1).lines[1], { ...wood, urgent: true }, 'vu par tous les membres sur le site');
+await salon();
+assert.equal(msgsOf(F1).length, 1); checkLimits(body(msgsOf(F1)[0]));
+assert.match(sub(), /^-# Farm · à déposer : Abandoned Ward \\\(Deadlands\\\) · 2 matériaux · <a:k_pulse_rouge:3> 1 urgent · envoyée par Ari <t:\d+:R>$/);
+assert.deepEqual([volet(F1, BMAT), volet(F1, RMAT)].map(it => [it.description, it.expanded]),
+  [[`0 / 25 caisses déposées · ${NF.format(2500)} bmat`, false], ['0 / 20 caisses déposées · 400 rmat · urgent', true]], 'matériau urgent : volet ouvert');
+await submit('2004', btnOf(F1, RMAT, 'Noter un dépôt'), '20', { nick: 'Lou' });
+assert.ok(!volet(F1, RMAT) && !/urgent/.test(JSON.stringify(body(msgsOf(F1)[0]))), 'tout déposé : plus rien d’urgent');
+r = await api(ARI, 'todoUndo', { id: (await vals(f1))[0].id });
+assert.ok(r.ok); await salon();
+assert.match(sub(), / 1 urgent · /); assert.equal(volet(F1, RMAT).expanded, true, 'dépôt annulé : de nouveau urgent');
+r = await api(ARI, 'todoSave', farm(true, true, { id: f1 }));
+assert.deepEqual(r.data.lines.map(l => l.urgent), [true, true]); await salon();
+assert.match(sub(), / 2 urgents · /);
+r = await api(ARI, 'todoSave', farm(false, false, { id: f1 }));
+assert.deepEqual(await stored(), [cloth, wood], 'retiré : la ligne redevient celle d’avant'); await salon();
+assert.ok(!/urgent/.test(JSON.stringify(body(msgsOf(F1)[0])))); assert.deepEqual([volet(F1, BMAT), volet(F1, RMAT)].map(it => it.expanded), [false, false]);
+assert.equal((await api(KAELEN, 'todoSave', farm(true, true, { id: f1 }))).error, 'forbidden', 'admins seulement');
+r = await api(ARI, 'todoSave', { type: 'move', from: 'V:Reaching Trail|Brodytown', to: AW, lines: [{ key: 'Cloth:c', n: 60, urgent: true }] });
+assert.deepEqual(r.data.lines, [{ key: 'Cloth:c', n: 60 }], 'déplacement : pas d’urgence');
+for (const id of [f1, r.data.id]) assert.ok((await api(ARI, 'todoDelete', { id })).ok);
+step('farming d’urgence : noté sur le matériau coché, volet ouvert et « urgent » dans le salon, plus rien une fois déposé, de nouveau si annulé ; retiré avec « Modifier » ; jamais sur un déplacement');
 
 console.log(`\n${ok} étapes, 0 échec`);

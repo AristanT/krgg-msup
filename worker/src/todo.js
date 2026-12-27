@@ -1,7 +1,8 @@
 // Todolists : portage de la partie « Todolists » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
 // Créées par les admins (brouillon puis envoyée), vues et validées par tous les membres ; terminée quand tout est fait,
 // affichée encore 30 min puis masquée (gardée dans la base). Ajout du Worker (absent du script) : todoTrain, la todolist « Déplacer »
-// que tout membre crée depuis la fenêtre du train (js/convoi.js, demande d'Ari du 22 décembre 2026).
+// que tout membre crée depuis la fenêtre du train (js/convoi.js, demande d'Ari du 22 décembre 2026) ; farming d'urgence (urgent sur une
+// ligne de farm, comme sur un craft, demande d'Ari du 27 décembre 2026).
 // Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
@@ -143,7 +144,7 @@ function content(type, req) {
       if (!o.mpf && !o.fac) throw E('invalid_text');
       if (l.mode === 'b') { if (o.mpf === o.fac) throw E('invalid_text'); o.mode = 'b'; } // mode bâtiment : nombre de commandes, une seule usine
     }
-    if (type === 'farm') o.raw = Math.round(num(l.raw, 1, 1e9));
+    if (type === 'farm') { if (l.urgent) o.urgent = true; o.raw = Math.round(num(l.raw, 1, 1e9)); } // farming d'urgence : noté seulement quand il est coché
     return o;
   });
   const v = {

@@ -1,7 +1,7 @@
 // Salon Discord des todolists dans workerd (le moteur de Cloudflare) avec une vraie base D1 locale : données du site (stock.json,
 // couts.json) chargées par le Worker, requêtes du passage (empreinte, todolists envoyées et terminées), clic Valider signé,
 // fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping, puis todolists « Déplacer » créées par un membre
-// depuis la fenêtre du train (todoTrain, 20 à la fois). API Discord simulée par un petit serveur local.
+// depuis la fenêtre du train (todoTrain, 20 à la fois) et farming d'urgence envoyé par un admin. API Discord simulée par un petit serveur local.
 // Lancer : node worker/test/salon-todo-workerd.mjs
 import assert from 'node:assert/strict';
 import { flat } from './volets.mjs';
@@ -111,7 +111,7 @@ try {
   await cron();
   assert.equal(D.calls.filter(c => c.includes('/channels/')).length, 0, 'Cron calme : rien de changé');
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 12); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
+  assert.equal(ping.data.rev, 13); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
   assert.ok(!JSON.stringify(ping).includes('jeton'));
   step('Annuler dans workerd ; Cron calme ensuite (aucun message touché) ; /ping : salon des todolists prêt, sans valeur secrète');
 
@@ -137,6 +137,19 @@ try {
   a = await api('todoTrain', { lists: Array(20).fill(l1) });
   assert.ok(a.ok && a.data.length === 20 && new Set(a.data.map(x => x.id)).size === 20, '20 todolists à la fois (vraie D1, un seul envoi groupé)');
   step('fenêtre du train dans workerd : deux déplacements créés d’un coup par un membre, dans le salon tout de suite ; un trajet refusé : rien créé ; 20 à la fois');
+
+  /* 7. farming d'urgence envoyé par un admin : gardé dans la vraie D1, volet du matériau urgent ouvert dans le salon */
+  const adm = 'cafe'.repeat(16);
+  await q(`INSERT INTO sessions (h, ukey, at) VALUES ('${hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(adm)))}', 'd:3001', ${Date.now()})`);
+  a = await api('todoSave', { session: adm, type: 'farm', title: 'Farm pour le front', send: true, lines: [{ key: 'Cloth:c', n: 2500, urgent: false, raw: 5000 }, { key: 'Wood:c', n: 400, urgent: true, raw: 8000 }] });
+  assert.ok(a.ok, JSON.stringify(a));
+  assert.deepEqual(JSON.parse((await q(`SELECT lines FROM todos WHERE id = '${a.data.id}'`))[0].lines), [{ key: 'Cloth:c', n: 2500, raw: 5000 }, { key: 'Wood:c', n: 400, urgent: true, raw: 8000 }]);
+  const farm = () => D.order.find(id => /Farm pour le front/.test(top(id)));
+  for (let k = 0; k < 6 && !farm(); k++) await cron();
+  assert.match(top(farm()).split('\n')[2], /^-# Farm · 2 matériaux · .*1 urgent · envoyée par Ari /);
+  assert.match(vols(farm())[0].description, /^0 \/ 25 caisses déposées · 2\s500 bmat$/); assert.equal(vols(farm())[0].expanded, false);
+  assert.equal(vols(farm())[1].description, '0 / 20 caisses déposées · 400 rmat · urgent'); assert.equal(vols(farm())[1].expanded, true);
+  step('farming d’urgence dans workerd : gardé dans la vraie D1, volet du matériau urgent ouvert et « 1 urgent » en haut du message');
 } finally {
   await mf.stop();
   srv.close();

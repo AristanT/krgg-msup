@@ -1751,7 +1751,7 @@ svg.fill{fill:currentColor;stroke:none}
 .td-ln small{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .td-tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.16);font:700 11px/1 var(--f-body);letter-spacing:.03em}
 .td-tag.u{background:#f0463a}
-.td-tag.lt{background:rgba(0,0,0,.25);font-weight:500;color:rgba(255,255,255,.85)}
+.td-tag.lt{height:auto;min-height:20px;padding:4px 8px;border-radius:10px;background:rgba(0,0,0,.25);font-weight:500;color:rgba(255,255,255,.85)}
 .td-lq{font:700 15px var(--f-body);font-variant-numeric:tabular-nums;white-space:nowrap}
 .td-lq small{margin-left:3px;font-weight:500;font-size:13px;color:rgba(255,255,255,.7)}
 .td-lb{height:5px;margin:8px 0 0;border-radius:999px;background:rgba(255,255,255,.13);overflow:hidden}
@@ -2396,6 +2396,8 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .td-sc .sk-g i{background:var(--tc)}
 .td-sc.urg{box-shadow:inset 0 0 0 1.5px #ff6a5a,0 0 12px rgba(240,70,58,.45)}
 .td-ud{position:absolute;left:6px;bottom:6px;width:8px;height:8px;border-radius:50%;background:#ff5a4a;box-shadow:0 0 6px #ff5a4a}
+/* farm : grands nombres (20 000) en bas de la case, le point passe en haut */
+.t-farm .td-ud{top:14px;bottom:auto}
 .td-alld{display:flex;align-items:center;gap:8px;margin:0;padding:12px 14px;border-radius:16px;background:rgba(0,0,0,.28);font-weight:600}
 .td-alld svg{width:18px;height:18px;color:#5ff093;stroke-width:3}
 .td-open{justify-content:center;gap:10px;width:100%;min-height:44px;background:var(--paper);color:var(--ink)}

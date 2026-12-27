@@ -3,7 +3,8 @@
 // rempli). Mêmes données des deux côtés : le texte des pages
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
-// salon Discord demandée juste après une saisie (stockSalon), et la todolist créée par un membre depuis la fenêtre du train (todoTrain).
+// salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain) et un
+// farming d'urgence créé par un admin sur la page Todolist (todoSave).
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -186,6 +187,47 @@ await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'worker-clics', asyn
   const open = page.url().endsWith('#/todo?l=' + (tr && tr.id));
   console.log((open ? '✓' : '✗') + ' Train : « Ouvrir la todolist » ouvre la page Todolist sur elle');
   if (!open) BAD++;
+  if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
+});
+
+/* ---------- farming d'urgence créé par un admin sur la page Todolist, puis retiré avec « Modifier » ---------- */
+await visit(p2, 'ari', 'fr', { width: 1440, height: 900 }, 'worker-farm', async (page, calls, errors) => {
+  await page.goto(`http://127.0.0.1:${p2}/#/todo`);
+  await page.waitForLoadState('networkidle');
+  const n0 = calls.worker.length, cloth = { key: 'Cloth:c', n: 2500, raw: 5000 }, wood = { key: 'Wood:c', n: 400, raw: 8000 };
+  const saved = async () => (await mf.query("SELECT id, state, lines FROM todos WHERE title = 'Farm pour le front'"))[0] || {};
+  const check = (good, what) => { console.log((good ? '✓' : '✗') + ' Farming d’urgence : ' + what); if (!good) BAD++; };
+  await page.click('#tdnew');
+  await page.click('.td-tt[data-k="farm"]');
+  await page.fill('#tdf [name="title"]', 'Farm pour le front');
+  for (const l of [cloth, wood]) {
+    await page.click(`#tdg [data-pk="${l.key}"]`);
+    await page.fill('#tif [name="n"]', String(l.n));
+    if (l === wood) await page.check('#tif [name="urgent"]');
+    await page.screenshot({ path: path.join(OUT, 'worker-farm-fenetre.png') });
+    await page.click('#tif .btn.brass');
+  }
+  await page.click('#tdsend');
+  await page.waitForSelector('.td-b', { state: 'detached', timeout: 5000 });
+  await page.waitForTimeout(2000);
+  let f = await saved();
+  const sent = calls.worker.slice(n0);
+  check(f.state === 'open' && f.lines === JSON.stringify([cloth, { key: 'Wood:c', n: 400, urgent: true, raw: 8000 }]) && sent.filter(a => a === 'todoSalon').length === 1, `créé par un admin sur le Worker (${f.lines}), salon Discord demandé (${sent.join(', ')})`);
+  await page.click('[data-tf="urg"]');
+  const card = page.locator('#tl-' + f.id);
+  check(await card.count() === 1 && await card.locator('.td-urg').count() === 1 && await card.locator('.td-sc.urg').count() === 1, 'todolist dans le filtre « Urgentes », badge et matériau urgent');
+  await page.screenshot({ path: path.join(OUT, 'worker-farm-urgent.png') });
+  await page.click('[data-tf="all"]');
+  await card.locator('[data-to]').click();
+  await page.click(`[data-te="${f.id}"]`);
+  await page.click('.td-b [data-ek="Wood:c"]');
+  const on = await page.isChecked('#tif [name="urgent"]');
+  await page.uncheck('#tif [name="urgent"]');
+  await page.click('#tif .btn.brass');
+  await page.click('#tdsave');
+  await page.waitForSelector('.td-b', { state: 'detached', timeout: 5000 });
+  f = await saved();
+  check(on && f.lines === JSON.stringify([cloth, wood]) && await card.locator('.td-urg').count() === 0, 'retiré avec « Modifier », la ligne redevient celle d’avant');
   if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
 });
 

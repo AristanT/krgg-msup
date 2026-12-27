@@ -143,7 +143,7 @@ function pct(x) {
   for (const l of x.lines) { const tg = target(x, l); T += tg; D += Math.min(tg, done(x, l)); }
   return T ? D / T : 0;
 }
-const urgentOf = x => x.type === 'craft' && x.state !== 'done' && x.lines.some(l => l.urgent && left(x, l) > 0);
+const urgentOf = x => x.state !== 'done' && x.lines.some(l => l.urgent && left(x, l) > 0);
 // menu : todolists en cours, et s'il y a de l'urgent
 export const count = () => DATA ? DATA.lists.filter(x => x.state === 'open').length : 0;
 export const urgent = () => !!DATA && DATA.lists.some(x => x.state === 'open' && urgentOf(x));
@@ -209,9 +209,9 @@ function tabs(L) {
   const b = (k, ic, lbl) => `<button type="button" class="td-tab k-${k}${FT === k ? ' on' : ''}" data-tf="${k}" aria-pressed="${FT === k}" title="${esc(lbl)}">${ic}<span>${esc(lbl)}</span><b>${n(k)}</b></button>`;
   return `<nav class="td-tabs" aria-label="${te('td.fAria')}">${b('all', SV.all, t('td.fAll'))}${b('craft', TI.craft, t('td.type.craft'))}${b('farm', TI.farm, t('td.type.farm'))}${b('move', TI.move, t('td.type.move'))}<span class="td-sep"></span>${b('urg', SV.warn, t('td.fUrg'))}</nav>`;
 }
-// état d'un objet : pas commencé, commencé, terminé ; urgent tant qu'il en reste (craft)
+// état d'un objet : pas commencé, commencé, terminé ; urgent tant qu'il en reste (craft et farm)
 const lst = (x, l) => { const tg = target(x, l), d = Math.min(done(x, l), tg); return d >= tg ? 'ok' : d > 0 ? 'go' : 'todo'; };
-const urg = (x, l) => x.type === 'craft' && !!l.urgent && left(x, l) > 0;
+const urg = (x, l) => !!l.urgent && left(x, l) > 0;
 function counts(x) {
   const c = { todo: 0, go: 0, ok: 0, urg: 0 };
   x.lines.forEach(l => { c[lst(x, l)]++; if (urg(x, l)) c.urg++; });
@@ -336,8 +336,8 @@ function lineMove(x, l) {
 }
 function lineFarm(x, l) {
   const o = SK.item(l.key), [res] = refOf(o), raw = target(x, l), rest = left(x, l), fb = raw / FLATBED;
-  const tags = `<span class="td-tag">${esc(TAG[l.key] || '')}</span><span class="td-tag lt">${te('td.farmLine', { n: nf(l.n), tag: TAG[l.key] || '', c: nf(farmCrates(o, l.n)) })}</span>`;
-  return `<li class="td-l${rest ? '' : ' full'}${OPEN.has(x.id + '|' + l.key) ? ' open' : ''}">${head(x, l, o, tags, `<p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
+  const tags = `${l.urgent ? `<span class="td-tag u">${te('td.urgent')}</span>` : ''}<span class="td-tag">${esc(TAG[l.key] || '')}</span><span class="td-tag lt">${te('td.farmLine', { n: nf(l.n), tag: TAG[l.key] || '', c: nf(farmCrates(o, l.n)) })}</span>`;
+  return `<li class="td-l${l.urgent && rest ? ' urg' : ''}${rest ? '' : ' full'}${OPEN.has(x.id + '|' + l.key) ? ' open' : ''}">${head(x, l, o, tags, `<p class="td-fr">${resIcon(res)}<span>${te(fb === 1 ? 'td.flat1' : 'td.flatN', { n: nf(raw), r: resName(res), f: nf1(fb) })}</span></p>
     ${can(x) && rest ? `${form(x, l, t('td.broughtN', { r: resName(res) }))}<button type="button" class="td-v td-fb" data-fb="${esc(x.id)}" data-l="${esc(l.key)}">${te('td.flatbed', { n: nf(FLATBED) })}</button>` : ''}${vals(x, l)}`)}</li>`;
 }
 
@@ -523,7 +523,7 @@ function summary(st, l) {
   if (st.type === 'craft' && l.mode === 'b') { const sz = l.mpf ? mpfMax(o) : FAC, k = Math.round(l.n / sz), w = l.mpf ? 'MPF' : 'Factory';
     return [t(k === 1 ? 'td.orders1' : 'td.ordersN', { n: nf(k), w }), qty(o, l.n), l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · '); }
   if (st.type === 'craft') return [qty(o, l.n), l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ');
-  if (st.type === 'farm') return `${nf(l.n)} ${TAG[l.key] || ''} · ${t('sk.crates', { n: nf(farmCrates(o, l.n)) })}`;
+  if (st.type === 'farm') return [`${nf(l.n)} ${TAG[l.key] || ''}`, t('sk.crates', { n: nf(farmCrates(o, l.n)) }), l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ');
   return qty(o, l.n);
 }
 
@@ -618,7 +618,7 @@ function builder(st) {
 }
 
 // Shift + clic sur un objet : le maximum d'un coup. Déplacer : tout le stock de la ville de départ ;
-// craft et farm : 100 caisses (craft : urgent, MPF et Factory gardés si l'objet est déjà dans la liste, compté en caisses)
+// craft et farm : 100 caisses (urgent, et pour un craft MPF et Factory, gardés si l'objet est déjà dans la liste, compté en caisses)
 const MAXC = 100;
 function quickMax(st, key, after) {
   const o = SK.item(key), old = st.lines.find(l => l.key === key);
@@ -633,7 +633,7 @@ function quickMax(st, key, after) {
     if (!l.mpf && !l.fac) { l.mpf = cm && !cf; l.fac = cf; }
   } else {
     const n = MAXC * (o.q || 1);
-    l = { key, n, raw: farmRaw(o, n) };
+    l = { key, n, urgent: !!(old && old.urgent), raw: farmRaw(o, n) };
   }
   const i = st.lines.findIndex(x => x.key === key);
   if (i >= 0) st.lines[i] = l; else st.lines.push(l);
@@ -641,7 +641,7 @@ function quickMax(st, key, after) {
   ctx.toast(t('td.maxOk', { i: SK.itemName(o), q: summary(st, l) }));
 }
 
-// une ligne : quantité ; craft : urgent, MPF et/ou Factory ; les objectifs pas atteints sont rappelés
+// une ligne : quantité ; craft et farm : urgent ; craft : MPF et/ou Factory ; les objectifs pas atteints sont rappelés
 function itemWindow(st, key, after) {
   const o = SK.item(key), line = st.lines.find(l => l.key === key), gaps = gapsOf(st, key), miss = gaps.length ? Math.max(...gaps.map(g => g.miss)) : '';
   let body = '';
@@ -660,7 +660,8 @@ function itemWindow(st, key, after) {
     const have = SK.stockAt(st.from, key), v = line ? line.n : (have && miss ? Math.min(have, miss) : '');
     body = `<p class="note">${te('td.atStart', { n: nf(have) })} (${esc(town(st.from))})</p><label class="field"><span>${te(o.crate ? 'td.qtyMove' : 'td.qtyMoveU')}</span><input name="n" inputmode="numeric" required value="${esc(v)}"></label>`;
   } else {
-    body = `<label class="field"><span>${te('td.qtyFarm', { tag: TAG[key] || '' })}</span><input name="n" inputmode="numeric" required value="${esc(line ? line.n : '')}"></label>`;
+    body = `<label class="field"><span>${te('td.qtyFarm', { tag: TAG[key] || '' })}</span><input name="n" inputmode="numeric" required value="${esc(line ? line.n : '')}"></label>
+      <div class="td-sws"><label class="td-sw urg"><span>${SV.warn}<b>${te('td.urgentF')}</b></span><input type="checkbox" role="switch" name="urgent"${line && line.urgent ? ' checked' : ''}></label></div>`;
   }
   const m = modal(`${mhead(esc(SK.itemName(o)))}
     <div class="sk-it">${SK.itemIcon(o, 'big')}<div><b>${esc(SK.itemName(o))}</b><p>${esc(SK.catLabel(o.cat))}${o.q && o.crate ? ' · ' + te('sk.perCrate', { n: nf(o.q) }) : ''}</p></div></div>
@@ -709,7 +710,7 @@ function itemWindow(st, key, after) {
       if (!l.mpf && !l.fac) { ctx.toast(t('td.needWhere'), 'err'); return; }
       if (bmode()) { if (l.mpf === l.fac) { ctx.toast(t('td.pickOne'), 'err'); return; } l.mode = 'b'; }
     }
-    if (st.type === 'farm') l.raw = farmRaw(o, n);
+    if (st.type === 'farm') Object.assign(l, { urgent: F.urgent.checked, raw: farmRaw(o, n) });
     const i = st.lines.findIndex(x => x.key === key);
     if (i >= 0) st.lines[i] = l; else st.lines.push(l);
     m.close(); after();
@@ -727,7 +728,7 @@ export async function xlsxRows() {
     const name = x.title || t('td.type.' + x.type), where = x.type === 'move' ? `${town(x.from)} → ${town(x.to)}` : x.type === 'farm' && x.place ? town(x.place) : '';
     for (const l of x.lines) {
       const o = SK.item(l.key), unit = x.type === 'farm' ? resName(refOf(o)[0]) : o.crate ? t('sk.cratesU') : '';
-      const det = x.type === 'craft' ? [l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : x.type === 'farm' ? [`${nf(l.n)} ${TAG[l.key] || ''}`, where].filter(Boolean).join(' · ') : where;
+      const det = x.type === 'craft' ? [l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : x.type === 'farm' ? [`${nf(l.n)} ${TAG[l.key] || ''}`, where, l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : where;
       rows.push([name, t('td.type.' + x.type), t('td.state.' + x.state), SK.itemName(o), target(x, l), done(x, l), unit, det, x.sentAt ? new Date(x.sentAt) : '']);
     }
   }

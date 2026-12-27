@@ -6,6 +6,8 @@
 // Craft d'une seule usine : commandes en texte (faites, avec qui ; les 3 suivantes), boutons « Valider la commande N » et
 // « Plusieurs… » (fenêtre : nombre de commandes lancées) ; MPF ou Factory au choix : un bouton par usine et « Plusieurs… »
 // (caisses lancées). Farm : « Noter un dépôt… » (caisses déposées) ; déplacer : « Noter un déplacement… » (caisses déplacées).
+// Craft ou farming d'urgence (farm : 27 décembre 2026) : volet ouvert d'office et « urgent » dans sa ligne tant qu'il en reste, nombre
+// d'urgents en haut du message.
 // Fenêtres : le joueur tape un nombre, chiffres seulement (vérifié ici : texte, 0 ou plus que ce qui reste refusés, rien noté).
 // Tout le serveur Discord peut valider (demande d'Ari), noté à son nom (clé d:<id Discord>, pseudo du site s'il en a un, sinon
 // nom sur le serveur) ; réponse privée avec Annuler pendant 10 min (sa validation seulement). Objets finis : volet « Terminé » ;
@@ -150,7 +152,7 @@ function itemOf(x, r, li, mine, who, K, open1) {
     if (r.d) rows.push(`🟣 ${u(r.d)} caisse${r.d / r.pc >= 2 ? 's' : ''} déposée${r.d / r.pc >= 2 ? 's' : ''}${by(u)}`);
     rows.push(`⚪ Reste **${caisses(r.rc)}** (${nf(r.rc * (o.q || 1))} ${tag}) · ≈ ${nf(r.rest)} ${resName(rawOf(o)[0])} à farmer`);
     btns.push(btn('Noter un dépôt…', `skm:td:n:${base}`, 1, K.obj('k_caisse')));
-    desc = `${nf(r.dc)} / ${caisses(r.crates)} déposée${r.crates >= 2 ? 's' : ''} · ${nf(r.crates * (o.q || 1))} ${tag}`;
+    desc = `${nf(r.dc)} / ${caisses(r.crates)} déposée${r.crates >= 2 ? 's' : ''} · ${nf(r.crates * (o.q || 1))} ${tag}${l.urgent ? ' · urgent' : ''}`;
   } else {
     const u = n => o.crate ? caisses(n) : nf(n), pl = n => n >= 2 ? 's' : '';
     if (r.d) rows.push(`🟣 ${u(r.d)} déplacé${o.crate ? 'e' : ''}${pl(r.d)}${by()}`);

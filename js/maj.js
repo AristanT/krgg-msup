@@ -2,6 +2,36 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-27',
+    fr: {
+      t: 'Farming d’urgence dans les todolists',
+      p: [
+        'Todolist de farm : les matériaux à ramener en premier sont marqués « Urgent » en rouge, comme les crafts d’urgence.',
+        'La todolist passe en tête de la page Todolist et de l’accueil, et apparaît dans le filtre « Urgentes ».',
+        'Sur Discord, le matériau urgent est déjà ouvert dans le message, avec le nombre d’urgents en haut.',
+        'Admins : bouton « Farming d’urgence » à activer dans la fenêtre du matériau, à la création ou avec « Modifier ».'
+      ]
+    },
+    en: {
+      t: 'Urgent farming in the to-do lists',
+      p: [
+        'Farm to-do list: the materials to bring back first are marked “Urgent” in red, like urgent crafts.',
+        'The to-do list moves to the top of the To-do lists page and of the home page, and shows in the “Urgent” filter.',
+        'On Discord, the urgent material is already open in the message, with the number of urgent items at the top.',
+        'Admins: turn on “Urgent farming” in the material’s window, when creating the list or with “Edit”.'
+      ]
+    },
+    zh: {
+      t: '待办清单新增紧急采集',
+      p: [
+        '采集清单：需要优先运回的材料会像紧急生产一样，以红色标记“紧急”。',
+        '该清单会排在待办清单页面和首页的最前面，并出现在“紧急”筛选中。',
+        '在 Discord 上，紧急材料在消息中默认展开，消息顶部显示紧急数量。',
+        '管理员：创建清单或点“编辑”时，在材料窗口中打开“紧急采集”。'
+      ]
+    }
+  },
+  {
     d: '2026-12-22',
     fr: {
       t: 'Une todolist depuis le train',
