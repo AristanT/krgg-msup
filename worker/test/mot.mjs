@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { clock, prng } from './gas.mjs';
-import { USERS, ROOT, MOTS, KEY, makeGoogle, freshen, diff, codeNew } from './common.mjs';
+import { USERS, ROOT, MOTS, KEY, makeGoogle, freshen, diff, sansGm, codeNew } from './common.mjs';
 
 const OLD = process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8') : execSync('git show 981cd33:apps-script/Code.gs', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
 let SEED = 900, OK = 0, BAD = 0;
@@ -28,7 +28,7 @@ const jourDe = v => Math.floor((v.getTime() + 12 * 36e5) / JOUR);
 {
   paris(0, 14);
   const A = neuf(OLD, 'A'), B = neuf(codeNew(), 'B'), H = 'DeadlandsHex';
-  const pas = (u, a, p) => { clock.add(6e4); const s = ++SEED, q = { action: a, session: USERS[u] ? USERS[u][0] : u, ...p }, x = A.call(q, s), y = B.call(q, s); eq(y, x, `commun ${a} (${u})`); return x.data; };
+  const pas = (u, a, p) => { clock.add(6e4); const s = ++SEED, q = { action: a, session: USERS[u] ? USERS[u][0] : u, ...p }, x = A.call(q, s), y = B.call(q, s); eq(sansGm(y), x, `commun ${a} (${u})`); return x.data; };
   const st = pas('vosk', 'create', { type: 'tunnel', name: 'Tunnel du pont', note: '', region: 'Deadlands', x: 5000, y: 4000, msup: 300, conso: 20, range: 60 });
   vrai(st && st.id, 'structure créée');
   for (const [u, a, p] of [['ari', 'boot'], ['mira', 'me'], ['vosk', 'list'], ['mira', 'update', { id: st.id, msup: 500 }], ['vosk', 'move', { id: st.id, x: 5010, y: 4010, region: 'Deadlands' }],

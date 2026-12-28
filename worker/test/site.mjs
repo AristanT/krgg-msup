@@ -4,13 +4,15 @@
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain) et un
-// farming d'urgence créé par un admin sur la page Todolist (todoSave).
+// farming d'urgence créé par un admin sur la page Todolist (todoSave). Enfin la liste des membres de la page Admin, étiquettes Propriétaire et
+// GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test), sur PC et téléphone, dans les 3 langues.
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { clock } from './gas.mjs';
 import { USERS, WAR, warApi, makeGoogle, codeLogi, codeNew, ROOT, KEY, diff } from './common.mjs';
 
@@ -21,11 +23,16 @@ fs.mkdirSync(OUT, { recursive: true });
 
 clock.set(Date.now()); // comptes créés à l'heure réelle : sinon leurs profils Discord sont « périmés » et le script ferme leurs sessions
 const A = makeGoogle(codeLogi(), 'A'), G = makeGoogle(codeNew(), 'G');
+// page Admin : Mira à la place du 2e propriétaire (le vrai n'est connu ici que par son empreinte) ; Ari et Kaelen ont le rôle Foxhole GM
+const D = makeGoogle(codeNew().replace(/(const DC_OWNERS_SHA = \[)[^\]]*\]/, `$1'${createHash('sha256').update(USERS.mira[1]).digest('hex')}']`), 'D');
+const DROLES = { Ari: ['1447590671874658365', '816614320217260072'], Kaelen: ['1447590671874658365'], Mira: ['816614320217260072'], Vosk: ['880541370920620112'] };
+D.main.getSheetByName('Utilisateurs').rows.slice(1).forEach(r => { r[8] = JSON.stringify(DROLES[r[1]] || []); });
+D.S.cache.clear();
 let fixed = 0; // horloge fixée pendant le remplissage des deux côtés, sinon l'heure réelle
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.gif': 'image/gif', '.ico': 'image/x-icon' };
 const listen = srv => new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(srv.address().port)));
 
-// scripts Google simulés (/gas : l'actuel, pour le site et le Worker ; /ancien) + API Foxhole simulée
+// scripts Google simulés (/gas : l'actuel, pour le site et le Worker ; /ancien ; /comptes : l'actuel, page Admin) + API Foxhole simulée
 const gport = await listen(http.createServer((req, res) => {
   let body = '';
   req.on('data', c => { body += c; });
@@ -35,7 +42,7 @@ const gport = await listen(http.createServer((req, res) => {
     if (req.url.startsWith('/api')) { const r = warApi(WAR + req.url.slice(4)); res.writeHead(r ? 200 : 502, h); res.end(r ? JSON.stringify(r) : 'down'); return; }
     clock.set(fixed || Date.now());
     let out;
-    try { out = (req.url === '/ancien' ? A : G).call(JSON.parse(body), Number(req.headers['x-test-seed']) || 7); } catch (e) { out = { ok: false, error: String(e.message || e) }; }
+    try { out = ({ '/ancien': A, '/comptes': D }[req.url] || G).call(JSON.parse(body), Number(req.headers['x-test-seed']) || 7); } catch (e) { out = { ok: false, error: String(e.message || e) }; }
     res.writeHead(200, h); res.end(JSON.stringify(out));
   });
 }));
@@ -69,7 +76,7 @@ function site(gas, logi) {
     fs.createReadStream(f).pipe(res);
   }));
 }
-const p1 = await site(GAS.replace('/gas', '/ancien'), ''), p2 = await site(GAS, mf.url + '/');
+const p1 = await site(GAS.replace('/gas', '/ancien'), ''), p2 = await site(GAS, mf.url + '/'), p3 = await site(GAS.replace('/gas', '/comptes'), mf.url + '/');
 
 /* ---------- mêmes données des deux côtés : même horloge, même hasard ---------- */
 const T0 = Date.now() - 3 * 36e5;
@@ -113,7 +120,7 @@ await both('mira', 'orderSave', { lines: [{ key: 'Shovel:c', n: 3 }], due: T0 + 
 /* ---------- pages comparées ---------- */
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const PAGES = ['#/stock', '#/stock/liste', '#/stock/stats', '#/stock/deadlands', '#/todo', '#/commandes', '#/'];
-async function visit(port, user, lang, vp, tag, act) {
+async function visit(port, user, lang, vp, tag, act, pages = PAGES) {
   const ctx = await browser.newContext({ viewport: vp, serviceWorkers: 'block', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
   await ctx.addInitScript(([s, l]) => { localStorage.setItem('krgg.session', s); localStorage.setItem('krgg.lang', l); }, [USERS[user][0], lang]);
   await ctx.route('https://war-service-live.foxholeservices.com/**', r => r.fulfill({ status: 503, body: '' }));
@@ -123,7 +130,7 @@ async function visit(port, user, lang, vp, tag, act) {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('request', r => { if (r.method() !== 'POST') return; let a = ''; try { a = JSON.parse(r.postData()).action; } catch (e) { a = '?'; } (r.url().startsWith(mf.url) ? calls.worker : calls.google).push(a); });
   const texts = {};
-  for (const h of PAGES) {
+  for (const h of pages) {
     await page.goto(`http://127.0.0.1:${port}/${h}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(700);
@@ -230,6 +237,25 @@ await visit(p2, 'ari', 'fr', { width: 1440, height: 900 }, 'worker-farm', async 
   check(on && f.lines === JSON.stringify([cloth, wood]) && await card.locator('.td-urg').count() === 0, 'retiré avec « Modifier », la ligne redevient celle d’avant');
   if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
 });
+
+/* ---------- page Admin : étiquettes Propriétaire et GAME MASTER à côté du nom ---------- */
+for (const [lang, vp, name, own] of [['fr', { width: 1440, height: 900 }, 'FR PC', 'Propriétaire'], ['en', { width: 390, height: 844 }, 'EN téléphone', 'Owner'], ['zh', { width: 390, height: 844 }, '中文 téléphone', '所有者']]) {
+  await visit(p3, 'mira', lang, vp, 'admin-' + lang, async (page, calls, errors) => {
+    await page.goto(`http://127.0.0.1:${p3}/#/admin`);
+    const rows = page.locator('#adm .ledger tr:has(.mrow)');
+    await rows.first().waitFor({ timeout: 5000 });
+    await page.waitForLoadState('networkidle');
+    const seen = await rows.evaluateAll(l => l.map(tr => tr.querySelector('.mrow b').textContent + ' : ' + [...tr.querySelectorAll('.mrow .tag:not(.old)')].map(x => x.textContent).join(' + ')));
+    const want = [`Ari : ${own} + GAME MASTER`, `Mira : ${own}`, 'Kaelen : GAME MASTER'];
+    const locked = await rows.evaluateAll(l => l.slice(0, 2).every(tr => !tr.querySelector('select:not([disabled])')));
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#adm .mrow .tag:not(.old)')].every(x => { const r = x.getBoundingClientRect(), c = x.closest('td').getBoundingClientRect(); return r.width > 0 && r.height < 26 && r.left >= c.left && r.right <= c.right + 1; }));
+    const good = seen.length > 3 && seen.every((x, i) => (want[i] ? x === want[i] : x.endsWith(' : '))) && locked && fits && !errors.length;
+    console.log((good ? '✓' : '✗') + ` Admin ${name} : ${seen.slice(0, 3).join(', ')}, les ${seen.length - 3} autres sans étiquette ; rôle des propriétaires verrouillé : ${locked ? 'oui' : 'non'} ; étiquettes sur une ligne, dans leur case : ${fits ? 'oui' : 'non'}`);
+    if (!good) { BAD++; if (errors.length) console.log('  erreurs console :', errors.slice(0, 5)); }
+    await rows.first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, `admin-${lang}.png`) });
+  }, []);
+}
 
 await browser.close();
 await mf.stop();

@@ -88,6 +88,13 @@ export function freshen(G) {
   G.S.cache.clear();
 }
 
+// réponse du nouveau script sans l'étiquette GAME MASTER de la page Admin (gm, 28/12/2026, banc admin.mjs), absente de l'ancien script
+export function sansGm(r) {
+  if (!r || !r.ok || !r.data) return r;
+  const nu = u => { if (!u || typeof u.gm !== 'boolean') return u; const { gm, ...x } = u; return x; };
+  return { ...r, data: Array.isArray(r.data) ? r.data.map(nu) : nu(r.data) };
+}
+
 // comparaison profonde (ordre des clés ignoré) : liste des écarts « chemin : a ≠ b »
 export function diff(a, b, p = '', out = []) {
   if (out.length > 20) return out;

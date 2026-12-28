@@ -12,6 +12,10 @@
 const DC_CLIENT_ID = '1580670637133795526';
 const DC_GUILD = '815567975603109909';                      // serveur Discord KRGG
 const DC_OWNER = '882630896421863524';                      // proprietaire de l'appli : toujours admin
+// autres proprietaires, memes droits (AristanT_) : empreinte SHA-256 de leur cle « d:<identifiant Discord> », pour ne pas ecrire l'identifiant
+// dans ce depot public ; en ajouter un : une empreinte de plus dans la liste
+const DC_OWNERS_SHA = ['cf17ad6c4657d8fa2376b30a9517de7324bae69ea2db280762f8675a6f090563'];
+const DC_GM = '1447590671874658365';                        // role Discord Foxhole GM : etiquette GAME MASTER a cote du nom, page Admin
 const DC_REDIRECT = 'https://aristant.github.io/krgg-msup/';
 const DC_API = 'https://discord.com/api/v10';
 // grades Foxhole, du plus haut au plus bas : il en faut un pour demander l'acces (nom de secours si Discord ne repond pas)
@@ -31,6 +35,7 @@ const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chif
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
 const MSUP_V = 2;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; 2 : noms de la carte places sans se chevaucher (22 decembre 2026) ; rendu par doGet, et changer ce nombre fait redessiner toutes les cartes
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
+const ADM_V = 1;                                            // page Admin, 1 : plusieurs proprietaires et etiquette GAME MASTER (28 decembre 2026) ; rendu par doGet
 const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
 /* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, releves tech, tiers de l'arbre tech, evenements, mot du jour.
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet : cache vide tout seul (onEdit). */
@@ -86,8 +91,9 @@ function setup() {
 /* ---------- Points d'entree ---------- */
 function doGet(e) {
   // logi : version de la partie logistique (LOGI_V), sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP
-  // (MSUP_V), mot : version du mot du jour (MOT_V), pour verifier d'un simple GET que la version publiee est la bonne
-  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V }, sec: SEC_V, msup: MSUP_V, mot: MOT_V };
+  // (MSUP_V), mot : version du mot du jour (MOT_V), adm : version de la page Admin (ADM_V), pour verifier d'un simple GET que la version publiee
+  // est la bonne
+  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V }, sec: SEC_V, msup: MSUP_V, mot: MOT_V, adm: ADM_V };
   if (e && e.parameter && e.parameter.mots) out.mots = motsRemplir_().length; // ?mots=1 : onglet Mots rempli s'il est vide, et son nombre de lignes
   return json_(out);
 }
@@ -175,7 +181,7 @@ function login_(req) {
   if (!tk.code || tk.code >= 500 || tk.code === 429) throw new Error('discord_down');
   if (tk.code !== 200 || !tk.json || !tk.json.access_token) throw new Error('auth');
   const rd = dcRead_(tk.json.access_token);
-  const id = String(rd.me.id), own = id === DC_OWNER;
+  const id = String(rd.me.id), own = isOwner_('d:' + id);
   let pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
   if (!pr && !own) throw new Error('not_member');
   if (!own && !dcAllowed_(pr.roles)) throw new Error('no_role');
@@ -293,7 +299,7 @@ function userObj_(r, row) {
   // role de l'appli : proprietaire toujours admin ; bloque ; admin d'office par un role Discord (admin, modo, GM, officier) ;
   // sinon le role choisi dans Admin (admin a la main, membre, en attente)
   const stored = ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending';
-  const role = email && email === owner_() ? 'admin' : stored === 'blocked' ? 'blocked' : dcAdmin_(roles.map(String)) ? 'admin' : stored;
+  const role = email && isOwner_(email) ? 'admin' : stored === 'blocked' ? 'blocked' : dcAdmin_(roles.map(String)) ? 'admin' : stored;
   return {
     row: row, email: email, pseudo: String(r[1] || ''), role: role, createdAt: ms_(r[3]), lastSeen: ms_(r[4]),
     username: String(r[5] || ''), avatar: String(r[6] || ''), roles: roles.map(String),
@@ -314,7 +320,8 @@ function adminUser_(t, me) {
     return g ? { n: g.n, c: g.c, p: g.p } : k ? { n: k[1], c: '', p: 50 - DC_RANKS.indexOf(k) } : DC_NAMES[id] ? { n: DC_NAMES[id], c: '', p: 60 } : null;
   }).filter(Boolean).sort(function (a, b) { return b.p - a.p; }).map(function (x) { return { n: x.n, c: x.c }; });
   return {
-    id: uid_(t.email), pseudo: t.pseudo, role: t.role, createdAt: t.createdAt, lastSeen: t.lastSeen, self: t.email === me.email, owner: t.email === owner_(),
+    id: uid_(t.email), pseudo: t.pseudo, role: t.role, createdAt: t.createdAt, lastSeen: t.lastSeen, self: t.email === me.email,
+    owner: isOwner_(t.email), gm: t.roles.indexOf(DC_GM) >= 0, // etiquettes a cote du nom : Proprietaire, GAME MASTER
     discord: t.email.indexOf('d:') === 0, username: t.username, avatar: t.avatar, rank: dcRank_(t.roles), roles: roles,
     joined: t.joined, dcreated: t.dcreated, auto: dcAdmin_(t.roles)
   };
@@ -322,6 +329,13 @@ function adminUser_(t, me) {
 
 function owner_() {
   return 'd:' + DC_OWNER;
+}
+
+// proprietaire : DC_OWNER ou un compte de DC_OWNERS_SHA ; empreinte calculee une fois par compte et par appel
+const OWN_ = {};
+function isOwner_(email) {
+  if (OWN_[email] === undefined) OWN_[email] = email === owner_() || DC_OWNERS_SHA.indexOf(sha_(email)) >= 0;
+  return OWN_[email];
 }
 
 // en-tete de l'onglet Utilisateurs complete apres une mise a jour (colonnes Discord)
@@ -528,7 +542,7 @@ function dcApply_(u, pr) {
   // s'il perd ce role Discord, il reste membre sans repasser par la validation
   let role = ROLES.indexOf(raw) >= 0 ? raw : 'pending';
   if (role === 'pending' && dcAdmin_(pr.roles)) role = 'member';
-  if (u.email === owner_()) role = 'admin';
+  if (isOwner_(u.email)) role = 'admin';
   const rk = dcRank_(pr.roles);
   sh.getRange(u.row, 2, 1, 2).setValues([[safe_(pr.name || pr.username || '?'), role]]);
   sh.getRange(u.row, 6, 1, 7).setValues([[safe_(pr.username), pr.avatar, rk ? rk.n : '', JSON.stringify(pr.roles), pr.joined ? new Date(pr.joined) : '', pr.created ? new Date(pr.created) : '', new Date()]]);
@@ -540,7 +554,7 @@ function dcApply_(u, pr) {
 // acces retire si la personne quitte le serveur ou perd son grade
 function dcFresh_(u, max) {
   if (Date.now() - u.sync < max) return u;
-  const id = u.email.slice(2), own = u.email === owner_(), P = props_();
+  const id = u.email.slice(2), own = isOwner_(u.email), P = props_();
   let rd;
   try {
     const tok = dcTok_(id);
@@ -585,10 +599,15 @@ function dcFresh_(u, max) {
   });
 }
 
+// empreinte SHA-256 d'un texte, en hexadecimal
+function sha_(txt) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, txt, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
 function uid_(email) {
   if (!prop_('UID_SALT')) propSet_('UID_SALT', Utilities.getUuid());
-  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, prop_('UID_SALT') + '|' + email, Utilities.Charset.UTF_8)
-    .slice(0, 10).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+  return sha_(prop_('UID_SALT') + '|' + email).slice(0, 20);
 }
 
 // utilisateur vise par une action admin : identifiant opaque (ou e-mail pour les anciennes versions de l'appli)
@@ -610,7 +629,7 @@ function setRole_(u, req) {
     const t = target_(req);
     if (!t) throw new Error('not_found');
     if (t.email === u.email) throw new Error('self');
-    if (t.email === owner_()) throw new Error('owner');
+    if (isOwner_(t.email)) throw new Error('owner');
     if (dcAdmin_(t.roles)) throw new Error('auto_admin');
     sheet_('Utilisateurs').getRange(t.row, 3).setValue(req.role);
     if (req.role === 'blocked') killSessions_(t.email);

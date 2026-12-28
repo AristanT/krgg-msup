@@ -3121,7 +3121,7 @@ function renderAdmin() {
         // admin d'office par un rôle Discord (admin, modo, GM, officier) : se change sur Discord ; sinon admin, membre ou bloqué au choix
         const role = u.auto ? `<span class="tag" title="${te('admin.adminAuto')}">${te('role.admin')}</span>`
           : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
-        return `<tr><td><div class="mrow">${avatarHTML(u)}<span><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}${u.discord === false ? ` <span class="tag old">${te('admin.oldGoogle')}</span>` : ''}${rankHTML(u.rank)}</span></div></td>
+        return `<tr><td><div class="mrow">${avatarHTML(u)}<span><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${u.gm ? ` <span class="tag">${te('admin.gm')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}${u.discord === false ? ` <span class="tag old">${te('admin.oldGoogle')}</span>` : ''}${rankHTML(u.rank)}</span></div></td>
         <td>${role}</td><td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td></tr>`; }).join('')}
       </tbody></table></div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.structures')}${list.length ? `<span class="count">${list.length}</span>` : ''}</h3>

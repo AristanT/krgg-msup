@@ -6,7 +6,7 @@
 // Lancer : node worker/test/bench.mjs   (Node 22 ; aucun accès au réseau)
 import { clock } from './gas.mjs';
 import { makeTarget, SCRIPT_URL } from './target.mjs';
-import { USERS, KEY, WAR, warApi, makeGoogle, freshen, diff, codeOld, codeNew } from './common.mjs';
+import { USERS, KEY, WAR, warApi, makeGoogle, freshen, diff, sansGm, codeOld, codeNew } from './common.mjs';
 
 const A = makeGoogle(codeOld(), 'A', false), C = makeGoogle(codeNew(), 'C');
 const net = { googleCalls: 0, googleDown: false };
@@ -56,7 +56,7 @@ async function gstep(name, user, action, payload = {}, { dt = 60000 } = {}) {
   tick(dt);
   const req = { action, session: sid(user), ...payload }, seed = ++SEED;
   const a = A.call(req, seed), c = C.call(req, seed);
-  check(name, a, c, 'A/C');
+  check(name, a, sansGm(c), 'A/C');
   const pushes = C.S.pushes.splice(0);
   for (const p of pushes) { const r = await W(p, seed, '/google'); if (!r.ok) { BAD++; console.log('✗ push refusé', r); } }
   return { a, pushes: pushes.length };

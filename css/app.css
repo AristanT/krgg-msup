@@ -1995,9 +1995,11 @@ small.rank i{width:8px;height:8px;flex:none;border-radius:50%;box-shadow:0 0 0 2
 .mrow .avatar{width:32px;height:32px;font-size:13px}
 .mrow>span{min-width:0}
 .tag.old{background:var(--panel3);color:var(--text2)}
+.mrow .tag:not(.old){white-space:nowrap}   /* Propriétaire, GAME MASTER : jamais coupées en deux lignes */
 .rq-facts>div{padding:8px 12px;border-radius:12px;background:var(--panel2)}
 @media (max-width:600px){
   .req{grid-template-columns:minmax(0,1fr);grid-template-areas:"id" "facts" "roles" "acts"}
+  .mrow .tag{margin-left:0}   /* étiquette passée à la ligne : alignée sur le nom */
 }
 
 /* ---------- Intel (alpha) : groupes d'intel ennemi sur la carte, import d'une capture du jeu ---------- */

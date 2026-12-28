@@ -9,7 +9,7 @@
 // Lancer : node worker/test/allege.mjs   (Node 22 ; aucun accès au réseau)
 import { clock } from './gas.mjs';
 import { hostWorker } from './sync.mjs';
-import { USERS, OWNER, KEY, MAP, LOGI_URL, makeGoogle, fetchSync, diff, codeLogi, codeNew } from './common.mjs';
+import { USERS, OWNER, KEY, MAP, LOGI_URL, makeGoogle, fetchSync, diff, sansGm, codeLogi, codeNew } from './common.mjs';
 
 const HOST = hostWorker();
 const DC = 'https://discord.com/api', GUILD = '815567975603109909', RELAIS = 'https://relais.test', CLE = 'cle-relais';
@@ -120,7 +120,7 @@ function pair(name, f) {
     return { r, log: w.log, p: S.pcalls, logs: S.logs, reqs: S.slides.reqs };
   });
   const bad = [];
-  diff(a.r, b.r).forEach(x => bad.push('réponse ' + x));
+  diff(a.r, sansGm(b.r)).forEach(x => bad.push('réponse ' + x));
   diff(a.log, b.log).forEach(x => bad.push('réseau ' + x));
   diff(a.logs, b.logs).forEach(x => bad.push('journal ' + x));
   if (!HUSH) diff(carte(a.reqs), carte(b.reqs)).forEach(x => bad.push('Slides ' + x));
@@ -271,8 +271,8 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
 }
 ok(A.G.has('exportLogistique') && !['stockSetup', 'exportLogistique', 'logiRetour'].some(n => B.G.has(n)), 'ancienne logistique, export et retour : absents du nouveau script');
 {
-  const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; return x; });
-  ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 3 et « msup » 2 (version publiée vérifiable), le reste inchangé');
+  const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; delete x.adm; return x; });
+  ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && B.G.get().adm === 1 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 3, « msup » 2 et « adm » 1 (version publiée vérifiable), le reste inchangé');
 }
 
 /* ---------------- 8. Propriétés du script : appels par action, et une journée ---------------- */
