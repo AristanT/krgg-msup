@@ -8,7 +8,8 @@ export const MAJ = [
       p: [
         'Une barre violette annonce l’évènement Discord en cours, ou celui qui commence dans les 24 h.',
         'Un clic dessus ouvre sa fiche : heure, lieu, description, boutons agenda et Discord.',
-        'Plusieurs évènements dans les 24 h : les autres sont en bas de la fiche.'
+        'Plusieurs évènements dans les 24 h : les autres sont en bas de la fiche.',
+        'Aussi nouveau aujourd’hui : chaque commande Facilities est annoncée dans le salon Discord facilities.'
       ]
     },
     en: {
@@ -16,7 +17,8 @@ export const MAJ = [
       p: [
         'A violet bar announces the Discord event happening now, or the one starting within 24 h.',
         'Click it to see the details: time, place, description, calendar and Discord buttons.',
-        'Several events within 24 h: the others are at the bottom of the details.'
+        'Several events within 24 h: the others are at the bottom of the details.',
+        'Also new today: every Facility order is announced in the Discord facilities channel.'
       ]
     },
     zh: {
@@ -24,7 +26,35 @@ export const MAJ = [
       p: [
         '紫色横栏显示正在进行的 Discord 活动，或 24 小时内开始的活动。',
         '点击横栏查看详情：时间、地点、说明，以及日历和 Discord 按钮。',
-        '24 小时内有多个活动时，其他活动列在详情底部。'
+        '24 小时内有多个活动时，其他活动列在详情底部。',
+        '今天还有：每个设施订单都会在 Discord 的 facilities 频道通知。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-29',
+    fr: {
+      t: 'Commandes Facilities annoncées sur Discord',
+      p: [
+        'Dès qu’un membre passe une commande, le bot KRGG HOME poste un petit message dans le salon facilities.',
+        'On y lit qui commande, pour quand, les objets, le lieu de livraison et le commentaire.',
+        'Un bouton ouvre la page Commande Facilities. Personne n’est mentionné.'
+      ]
+    },
+    en: {
+      t: 'Facility orders announced on Discord',
+      p: [
+        'As soon as a member places an order, the KRGG HOME bot posts a short message in the facilities channel.',
+        'It shows who is ordering, for when, the items, the delivery place and the comment.',
+        'A button opens the Facility orders page. Nobody is mentioned.'
+      ]
+    },
+    zh: {
+      t: '设施订单会在 Discord 上通知',
+      p: [
+        '成员下单后，KRGG HOME 机器人会立即在 facilities 频道发送一条简短消息。',
+        '消息显示下单人、需要的时间、物品、送达地点和备注。',
+        '点击按钮可打开“设施订单”页面。不会提及任何人。'
       ]
     }
   },

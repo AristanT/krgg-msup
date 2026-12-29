@@ -50,15 +50,15 @@ export function todoReady(env) {
 
 /* ---------- objets, commandes, farm (mêmes règles que js/todo.js et js/couts.js) ---------- */
 const ITEM = new Map(S.objets.map(([c, cr, g, , q]) => [cr ? c + ':c' : c, { code: c, crate: !!cr, cat: g, q: Number(q) || 0 }]));
-const item = key => ITEM.get(key) || { code: String(key).replace(/:c$/, ''), crate: String(key).endsWith(':c'), cat: '', q: 0 };
+export const item = key => ITEM.get(key) || { code: String(key).replace(/:c$/, ''), crate: String(key).endsWith(':c'), cat: '', q: 0 };
 const LI = { en: 0, fr: 1, zh: 2 };
 const nameOf = (key, L = 'fr') => { const o = item(key), n = S.noms[o.code]; return n ? n[LI[L]] || n[0] : o.code; };
-const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
+export const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
 const REF = new Map();   // raffinerie : matériau -> [ressource, quantité par unité]
 for (const b of C.batiments) if (b.type === 'raffinerie') for (const x of b.recettes) if (!REF.has(x.s[0][0])) REF.set(x.s[0][0], [x.e[0][0], x.e[0][1] / (x.s[0][1] || 1)]);
 const TAG = { 'Cloth:c': 'bmat', 'Explosive:c': 'emat', 'HeavyExplosive:c': 'hemat', 'Wood:c': 'rmat' };
 const rawOf = o => REF.get(o.code) || ['Metal', 1];
-const resName = c => { const n = C.noms[c] || S.noms[c]; return n ? n[1] || n[0] : c; };
+export const resName = c => { const n = C.noms[c] || S.noms[c]; return n ? n[1] || n[0] : c; };
 const perCrate = o => (o.q || 1) * rawOf(o)[1];   // ressource à ramener pour une caisse du matériau (farm : validations en ressource)
 export function split(n, max, min) {
   if (n <= 0) return [];
@@ -88,8 +88,8 @@ export function lineOf(x, l, done) {
 
 /* ---------- textes ---------- */
 const NF = new Intl.NumberFormat('fr-FR'), NF1 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
-const nf = v => NF.format(Math.round(v));
-const caisses = n => `${nf(n)} caisse${n >= 2 ? 's' : ''}`;
+export const nf = v => NF.format(Math.round(v));
+export const caisses = n => `${nf(n)} caisse${n >= 2 ? 's' : ''}`;
 const bar = p => { const k = p >= 1 ? BAR : Math.min(BAR - 1, Math.floor(p * BAR)); return '▰'.repeat(k) + '▱'.repeat(BAR - k); };
 const pct = p => (p >= 1 ? 100 : Math.floor(p * 100)) + ' %';
 const TYPE = { craft: 'Craft', farm: 'Farm', move: 'Déplacer' };

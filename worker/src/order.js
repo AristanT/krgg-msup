@@ -1,10 +1,11 @@
 // Commande Facilities : portage de la partie « Commandes Facilities » de apps-script/Code.gs (mêmes entrées, mêmes réponses, mêmes droits, mêmes erreurs).
 // Tout membre validé commande pour lui ; les admins traitent : en attente -> acceptée -> en production -> livrée (retour en arrière possible),
-// ou annulée (motif facultatif). Livrée ou annulée : affichée 7 jours.
+// ou annulée (motif facultatif). Livrée ou annulée : affichée 7 jours. Nouvelle commande : annoncée sur Discord (salon-order.js).
 
 import { E, num, str, newId, arr } from './util.js';
 import { db, all } from './db.js';
 import { whoOf } from './auth.js';
+import { aAnnoncer } from './salon-order.js';
 
 const ORDER_STEPS = ['pending', 'accepted', 'production', 'delivered']; // + cancelled (annulée)
 const ORDER_MIN_H = 20;            // délai minimum entre la commande et la date souhaitée
@@ -120,7 +121,7 @@ async function orderSave(env, c, req, now) {
     x = { id: newId('O', now), state: 'pending', createdAt: now, createdBy: u.email, pseudo: u.pseudo,
       steps: { accepted: [0, ''], production: [0, ''], delivered: [0, ''], cancelled: [0, ''] }, reason: '', war: c.war.n };
     fill(x);
-    await d.prepare(`INSERT INTO orders (id, ${OCOLS.join(', ')}, ver) VALUES (?, ${OCOLS.map(() => '?').join(', ')}, 0)`).bind(x.id, ...ovals(x)).run();
+    await d.batch([d.prepare(`INSERT INTO orders (id, ${OCOLS.join(', ')}, ver) VALUES (?, ${OCOLS.map(() => '?').join(', ')}, 0)`).bind(x.id, ...ovals(x)), ...aAnnoncer(env, x.id, now)]);
   }
   return orderPub(x, u, whoOf(c.names));
 }

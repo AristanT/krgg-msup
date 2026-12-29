@@ -73,7 +73,7 @@ export function build(r, L, emoMap) {
     { type: 1, components: [{ type: 2, style: 5, label: t.jouer, url: SITE + '#/accueil' }] }] }] };
 }
 
-/* ---------- droits du bot dans les salons ---------- */
+/* ---------- droits du bot dans les salons (aussi pour l'annonce des commandes, salon-order.js) ---------- */
 // voir le salon et y écrire : droits des rôles du bot, puis exceptions du salon (tout le monde, rôles, bot), comme les calcule Discord
 export function peutEcrire(ch, bot, roles) {
   const B = v => BigInt(v || 0), mes = new Set([GUILD, ...bot.roles]), ex = ch.permission_overwrites || [];
@@ -85,12 +85,16 @@ export function peutEcrire(ch, bot, roles) {
   }
   return (p & 3072n) === 3072n;                                                 // voir le salon (1 << 10) et envoyer des messages (1 << 11)
 }
-async function verifier(env, run, now) {
+// L : [[nom, salon], …] ; résultat gardé dans meta (cle) : { at, ch: { nom: salon vérifié }, ok: { nom: oui ou non } }
+const SANS_TEXTE = [4, 14, 15, 16];                                             // catégorie, répertoire, forum, média : pas de message direct
+export async function verifier(env, run, now, L = salons(env), cle = DROITS) {
   const lire = async path => { const r = await dc(env, run, 'GET', path); if (r.ok) return r.json(); if (r.status === 403 || r.status === 404) return null; throw new Error('droits ' + r.status); };
   const bot = await lire(`/guilds/${GUILD}/members/${APP}`), roles = await lire(`/guilds/${GUILD}/roles`), out = { at: now, ch: {}, ok: {} };
-  for (const [l, c] of salons(env)) { const ch = await lire('/channels/' + c); out.ch[l] = c; out.ok[l] = !!(ch && bot && roles && peutEcrire(ch, bot, roles)); }
-  await metaPut(env, DROITS, JSON.stringify(out), now).run();
+  for (const [l, c] of L) { const ch = await lire('/channels/' + c); out.ch[l] = c; out.ok[l] = !!(ch && bot && roles && !SANS_TEXTE.includes(ch.type) && peutEcrire(ch, bot, roles)); }
+  await metaPut(env, cle, JSON.stringify(out), now).run();
 }
+// d : dernier résultat ; à refaire : jamais fait, autre salon, ou droit manquant depuis plus d'une heure
+export const aVerifier = (d, L, now) => !d.ok || L.some(([l, c]) => d.ch[l] !== c || (!d.ok[l] && now - d.at > HEURE));
 
 /* ---------- passage (Cron) ---------- */
 const PARIS = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric' });
@@ -108,7 +112,7 @@ export async function motCron(env, now, opt = {}) {
   const fini = st => st.day === veille && (st.n === 0 || L.every(([l]) => st.sent && st.sent[l]));
   if (h < DEBUT || h >= FIN || fini(await lire(env, LAST))) {
     const d = await lire(env, DROITS);
-    if (!d.ok || L.some(([l, c]) => d.ch[l] !== c || (!d.ok[l] && now - d.at > HEURE))) await verifier(env, run, now).catch(e => console.warn('mot du jour : ' + e));
+    if (aVerifier(d, L, now)) await verifier(env, run, now).catch(e => console.warn('mot du jour : ' + e));
     await emojis(env, run, now, false, EMO_MOT);
     return { skipped: 'calme' };
   }
