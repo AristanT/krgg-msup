@@ -395,7 +395,7 @@ const D = {
     'ev.sync.err.blocked': 'Discord bloque le bot appelé depuis le script Google : les nouveaux évènements Discord n’arrivent plus. Installe le relais (outils/discord-relay.js).',
     'ev.sync.err.auth': 'Discord refuse le token du bot : refais « Reset Token » sur le portail Discord et recolle-le dans le script.',
     'ev.sync.err.relay_key': 'Le relais refuse la clé : DISCORD_RELAY_KEY doit être la même que RELAY_KEY dans le Worker.', 'ev.sync.err.down': 'Discord n’a pas répondu à la dernière lecture : nouvel essai bientôt.',
-    'ev.syncing': 'Lecture de Discord…', 'ev.synced': 'Évènements Discord à jour.', 'ev.h48': 'Évènements', 'ev.h48Sub': 'En cours et dans les 48 h', 'ev.homeAll': 'Voir le calendrier', 'ev.h48More': 'Et {n} autres dans les 48 h.',
+    'ev.syncing': 'Lecture de Discord…', 'ev.synced': 'Évènements Discord à jour.', 'ev.h48': 'Évènements', 'ev.h48Sub': 'En cours et dans les 48 h', 'ev.homeAll': 'Voir le calendrier', 'ev.h48More': 'Et {n} autres dans les 48 h.', 'ev.bar.until': 'jusqu’à {t}', 'ev.bar.since': 'depuis {t}', 'ev.bar.next': 'Ensuite', 'ev.bar.more': 'Plus d’infos', 'ev.also': 'Aussi dans les 24 h',
     'err.event_date': 'La date de début doit être à venir (au plus dans 1 an).', 'err.event_end': 'La fin doit être après le début (7 jours au plus).', 'err.event_link': 'Le lien doit commencer par https://',
     'err.event_discord': 'Cet évènement vient de Discord : modifie-le sur Discord.'
   },
@@ -793,7 +793,7 @@ const D = {
     'ev.sync.err.blocked': 'Discord blocks the bot when it is called from the Google script: new Discord events no longer come in. Install the relay (outils/discord-relay.js).',
     'ev.sync.err.auth': 'Discord refuses the bot token: do “Reset Token” on the Discord portal and paste it again in the script.',
     'ev.sync.err.relay_key': 'The relay refuses the key: DISCORD_RELAY_KEY must match RELAY_KEY in the Worker.', 'ev.sync.err.down': 'Discord did not answer the last read: trying again soon.',
-    'ev.syncing': 'Reading Discord…', 'ev.synced': 'Discord events up to date.', 'ev.h48': 'Events', 'ev.h48Sub': 'Now and within 48 h', 'ev.homeAll': 'See the calendar', 'ev.h48More': 'And {n} more within 48 h.',
+    'ev.syncing': 'Reading Discord…', 'ev.synced': 'Discord events up to date.', 'ev.h48': 'Events', 'ev.h48Sub': 'Now and within 48 h', 'ev.homeAll': 'See the calendar', 'ev.h48More': 'And {n} more within 48 h.', 'ev.bar.until': 'until {t}', 'ev.bar.since': 'since {t}', 'ev.bar.next': 'Next', 'ev.bar.more': 'More info', 'ev.also': 'Also within 24 h',
     'err.event_date': 'The start must be in the future (at most 1 year ahead).', 'err.event_end': 'The end must be after the start (7 days at most).', 'err.event_link': 'The link must start with https://',
     'err.event_discord': 'This event comes from Discord: edit it in Discord.'
   },
@@ -1172,7 +1172,7 @@ const D = {
     'ev.sync.err.blocked': 'Discord 阻止了从 Google 脚本调用的机器人：新的 Discord 活动无法同步。请安装中继（outils/discord-relay.js）。',
     'ev.sync.err.auth': 'Discord 拒绝了机器人令牌：请在 Discord 开发者门户中重置令牌，然后重新粘贴到脚本中。',
     'ev.sync.err.relay_key': '中继拒绝了密钥：DISCORD_RELAY_KEY 必须与 Worker 中的 RELAY_KEY 相同。', 'ev.sync.err.down': '上次读取时 Discord 没有响应：稍后会重试。',
-    'ev.syncing': '正在读取 Discord……', 'ev.synced': 'Discord 活动已是最新。', 'ev.h48': '活动', 'ev.h48Sub': '进行中及 48 小时内', 'ev.homeAll': '查看日历', 'ev.h48More': '48 小时内还有 {n} 个活动。',
+    'ev.syncing': '正在读取 Discord……', 'ev.synced': 'Discord 活动已是最新。', 'ev.h48': '活动', 'ev.h48Sub': '进行中及 48 小时内', 'ev.homeAll': '查看日历', 'ev.h48More': '48 小时内还有 {n} 个活动。', 'ev.bar.until': '至 {t}', 'ev.bar.since': '{t} 开始', 'ev.bar.next': '接下来', 'ev.bar.more': '查看详情', 'ev.also': '24 小时内还有',
     'err.event_date': '开始时间必须在未来（最多一年内）。', 'err.event_end': '结束时间必须晚于开始时间（最多 7 天）。', 'err.event_link': '链接必须以 https:// 开头',
     'err.event_discord': '此活动来自 Discord：请在 Discord 上修改。'
   }
