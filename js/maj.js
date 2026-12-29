@@ -4,6 +4,33 @@ export const MAJ = [
   {
     d: '2026-12-29',
     fr: {
+      t: 'Commandes Facilities annoncées sur Discord',
+      p: [
+        'Dès qu’un membre passe une commande, le bot KRGG HOME poste un petit message dans le salon facilities.',
+        'On y lit qui commande, pour quand, les objets, le lieu de livraison et le commentaire.',
+        'Un bouton ouvre la page Commande Facilities. Personne n’est mentionné.'
+      ]
+    },
+    en: {
+      t: 'Facility orders announced on Discord',
+      p: [
+        'As soon as a member places an order, the KRGG HOME bot posts a short message in the facilities channel.',
+        'It shows who is ordering, for when, the items, the delivery place and the comment.',
+        'A button opens the Facility orders page. Nobody is mentioned.'
+      ]
+    },
+    zh: {
+      t: '设施订单会在 Discord 上通知',
+      p: [
+        '成员下单后，KRGG HOME 机器人会立即在 facilities 频道发送一条简短消息。',
+        '消息显示下单人、需要的时间、物品、送达地点和备注。',
+        '点击按钮可打开“设施订单”页面。不会提及任何人。'
+      ]
+    }
+  },
+  {
+    d: '2026-12-29',
+    fr: {
       t: 'Plans de bunker : tout sélectionner',
       p: [
         'Ctrl + A sélectionne toutes les pièces du plan : elles sont entourées en orange et leur nombre s’affiche en bas.',

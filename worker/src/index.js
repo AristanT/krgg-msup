@@ -17,11 +17,13 @@
 //                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
 // sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js). Avant eux, une fois par jour à
-// midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js).
+// midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js) ; et les annonces de commandes
+// Facilities qui n'ont pas pu partir juste après la commande (orderCron de salon-order.js).
 // Secret du Worker (Paramètres > Variables et secrets, type Secret) : LOGI_KEY, la même que la propriété LOGI_KEY du script (fonction logiCle()).
 // Salon Discord des stockpiles (type Secret aussi) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (voir salon.js) ;
 // salon des Engine Rooms : ENGINE_CHANNEL en plus, un autre salon (voir salon-er.js) ; salon des todolists : TODO_CHANNEL (variable
-// de wrangler.jsonc, pas secrète, voir salon-todo.js) ; annonce du mot du jour : MOT_CHANNEL_FR et MOT_CHANNEL_EN (de même).
+// de wrangler.jsonc, pas secrète, voir salon-todo.js) ; annonce du mot du jour : MOT_CHANNEL_FR et MOT_CHANNEL_EN (de même) ;
+// annonce des commandes Facilities : ORDER_CHANNEL (de même, voir salon-order.js).
 // Offre gratuite : 100 000 requêtes par jour pour le compte, 10 ms de calcul par requête (l'attente de D1 et du réseau ne compte pas).
 
 import { E, Raw } from './util.js';
@@ -36,6 +38,7 @@ import { syncChannel, discordRoute, lastSync, ready, runOf, CALLS } from './salo
 import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-er.js';
 import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
 import { motCron, motInfo } from './salon-mot.js';
+import { annonce, orderCron, orderInfo } from './salon-order.js';
 import { guildRead } from './membres.js';
 
 export const V = 'etape-2';
@@ -50,8 +53,9 @@ export const V = 'etape-2';
 // 9 : classement du mot du jour annoncé à midi dans deux salons (salon-mot.js, 22 décembre 2026) ;
 // 10 : todolist « Déplacer » créée depuis la fenêtre du train par tout membre (todoTrain, 22 décembre 2026) ;
 // 11 : membres du serveur Discord et leurs rôles, lus par le bot (guildRead, membres.js, 23 décembre 2026) ; 12 : pour le compte AristanT_ ;
-// 13 : farming d'urgence dans les todolists et leur salon Discord (27 décembre 2026)
-export const REV = 13;
+// 13 : farming d'urgence dans les todolists et leur salon Discord (27 décembre 2026) ;
+// 14 : nouvelle commande Facilities annoncée dans le salon « facilities » (salon-order.js, 29 décembre 2026)
+export const REV = 14;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -81,7 +85,14 @@ export async function route(env, req, now, ip, ctx) {
   if (a === 'guildRead') return guildRead(env, c, req);            // membres du serveur Discord : compte d'Ari seulement
   if (a.indexOf('stock') === 0) return stock(env, c, a, req, now); // stockpiles : tout membre validé ; suppression et objectifs : admins
   if (a.indexOf('todo') === 0) return todo(env, c, a, req, now);   // todolists : tout membre voit, valide et en crée depuis le train, les admins gèrent
-  if (a.indexOf('order') === 0) return order(env, c, a, req, now); // commandes Facilities : tout membre commande, les admins traitent
+  if (a.indexOf('order') === 0) {                                  // commandes Facilities : tout membre commande, les admins traitent
+    const x = await order(env, c, a, req, now);
+    if (a === 'orderSave' && !req.id) {                            // nouvelle commande : annoncée sur Discord, sans faire attendre le site
+      const job = annonce(env, x.id, now);
+      if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+    }
+    return x;
+  }
   if (/^er[A-Z]/.test(a)) return engine(env, c, a, req, now);      // carte Engine Room : tout membre pose et saisit, dépôts : admins
   throw new Error(c.u.role !== 'admin' ? 'forbidden' : 'unknown_action');
 }
@@ -104,7 +115,7 @@ async function salonInfo(env) {
   return { ready: ready(env), token: has('DISCORD_BOT_TOKEN'), pub: has('DISCORD_PUBLIC_KEY'), channel: has('STOCK_CHANNEL'), last: env.DB ? await lastSync(env) : null,
     engine: { ready: erReady(env), channel: has('ENGINE_CHANNEL'), last: env.DB ? await lastEngineSync(env) : null },
     todo: { ready: todoReady(env), channel: has('TODO_CHANNEL'), last: env.DB ? await lastTodoSync(env) : null },
-    mot: await motInfo(env) };
+    mot: await motInfo(env), order: await orderInfo(env) };
 }
 
 export default {
@@ -136,13 +147,14 @@ export default {
   // Cron (toutes les 5 min) : salons Discord des stockpiles, des Engine Rooms et des todolists, CALLS appels réseau pour les trois
   // (offre gratuite : 50 par appel du Worker) ; chacun passe en premier un coup sur trois, pour qu'un gros envoi de l'un ne bloque
   // pas les autres ; todolists : seulement s'il y a quelque chose à faire (todoCron). Mot du jour annoncé : les salons attendent le
-  // passage suivant, 5 min après (chacun garde ses 10 ms de calcul)
+  // passage suivant, 5 min après (chacun garde ses 10 ms de calcul). Commandes Facilities : annonces en attente seulement (orderCron)
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await schema(env);
       const run = runOf(CALLS), all = [syncChannel, syncEngineChannel, todoCron], k = Math.floor(Date.now() / 3e5) % 3;
       const mot = await motCron(env, Date.now(), { run }).catch(err => { console.error('krgg-api cron : ' + (err && err.stack || err)); return {}; });
       if (mot.envoi) return;
+      await orderCron(env, Date.now(), run).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
       const list = [...all.slice(k), ...all.slice(0, k)];
       for (const f of list) await f(env, Date.now(), { run }).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
     })().catch(err => console.error('krgg-api cron : ' + (err && err.stack || err))));
