@@ -4,8 +4,8 @@
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain) et un
-// farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Ctrl + A, Suppr, Ctrl + Z. Enfin la liste des membres
-// de la page Admin, étiquettes Propriétaire et GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test),
+// farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Ctrl + A, Suppr, Ctrl + Z. Barre violette des évènements
+// Discord en haut du site (onglet Evenements de Code.gs), et sa fiche au clic. Enfin la liste des membres de la page Admin, étiquettes Propriétaire et GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test),
 // sur PC et téléphone, dans les 3 langues.
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
@@ -14,7 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { clock } from './gas.mjs';
+import { clock, FakeDate } from './gas.mjs';
 import { USERS, WAR, warApi, makeGoogle, codeLogi, codeNew, ROOT, KEY, diff } from './common.mjs';
 
 const require = createRequire(import.meta.url);
@@ -260,6 +260,36 @@ await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'bunker', async (pag
   console.log((good ? '✓' : '✗') + ` Plans de bunker : Ctrl + A (« ${sel.join()} »), Suppr vide le plan, Ctrl + Z le remet`);
   if (!good) { BAD++; if (errors.length) console.log('  erreurs console :', errors.slice(0, 5)); }
 }, []);
+
+/* ---------- barre violette en haut du site : évènement Discord en cours ou dans les 24 h (jamais ceux ajoutés sur le site) ; clic : sa fiche ---------- */
+const evTab = G.main.getSheetByName('Evenements'), at = min => new FakeDate(Date.now() + min * 6e4);
+const evRow = (id, src, titre, min, fin) => [id, src, titre, '', 'op', at(min), fin ? at(fin) : '', 'ops-vocal', '1', 'scheduled', 3, '', '', '', at(-60), '', 'Kaelen', '', ''];
+const evSet = rows => { evTab.rows = [evTab.rows[0], ...rows]; G.S.cache.clear(); };
+const SITE_EV = evRow('DE1', 'site', 'Tuto du site', 30), LATE = evRow('D3', 'discord', 'Dans deux jours', 2880);
+for (const [lang, vp, name, h, soon, live] of [['fr', { width: 1440, height: 900 }, 'FR PC', 36, 'Dans 1 h', 'En cours'], ['en', { width: 390, height: 844 }, 'EN téléphone', 40, 'In 1h', 'Now'], ['zh', { width: 1024, height: 768 }, '中文 tablette', 36, '1小时', '进行中']]) {
+  const see = async (rows, act) => { let r; evSet(rows); await visit(p2, 'vosk', lang, vp, 'barre-' + lang, async (page, calls, errors) => {
+    await page.goto(`http://127.0.0.1:${p2}/#/couts`);
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(400);
+    r = await page.evaluate(() => { const b = document.getElementById('evb'), s = document.querySelector('.shell').getBoundingClientRect(); return { h: b.offsetHeight, text: b.innerText.replace(/\s+/g, ' ').trim(), fits: s.top === b.offsetHeight && s.bottom === innerHeight && document.documentElement.scrollWidth <= innerWidth }; });
+    if (act) r.card = await act(page);
+    r.errors = [...errors];
+  }, []); return r; };
+  const none = await see([SITE_EV, LATE]);
+  const one = await see([SITE_EV, evRow('D1', 'discord', 'Op du soir', 90, 240), LATE]);
+  const two = await see([evRow('D1', 'discord', 'Op du soir', 90, 240), evRow('D2', 'discord', 'Farm en cours', -20)], async page => {
+    await page.click('#evb');
+    await page.screenshot({ path: path.join(OUT, `barre-${lang}.png`) });
+    const a = await page.innerText('.ev-m h3');
+    await page.click('.ev-also .ev-row');
+    return [a, await page.innerText('.ev-m h3'), await page.locator('.modal').count()].join(' / ');
+  });
+  const good = none.h === 0 && one.h === h && one.text.startsWith(soon) && one.text.includes('Op du soir') && two.text.startsWith(live) && two.text.includes('Farm en cours')
+    && two.card === 'Farm en cours / Op du soir / 1' && [none, one, two].every(x => x.fits && !x.errors.length);
+  console.log((good ? '✓' : '✗') + ` Barre des évènements ${name} : cachée sans évènement Discord dans les 24 h ; « ${one.text} » ; « ${two.text} » ; fiches ouvertes : ${two.card}`);
+  if (!good) { BAD++; console.log('  détail :', JSON.stringify({ none, one, two })); }
+}
+evSet([]);
 
 /* ---------- page Admin : étiquettes Propriétaire et GAME MASTER à côté du nom ---------- */
 for (const [lang, vp, name, own] of [['fr', { width: 1440, height: 900 }, 'FR PC', 'Propriétaire'], ['en', { width: 390, height: 844 }, 'EN téléphone', 'Owner'], ['zh', { width: 390, height: 844 }, '中文 téléphone', '所有者']]) {

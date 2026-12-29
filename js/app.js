@@ -513,7 +513,7 @@ function shell() {
       + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
-  document.getElementById('app').innerHTML = `<div class="shell${S.rail ? ' open' : ''}">
+  document.getElementById('app').innerHTML = `<button type="button" class="evb" id="evb" aria-haspopup="dialog" hidden></button><div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail" aria-label="${te('menu.nav')}">
       <a class="brand" href="#/accueil" title="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="KRGG" width="96" height="96"><span>KRGG <em>HOME</em></span></a>
       <button class="icon-btn burger" id="burger" aria-expanded="${S.rail}" aria-label="${lbl}" title="${lbl}">${I.panel}</button>
@@ -560,7 +560,7 @@ function shell() {
   nv.addEventListener('keydown', navKey);
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
-  warChip(); syncLabel(); stockNav(); todoNav(); orderNav();
+  warChip(); syncLabel(); stockNav(); todoNav(); orderNav(); EV.bar();
 }
 /* ---------- menu Logistique rangé par chacun (engrenage sur la ligne Logistique, groupe ouvert) ----------
    Chaque ligne (Todolist, Coûts de production, Scanner tech, Liste, Statistiques, hexagones) va où on veut : dans le groupe
@@ -872,8 +872,9 @@ function orderNav() {
   el.setAttribute('aria-label', t('fo.nOpen', { n }));
   grpBadges();
 }
-// évènements chargés ou modifiés : accueil (évènements des 48 h)
+// évènements chargés ou modifiés : barre du haut (Discord, 24 h), accueil (évènements des 48 h)
 function eventsData() {
+  EV.bar();
   if (S.page === 'home' && $('#view .home')) pageHome();
 }
 // données des stockpiles chargées ou modifiées : menu et titre
@@ -1034,6 +1035,7 @@ function tick() {
   orderNav();    // commandes dont la date souhaitée passe sous 6 h
   goldCheck();   // or : structures repassées sous les 10 jours, et fêtes gardées pour le retour sur l'onglet
   ER.tick();     // carte Engine Room : comptes à rebours, synchro (carte, statistiques, accueil)
+  EV.bar();      // barre des évènements Discord : compte à rebours, début, fin
 }
 
 /* ---------- accueil ---------- */

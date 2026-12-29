@@ -1,6 +1,36 @@
 // Dernière mise à jour, affichée sur l'accueil. À remplacer à chaque mise en ligne qui change quelque chose pour les membres,
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
+ {
+    d: '2026-12-29',
+    fr: {
+      t: 'Évènements Discord en haut du site',
+      p: [
+        'Une barre violette annonce l’évènement Discord en cours, ou celui qui commence dans les 24 h.',
+        'Un clic dessus ouvre sa fiche : heure, lieu, description, boutons agenda et Discord.',
+        'Plusieurs évènements dans les 24 h : les autres sont en bas de la fiche.',
+        'Aussi nouveau aujourd’hui : chaque commande Facilities est annoncée dans le salon Discord facilities.'
+      ]
+    },
+    en: {
+      t: 'Discord events at the top of the site',
+      p: [
+        'A violet bar announces the Discord event happening now, or the one starting within 24 h.',
+        'Click it to see the details: time, place, description, calendar and Discord buttons.',
+        'Several events within 24 h: the others are at the bottom of the details.',
+        'Also new today: every Facility order is announced in the Discord facilities channel.'
+      ]
+    },
+    zh: {
+      t: '网站顶部的 Discord 活动栏',
+      p: [
+        '紫色横栏显示正在进行的 Discord 活动，或 24 小时内开始的活动。',
+        '点击横栏查看详情：时间、地点、说明，以及日历和 Discord 按钮。',
+        '24 小时内有多个活动时，其他活动列在详情底部。',
+        '今天还有：每个设施订单都会在 Discord 的 facilities 频道通知。'
+      ]
+    }
+  },
   {
     d: '2026-12-29',
     fr: {

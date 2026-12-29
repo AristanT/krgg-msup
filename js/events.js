@@ -1,6 +1,7 @@
 // Évènements : calendrier de la guilde. Évènements de l'onglet Événements du Discord KRGG (lus par le bot du script Google, toutes les 10 min)
 // et évènements ajoutés sur le site par les membres validés (chacun modifie ou supprime les siens, un admin tous ; ceux de Discord se modifient
-// sur Discord). Données : onglet Evenements du Sheet principal. L'accueil montre ceux des prochaines 48 h (soon).
+// sur Discord). Données : onglet Evenements du Sheet principal. L'accueil montre ceux des prochaines 48 h (homeStrip), la barre violette en haut
+// du site ceux de Discord en cours ou dans les 24 h (bar).
 import { t, locale, dur } from './i18n.js';
 import { call, snap } from './api.js';
 
@@ -191,6 +192,28 @@ export function homeStrip() {
     }).join('')}</div>${L.length > 3 ? `<p class="hnote">${te('ev.h48More', { n: L.length - 3 })}</p>` : ''}</section>`;
 }
 
+/* ---------- barre violette en haut du site (toutes les pages) ----------
+   Évènement Discord en cours, sinon le prochain s'il commence dans les 24 h (BAR_H) ; s'il y en a d'autres dans ces 24 h : le suivant à droite
+   (écran large) et « +N ». Un clic ouvre la fiche, avec les autres en bas. Rien à annoncer : barre cachée. */
+const BAR_H = 24;
+const barList = () => (soon(BAR_H) || []).filter(o => o.e.src === 'discord');
+const dayTime = ms => (dkey(ms) === dkey(now()) ? fTime(ms) : `${relDay(ms, false)} ${fTime(ms)}`);
+function barHTML(L) {
+  const [o, n] = L, e = o.e, live = stateOf(o) === 'live', t0 = now();
+  const when = !live ? relDay(o.s, false) + ' · ' + timeRange(o) : o.x > t0 ? t('ev.bar.until', { t: dayTime(o.x) }) : o.s <= t0 ? t('ev.bar.since', { t: dayTime(o.s) }) : '';
+  return `<em class="evb-st${live ? ' live' : ''}">${live ? '<i class="pk-dot"></i>' + te('ev.st.live') : te('ev.inCap', { t: dur((o.s - t0) / 36e5) })}</em>
+    <span class="evb-t">${KI[kindOf(e)]}<b>${esc(e.title)}</b></span>${when ? `<span class="evb-w">${SV.clock}${esc(when)}</span>` : ''}${e.place ? `<span class="evb-p">${e.voice ? SV.voice : SV.pin}<span>${esc(e.place)}</span></span>` : ''}
+    <span class="evb-r">${n ? `<span class="evb-nx"><small>${stateOf(n) === 'live' ? te('ev.st.live') : esc(t('ev.bar.next') + ' · ' + dayTime(n.s))}</small><b>${esc(n.e.title)}</b></span><em class="evb-n${L.length > 2 ? '' : ' one'}"><i>+${L.length - 1}</i><i>+${L.length - 2}</i></em>` : ''}<span class="evb-go"><span>${te('ev.bar.more')}</span>${SV.next}</span></span>`;
+}
+export function bar() {
+  const el = $('#evb'); if (!el) return;
+  const L = barList(), h = L.length ? barHTML(L) : '', was = el.hidden;
+  if (el.h !== h) el.innerHTML = el.h = h;
+  el.hidden = !h;
+  el.onclick = c => { const o = barList()[c.target.closest('.evb-nx') ? 1 : 0]; if (o) detail(o.e.id, o.s, true); };
+  if (el.hidden !== was) window.dispatchEvent(new Event('resize'));   // la page change de hauteur : les cartes se recalent
+}
+
 /* ---------- page ---------- */
 export function mount(el, q = {}) {
   ui = { el, q };
@@ -297,12 +320,12 @@ function dayList(up) {
   if (V.sel) { const a = new Date(V.sel + 'T00:00').getTime(); list = occs(a, addDays(a, 1) - 1).filter(o => dkey(o.s) === V.sel); }
   else list = up.slice(0, 8);
   if (!list.length) return `<p class="empty">${te(V.sel ? 'ev.noneDay' : 'ev.noneUp')}</p>${V.sel ? '' : addCta()}`;
-  return `<div class="ev-rows">${list.map(row).join('')}</div>`;
+  return `<div class="ev-rows">${list.map(o => row(o)).join('')}</div>`;
 }
 const addCta = () => `<button type="button" class="btn brass ev-cta" data-new>${SV.plus}<span>${te('ev.new')}</span></button>`;
 // une ligne : type dans une case, titre, jour et heure, lieu, intéressés ; compte à rebours à droite
-function row(o) {
-  const e = o.e, k = kindOf(e), sub = [V.sel ? timeRange(o) : relDay(o.s, false) + ' · ' + fTime(o.s), e.place].filter(Boolean).join(' · ');
+function row(o, day = !V.sel) {
+  const e = o.e, k = kindOf(e), sub = [day ? relDay(o.s, false) + ' · ' + fTime(o.s) : timeRange(o), e.place].filter(Boolean).join(' · ');
   return `<button type="button" class="ev-row k-${k}${e.status === 'cancelled' ? ' cx' : ''}${isTmp(e.id) ? ' tmp' : ''}" data-ev="${esc(e.id)}" data-s="${o.s}">
     <span class="ev-ic">${KI[k]}</span><span class="ev-rn"><b>${esc(e.title)}</b><small>${esc(sub)}</small>
     <small class="ev-rm">${e.src === 'discord' ? `<em class="ev-src">${SV.chat}Discord</em>` : `<em class="ev-src site">${te('ev.src.site')}</em>`}${e.count ? `<em>${SV.people}${esc(String(e.count))}</em>` : ''}${o.rep || e.rec ? `<em>${SV.rep}${te('ev.repShort')}</em>` : ''}</small></span>
@@ -382,11 +405,12 @@ const canEdit = e => e.src === 'site' && !isTmp(e.id) && (e.mine || (ctx.isAdmin
 const repText = R => { const f = Number(R.f), i = Math.max(1, Number(R.i) || 1); return f === 2 && i > 1 ? t('ev.rep.w2', { n: i }) : t('ev.rep.' + (['y', 'm', 'w', 'd'][f] || 'w')); };
 
 // fiche d'un évènement (une de ses dates s'il se répète)
-function detail(id, s) {
+function detail(id, s, fromBar = false) {
   const e = find(id); if (!e) { ctx.toast(t('ev.notFound'), 'err'); return; }
   const o = { e, s: s || e.start, x: e.end > e.start ? (s || e.start) + (e.end - e.start) : 0, rep: !!s && s !== e.start }, k = kindOf(e);
   const z = zone(), st = stateOf(o);
   const by = e.src === 'discord' ? (e.by ? t('ev.byDiscord', { who: e.by }) : t('ev.byDiscord0')) : t('ev.bySite', { who: e.by || '?' });
+  const also = fromBar ? barList().filter(a => a.e.id !== id || a.s !== o.s) : [];
   const acts = [];
   if (st !== 'cancelled') acts.push(`<button type="button" class="btn ghost" data-ics>${SV.cal}<span>${te('ev.ics')}</span></button>`);
   if (e.url) acts.push(`<a class="btn ${e.src === 'discord' ? 'dsc' : 'ghost'}" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${SV.ext}<span>${te(e.src === 'discord' ? 'ev.openDiscord' : 'ev.openLink')}</span></a>`);
@@ -403,9 +427,12 @@ function detail(id, s) {
       ${e.rec ? `<li>${SV.rep}<span>${esc(repText(e.rec))} <small>${te('ev.repT')}</small></span></li>` : ''}
       <li>${SV.user}<span>${esc(by)}</span></li></ul>
     ${e.desc ? `<div class="ev-desc">${richText(e.desc)}</div>` : ''}
-    ${acts.length ? `<div class="macts ev-acts">${acts.join('')}</div>` : ''}`, 'ev-m');
+    ${acts.length ? `<div class="macts ev-acts">${acts.join('')}</div>` : ''}
+    ${also.length ? `<div class="ev-also"><h4>${te('ev.also')}</h4><div class="ev-rows">${also.map(a => row(a, true)).join('')}</div></div>` : ''}`, 'ev-m');
   m.w.addEventListener('click', ev => {
-    if (ev.target.closest('[data-ics]')) ics(o);
+    const r = ev.target.closest('.ev-row');
+    if (r) { m.close(); detail(r.dataset.ev, +r.dataset.s, true); }
+    else if (ev.target.closest('[data-ics]')) ics(o);
     else if (ev.target.closest('[data-edit]')) { m.close(); form(e); }
     else if (ev.target.closest('[data-del]')) { m.close(); remove(e.id); }
   });
