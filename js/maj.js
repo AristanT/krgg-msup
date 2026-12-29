@@ -2,6 +2,33 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2026-12-29',
+    fr: {
+      t: 'Plans de bunker : tout sélectionner',
+      p: [
+        'Ctrl + A sélectionne toutes les pièces du plan : elles sont entourées en orange et leur nombre s’affiche en bas.',
+        'Suppr, un clic droit sur une pièce ou la corbeille les supprime toutes d’un coup.',
+        'Ctrl + Z les remet. Échap ou un clic dans le vide annule la sélection.'
+      ]
+    },
+    en: {
+      t: 'Bunker plans: select everything',
+      p: [
+        'Ctrl + A selects every piece of the plan: they are outlined in orange and their number shows at the bottom.',
+        'Delete, a right-click on a piece or the bin removes them all at once.',
+        'Ctrl + Z brings them back. Escape or a click on an empty spot cancels the selection.'
+      ]
+    },
+    zh: {
+      t: '地堡规划：一键全选',
+      p: [
+        'Ctrl + A 选中规划中的所有部件：以橙色描边，底部显示数量。',
+        '按 Delete、右键点击任一部件或点垃圾桶图标，即可一次全部删除。',
+        'Ctrl + Z 可恢复。按 Esc 或点击空白处取消选择。'
+      ]
+    }
+  },
+  {
     d: '2026-12-27',
     fr: {
       t: 'Farming d’urgence dans les todolists',

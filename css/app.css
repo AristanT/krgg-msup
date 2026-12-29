@@ -875,6 +875,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .bk-sel{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-radius:999px;background:var(--glass);box-shadow:var(--shadow);max-width:calc(100% - 100px)}
 .bk-sel img{width:24px;height:24px;flex:none}
 .bk-sel b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-right:4px}
+.bk-sel b:first-child{margin-left:8px}
 .icon-btn.danger:hover{background:#3a1c18;color:#ff9c90}
 .bk-side{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:16px;scrollbar-width:thin}
 .bk-card{padding:18px 20px}

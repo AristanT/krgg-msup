@@ -2613,7 +2613,7 @@ function bkName(st) {
 }
 function bkSet(rec) {
   const pieces = BK.decode(rec.p);
-  S.bk = { id: rec.id, name: rec.name, pieces, an: BK.analyse(pieces), undo: [], redo: [], sel: -1, hover: -1, ghost: null, group: 0, cam: null };
+  S.bk = { id: rec.id, name: rec.name, pieces, an: BK.analyse(pieces), undo: [], redo: [], sel: -1, all: false, hover: -1, ghost: null, group: 0, cam: null };
 }
 function bkInit() {
   if (S.bk) return;
@@ -2657,7 +2657,7 @@ function bkCommit(pieces, sel = -1) {
 }
 function bkApply(pieces, sel) {
   const B = S.bk;
-  B.pieces = pieces; B.an = BK.analyse(pieces); B.sel = sel; B.ghost = null;
+  B.pieces = pieces; B.an = BK.analyse(pieces); B.sel = sel; B.all = false; B.ghost = null;
   if (B.hover >= pieces.length) B.hover = -1;
   if (sel >= 0) B.group = B.an.grp[sel];
   if (B.group >= B.an.groups.length) B.group = Math.max(0, B.an.groups.length - 1);
@@ -2666,7 +2666,18 @@ function bkApply(pieces, sel) {
 function bkUndo() { const B = S.bk; if (!B.undo.length) return; B.redo.push(B.pieces); bkApply(B.undo.pop(), -1); }
 function bkRedo() { const B = S.bk; if (!B.redo.length) return; B.undo.push(B.pieces); bkApply(B.redo.pop(), -1); }
 const bkReplace = (i, q) => S.bk.pieces.map((p, j) => (j === i ? q : p));
-function bkDelete(i) { bkCommit(S.bk.pieces.filter((_, j) => j !== i), -1); }
+// supprime la pièce i, ou tout le plan s'il est sélectionné
+function bkDelete(i) { const B = S.bk; bkCommit(B.all ? [] : B.pieces.filter((_, j) => j !== i), -1); }
+// sélection : la pièce i, rien (-1), ou tout le plan (all, sel reste à -1)
+function bkPick(i, all = false) {
+  const B = S.bk;
+  B.sel = i; B.all = all;
+  if (i >= 0) B.group = B.an.grp[i];
+  if (i >= 0 || all) B.ghost = null;
+  bkUpdate();
+}
+// Ctrl + A : tout le plan ; une seule pièce : la sélection habituelle (niveau, rotation)
+function bkPickAll() { const n = S.bk.pieces.length; if (n === 1) bkPick(0); else if (n) bkPick(-1, true); }
 // tourne la pièce i (par défaut la sélection) d'un quart de tour, dans le sens dir
 function bkRotate(i = S.bk.sel, dir = 1) {
   const B = S.bk; if (i < 0 || !B.pieces[i] || !BK.canRotate(B.pieces[i])) return;
@@ -2689,6 +2700,7 @@ function bkCycle(dir) {
 }
 function bkTier(k) {
   const B = S.bk;
+  if (B.all) bkPick(-1);   // la liste règle la pièce à poser : fin de la sélection de tout le plan
   if (B.sel < 0) { BU.tier = k; bkUiSave(); bkPal(); if (B.last) bkHover(B.last); return; }
   const p = B.pieces[B.sel], P = BK.PIECES[p.t];
   if (k < P.min) { toast(t('bk.tierMin', { p: pieceName(P), t: P.min }), 'err'); return; }
@@ -2696,6 +2708,7 @@ function bkTier(k) {
 }
 function bkType(ti) {
   const B = S.bk;
+  if (B.all) bkPick(-1);
   if (B.sel < 0) { BU.type = ti; bkUiSave(); bkPal(); bkSide(); if (B.last) bkHover(B.last); return; }
   const p = B.pieces[B.sel]; if (p.t === ti) return;
   const q = BK.retype(B.pieces, B.an, B.sel, ti);
@@ -2729,7 +2742,7 @@ function bkDraw() {
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  BK.draw(ctx, { pieces: B.pieces, an: B.an, cam: B.cam, w, h, sel: B.sel, hover: B.hover, ghost: B.ghost, arcs: BU.arcs, links: BU.links, group: B.an.groups.length > 1 ? B.group : -1, label: bkRange });
+  BK.draw(ctx, { pieces: B.pieces, an: B.an, cam: B.cam, w, h, sel: B.sel, all: B.all, hover: B.hover, ghost: B.ghost, arcs: BU.arcs, links: BU.links, group: B.an.groups.length > 1 ? B.group : -1, label: bkRange });
 }
 const BK_ZMIN = 12, BK_ZMAX = 160;
 function bkFit() {
@@ -2750,7 +2763,7 @@ function bkHover(pt) {
   const B = S.bk; if (!B) return;
   const i = BK.pieceAt(B.pieces, B.an, pt);
   let ghost = null, n = 0;
-  if (i < 0 && B.sel < 0 && B.pieces.length < BK.MAX) {
+  if (i < 0 && B.sel < 0 && !B.all && B.pieces.length < BK.MAX) {
     const v = bkVariants(pt);
     if (v) { ghost = v.list[v.i] || null; n = v.list.length; }
   }
@@ -2760,9 +2773,9 @@ function bkHover(pt) {
 }
 function bkClick(pt) {
   const B = S.bk, i = BK.pieceAt(B.pieces, B.an, pt);
-  if (i >= 0) { B.sel = i; B.group = B.an.grp[i]; B.ghost = null; bkUpdate(); return; }
+  if (i >= 0) { bkPick(i); return; }
   // clic dans le vide : désélectionne d'abord, pose ensuite
-  if (B.sel >= 0) { B.sel = -1; bkUpdate(); bkHover(pt); return; }
+  if (B.sel >= 0 || B.all) { bkPick(-1); bkHover(pt); return; }
   bkPlace(pt);
 }
 function bkBind() {
@@ -2844,10 +2857,11 @@ function bkKey(e) {
   const B = S.bk, k = e.key, mod = e.ctrlKey || e.metaKey;
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) bkRedo(); else bkUndo(); return; }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); bkRedo(); return; }
+  if (mod && (k === 'a' || k === 'A') && !e.shiftKey && !e.altKey) { e.preventDefault(); bkPickAll(); return; }
   if (mod || e.altKey) return;
-  if (k === 'Escape' && B.sel >= 0) { B.sel = -1; bkUpdate(); }
-  else if ((k === 'Delete' || k === 'Backspace') && B.sel >= 0) { e.preventDefault(); bkDelete(B.sel); }
-  else if (k === 'r' || k === 'R') {
+  if (k === 'Escape' && (B.sel >= 0 || B.all)) bkPick(-1);
+  else if ((k === 'Delete' || k === 'Backspace') && (B.sel >= 0 || B.all)) { e.preventDefault(); bkDelete(B.sel); }
+  else if ((k === 'r' || k === 'R') && !B.all) {
     const dir = e.shiftKey ? -1 : 1;
     if (B.sel >= 0) bkRotate(B.sel, dir);
     else if (B.ghost && B.nv > 1) bkCycle(dir);
@@ -2868,7 +2882,7 @@ function pageBunker() {
     bkImport(q.p, q.n);
   }
   const B = S.bk;
-  B.sel = -1; B.hover = -1; B.ghost = null;
+  B.sel = -1; B.all = false; B.hover = -1; B.ghost = null;
   $('#view').innerHTML = `<div class="bkw">${demoBar()}<div class="bk" id="bk">
     <aside class="bk-pal" id="bkpal" aria-label="${te('bk.pieces')}"></aside>
     <section class="bk-board" id="bkboard">
@@ -2890,7 +2904,7 @@ function bkHint() {
   const hov = window.matchMedia('(hover: hover)').matches;
   let txt = '', tip = true;
   if (hov && B.ghost && B.nv > 1) txt = t('bk.hintTurn', { i: (B.vi % B.nv) + 1, n: B.nv });
-  else if (hov && B.sel < 0 && B.hover >= 0 && B.pieces[B.hover] && BK.canRotate(B.pieces[B.hover])) txt = t('bk.hintRot');
+  else if (hov && B.sel < 0 && !B.all && B.hover >= 0 && B.pieces[B.hover] && BK.canRotate(B.pieces[B.hover])) txt = t('bk.hintRot');
   else if (!B.pieces.length) { txt = t(hov ? 'bk.hintEmpty' : 'bk.hintTouch'); tip = false; }
   if (el.textContent !== txt) el.textContent = txt;
   el.classList.toggle('tip', tip);
@@ -2926,17 +2940,17 @@ function bkPal() {
 }
 function bkSelBar() {
   const B = S.bk, el = $('#bksel'); if (!el) return;
-  if (B.sel < 0) { el.hidden = true; el.innerHTML = ''; return; }
-  const p = B.pieces[B.sel], P = BK.PIECES[p.t];
+  if (B.sel < 0 && !B.all) { el.hidden = true; el.innerHTML = ''; return; }
+  const p = B.pieces[B.sel], P = p && BK.PIECES[p.t];   // p absent : tout le plan est sélectionné
   el.hidden = false;
-  el.innerHTML = `<img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><b>${esc(pieceName(P))}</b>${tierPills(p.k, P.min)}
-    ${BK.canRotate(p) ? `<button type="button" class="icon-btn" id="bkrot" title="${te('bk.rotate')} (R)" aria-label="${te('bk.rotate')}">${I.rotate}</button>` : ''}
+  el.innerHTML = `${p ? `<img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><b>${esc(pieceName(P))}</b>${tierPills(p.k, P.min)}` : `<b>${te('bk.nSel', { n: B.pieces.length })}</b>`}
+    ${p && BK.canRotate(p) ? `<button type="button" class="icon-btn" id="bkrot" title="${te('bk.rotate')} (R)" aria-label="${te('bk.rotate')}">${I.rotate}</button>` : ''}
     <button type="button" class="icon-btn danger" id="bkdel" title="${te('bk.delete')} (Suppr)" aria-label="${te('bk.delete')}">${I.trash}</button>
     <button type="button" class="icon-btn" id="bkunsel" title="${te('bk.unselect')} (Échap)" aria-label="${te('bk.unselect')}">${I.close}</button>`;
   $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
   if ($('#bkrot')) $('#bkrot').addEventListener('click', () => bkRotate());
   $('#bkdel').addEventListener('click', () => bkDelete(B.sel));
-  $('#bkunsel').addEventListener('click', () => { B.sel = -1; bkUpdate(); });
+  $('#bkunsel').addEventListener('click', () => bkPick(-1));
 }
 const bkBuild = (dig, bm, con) => [t('bk.digV', { v: nf(dig) }), bm ? t('bk.hammerV', { v: nf(bm) }) : '', con ? t('bk.concV', { v: nf(con) }) : ''].filter(Boolean).join(' · ');
 const integCls = v => (v >= 75 ? 's-green' : v >= 50 ? 's-orange' : 's-red');
@@ -2971,8 +2985,8 @@ function bkSide() {
     ${g.warn.length ? `<ul class="bk-warn">${g.warn.map(([w, i]) => `<li><button type="button" class="link" data-wi="${i}">${te('bk.w.' + w, { p: pieceName(BK.PIECES[B.pieces[i].t]) })}</button></li>`).join('')}</ul>` : ''}
     <div class="bk-retier"><span>${te('bk.allTier')}</span>${tierPills(0, 1)}</div></section>${foot}`;
   el.innerHTML = html;
-  $$('[data-g]', el).forEach(b => b.addEventListener('click', () => { B.group = +b.dataset.g; B.sel = -1; bkUpdate(); }));
-  $$('[data-wi]', el).forEach(b => b.addEventListener('click', () => { B.sel = +b.dataset.wi; B.group = B.an.grp[B.sel]; bkUpdate(); }));
+  $$('[data-g]', el).forEach(b => b.addEventListener('click', () => { B.group = +b.dataset.g; bkPick(-1); }));
+  $$('[data-wi]', el).forEach(b => b.addEventListener('click', () => bkPick(+b.dataset.wi)));
   $$('.bk-retier [data-k]', el).forEach(b => b.addEventListener('click', () => bkRetier(+b.dataset.k)));
 }
 

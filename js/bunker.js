@@ -372,7 +372,7 @@ function body(ctx, p, g, X, Y, s, alpha = 1) {
   if (P.rot && s >= 18) marker(ctx, p, X, Y, s);
   ctx.globalAlpha = 1;
 }
-// o : { pieces, an, cam: { s, cx, cy }, w, h, sel, hover, ghost, arcs, links, grid }
+// o : { pieces, an, cam: { s, cx, cy }, w, h, sel, all, hover, ghost, arcs, links, grid }
 export function draw(ctx, o) {
   const { pieces, an, cam, w, h } = o, s = cam.s;
   const X = x => (x - cam.cx) * s + w / 2, Y = y => (y - cam.cy) * s + h / 2;
@@ -413,6 +413,8 @@ export function draw(ctx, o) {
       ctx.lineWidth = 1.5; ctx.strokeStyle = '#141210'; ctx.stroke();
     }));
   }
+  // tout le plan sélectionné : chaque pièce entourée comme une pièce sélectionnée
+  if (o.all) { ctx.lineWidth = 3.5; ctx.strokeStyle = ACC; an.G.forEach(g => { poly(ctx, g.v, X, Y); ctx.stroke(); }); }
   if (o.hover >= 0 && o.hover !== o.sel && an.G[o.hover]) { poly(ctx, an.G[o.hover].v, X, Y); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(245,240,235,.7)'; ctx.stroke(); }
   if (o.sel >= 0 && an.G[o.sel]) {
     poly(ctx, an.G[o.sel].v, X, Y); ctx.lineWidth = 3.5; ctx.strokeStyle = ACC; ctx.stroke();

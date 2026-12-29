@@ -4,8 +4,9 @@
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain) et un
-// farming d'urgence créé par un admin sur la page Todolist (todoSave). Enfin la liste des membres de la page Admin, étiquettes Propriétaire et
-// GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test), sur PC et téléphone, dans les 3 langues.
+// farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Ctrl + A, Suppr, Ctrl + Z. Enfin la liste des membres
+// de la page Admin, étiquettes Propriétaire et GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test),
+// sur PC et téléphone, dans les 3 langues.
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -237,6 +238,28 @@ await visit(p2, 'ari', 'fr', { width: 1440, height: 900 }, 'worker-farm', async 
   check(on && f.lines === JSON.stringify([cloth, wood]) && await card.locator('.td-urg').count() === 0, 'retiré avec « Modifier », la ligne redevient celle d’avant');
   if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
 });
+
+/* ---------- plans de bunker (gardés dans le navigateur) : Ctrl + A sélectionne tout, Suppr vide le plan, Ctrl + Z le remet ---------- */
+await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'bunker', async (page, calls, errors) => {
+  await page.goto(`http://127.0.0.1:${p2}/#/bunker`);
+  await page.waitForSelector('#bkc');
+  await page.waitForLoadState('networkidle');
+  const box = await page.locator('#bkc').boundingBox(), plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('krgg.bk')).plans[0].p);
+  for (const [x, y] of [[0, 0], [1, 0], [1, 1], [-3, 0]]) {
+    await page.mouse.click(box.x + box.width / 2 + x * 64, box.y + box.height / 2 + y * 64);
+    await page.waitForTimeout(100);
+  }
+  const p = await plan();
+  await page.keyboard.press('Control+a');
+  const sel = await page.locator('#bksel b').allInnerTexts();
+  await page.screenshot({ path: path.join(OUT, 'bunker-tout.png') });
+  await page.keyboard.press('Delete');
+  const empty = await plan();
+  await page.keyboard.press('Control+z');
+  const good = p.split('_').length === 4 && sel.join() === '4 pièces sélectionnées' && empty === '' && await plan() === p && !errors.length;
+  console.log((good ? '✓' : '✗') + ` Plans de bunker : Ctrl + A (« ${sel.join()} »), Suppr vide le plan, Ctrl + Z le remet`);
+  if (!good) { BAD++; if (errors.length) console.log('  erreurs console :', errors.slice(0, 5)); }
+}, []);
 
 /* ---------- page Admin : étiquettes Propriétaire et GAME MASTER à côté du nom ---------- */
 for (const [lang, vp, name, own] of [['fr', { width: 1440, height: 900 }, 'FR PC', 'Propriétaire'], ['en', { width: 390, height: 844 }, 'EN téléphone', 'Owner'], ['zh', { width: 390, height: 844 }, '中文 téléphone', '所有者']]) {
