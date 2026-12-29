@@ -1,6 +1,36 @@
 // Dernière mise à jour, affichée sur l'accueil. À remplacer à chaque mise en ligne qui change quelque chose pour les membres,
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
+  {
+    d: '2026-12-29',
+    fr: {
+      t: 'Plans de bunker : sélectionner plusieurs pièces',
+      p: [
+        'Maj (Shift) + clic sur une pièce l’ajoute à la sélection, ou l’en retire. Ctrl + A sélectionne tout le plan.',
+        'Type, niveau, rotation, suppression : tout s’applique d’un coup aux pièces sélectionnées.',
+        'Ctrl + Z annule. Échap ou un clic dans le vide termine la sélection.',
+        'Aussi nouveau aujourd’hui : une barre violette annonce les évènements Discord, et chaque commande Facilities est annoncée sur Discord.'
+      ]
+    },
+    en: {
+      t: 'Bunker plans: select several pieces',
+      p: [
+        'Shift + click a piece to add it to the selection, or to take it out. Ctrl + A selects the whole plan.',
+        'Type, tier, rotation, deletion: everything applies to all the selected pieces at once.',
+        'Ctrl + Z undoes it. Escape or a click on an empty spot ends the selection.',
+        'Also new today: a violet bar announces Discord events, and every Facility order is announced on Discord.'
+      ]
+    },
+    zh: {
+      t: '地堡规划：选择多个部件',
+      p: [
+        'Shift + 点击部件，可将其加入或移出选择。Ctrl + A 选中整个规划。',
+        '类型、等级、旋转、删除：一次应用到所有选中的部件。',
+        'Ctrl + Z 撤销。按 Esc 或点击空白处结束选择。',
+        '今天还有：紫色横栏预告 Discord 活动，每个设施订单都会在 Discord 上通知。'
+      ]
+    }
+  },
  {
     d: '2026-12-29',
     fr: {

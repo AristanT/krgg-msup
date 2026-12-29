@@ -2615,7 +2615,7 @@ function bkName(st) {
 }
 function bkSet(rec) {
   const pieces = BK.decode(rec.p);
-  S.bk = { id: rec.id, name: rec.name, pieces, an: BK.analyse(pieces), undo: [], redo: [], sel: -1, all: false, hover: -1, ghost: null, group: 0, cam: null };
+  S.bk = { id: rec.id, name: rec.name, pieces, an: BK.analyse(pieces), undo: [], redo: [], sel: -1, many: [], hover: -1, ghost: null, group: 0, cam: null };
 }
 function bkInit() {
   if (S.bk) return;
@@ -2651,42 +2651,60 @@ function bkImport(code, name) {
 }
 
 /* modifications : chaque état du plan est un nouveau tableau (annuler / rétablir) */
-function bkCommit(pieces, sel = -1) {
+function bkCommit(pieces, sel = -1, many = []) {
   const B = S.bk;
   B.undo.push(B.pieces); if (B.undo.length > 100) B.undo.shift();
   B.redo = [];
-  bkApply(pieces, sel);
+  bkApply(pieces, sel, many);
 }
-function bkApply(pieces, sel) {
+function bkApply(pieces, sel, many = []) {
   const B = S.bk;
-  B.pieces = pieces; B.an = BK.analyse(pieces); B.sel = sel; B.all = false; B.ghost = null;
+  B.pieces = pieces; B.an = BK.analyse(pieces); B.sel = sel; B.many = many; B.ghost = null;
   if (B.hover >= pieces.length) B.hover = -1;
   if (sel >= 0) B.group = B.an.grp[sel];
   if (B.group >= B.an.groups.length) B.group = Math.max(0, B.an.groups.length - 1);
   bkSave(); bkUpdate();
 }
-function bkUndo() { const B = S.bk; if (!B.undo.length) return; B.redo.push(B.pieces); bkApply(B.undo.pop(), -1); }
-function bkRedo() { const B = S.bk; if (!B.redo.length) return; B.undo.push(B.pieces); bkApply(B.redo.pop(), -1); }
-const bkReplace = (i, q) => S.bk.pieces.map((p, j) => (j === i ? q : p));
-// supprime la pièce i, ou tout le plan s'il est sélectionné
-function bkDelete(i) { const B = S.bk; bkCommit(B.all ? [] : B.pieces.filter((_, j) => j !== i), -1); }
-// sélection : la pièce i, rien (-1), ou tout le plan (all, sel reste à -1)
-function bkPick(i, all = false) {
+// même nombre de pièces des deux côtés (type, niveau ou rotation annulés) : plusieurs pièces sélectionnées le restent
+function bkStep(from, to) { const B = S.bk; if (!from.length) return; to.push(B.pieces); const p = from.pop(); bkApply(p, -1, p.length === B.pieces.length ? B.many : []); }
+function bkUndo() { bkStep(S.bk.undo, S.bk.redo); }
+function bkRedo() { bkStep(S.bk.redo, S.bk.undo); }
+// sélection : la pièce i, rien (-1), ou plusieurs pièces (many, sel reste à -1)
+function bkPick(i, many = []) {
   const B = S.bk;
-  B.sel = i; B.all = all;
+  B.sel = i; B.many = many;
   if (i >= 0) B.group = B.an.grp[i];
-  if (i >= 0 || all) B.ghost = null;
+  if (i >= 0 || many.length) B.ghost = null;
   bkUpdate();
 }
-// Ctrl + A : tout le plan ; une seule pièce : la sélection habituelle (niveau, rotation)
-function bkPickAll() { const n = S.bk.pieces.length; if (n === 1) bkPick(0); else if (n) bkPick(-1, true); }
-// tourne la pièce i (par défaut la sélection) d'un quart de tour, dans le sens dir
+function bkPickMany(ids) { if (ids.length > 1) bkPick(-1, ids); else bkPick(ids.length ? ids[0] : -1); }
+function bkPickAll() { bkPickMany(S.bk.pieces.map((_, i) => i)); }
+// pièces visées par une action sur la pièce i (-1 : la sélection) ; une pièce d'une sélection de plusieurs : toutes
+const bkIds = i => (i < 0 || S.bk.many.includes(i) ? S.bk.many : [i]);
+// Maj + clic : ajoute la pièce i à la sélection, ou l'en retire
+function bkToggle(i) {
+  const B = S.bk, l = bkIds(B.sel);
+  B.group = B.an.grp[i];
+  bkPickMany(l.includes(i) ? l.filter(j => j !== i) : [...l, i]);
+}
+function bkDelete(i = S.bk.sel) { const out = new Set(bkIds(i)); bkCommit(S.bk.pieces.filter((_, j) => !out.has(j))); }
+// change ces pièces une par une, en une seule étape d'annulation ; edit donne la nouvelle pièce, ou null si elle ne rentre pas
+function bkEdit(ids, edit) {
+  const B = S.bk, ps = B.pieces.slice(); let an = B.an, n = 0, stale = false;
+  ids.forEach(i => {
+    if (stale) { an = BK.analyse(ps); stale = false; }
+    const p = ps[i], q = edit(ps, an, i); if (!q) return;
+    stale = BK.shapeOf(p) !== 'tile' || BK.shapeOf(q) !== 'tile';   // la forme change : place libre et murs à relire
+    ps[i] = q; n++;
+  });
+  if (n < ids.length) toast(ids.length > 1 ? t('bk.noRoomN', { n: ids.length - n }) : t('bk.noRoom'), 'err');
+  if (n) bkCommit(ps, B.sel, B.many);
+  return n;
+}
+// tourne la pièce i (par défaut la sélection) d'un quart de tour, dans le sens dir ; plusieurs pièces : chacune sur elle-même
 function bkRotate(i = S.bk.sel, dir = 1) {
-  const B = S.bk; if (i < 0 || !B.pieces[i] || !BK.canRotate(B.pieces[i])) return;
-  const q = BK.rotate(B.pieces, B.an, i, dir);
-  if (!q) { toast(t('bk.noRoom'), 'err'); return; }
-  bkCommit(bkReplace(i, q), B.sel);
-  if (B.last && B.sel < 0) bkHover(B.last);
+  const B = S.bk, ids = bkIds(i).filter(j => B.pieces[j] && BK.canRotate(B.pieces[j]));
+  if (bkEdit(ids, (ps, an, j) => BK.rotate(ps, an, j, dir)) && B.last && B.sel < 0) bkHover(B.last);
 }
 // orientations de la pièce choisie sous le pointeur ; celle choisie à la molette reste tant qu'on vise la même case
 function bkVariants(pt) {
@@ -2702,24 +2720,23 @@ function bkCycle(dir) {
 }
 function bkTier(k) {
   const B = S.bk;
-  if (B.all) bkPick(-1);   // la liste règle la pièce à poser : fin de la sélection de tout le plan
+  if (B.many.length) { bkRetier(k, B.many); return; }
   if (B.sel < 0) { BU.tier = k; bkUiSave(); bkPal(); if (B.last) bkHover(B.last); return; }
   const p = B.pieces[B.sel], P = BK.PIECES[p.t];
   if (k < P.min) { toast(t('bk.tierMin', { p: pieceName(P), t: P.min }), 'err'); return; }
-  if (k !== p.k) bkCommit(bkReplace(B.sel, { ...p, k }), B.sel);
+  if (k !== p.k) bkEdit([B.sel], () => ({ ...p, k }));
 }
 function bkType(ti) {
-  const B = S.bk;
-  if (B.all) bkPick(-1);
-  if (B.sel < 0) { BU.type = ti; bkUiSave(); bkPal(); bkSide(); if (B.last) bkHover(B.last); return; }
-  const p = B.pieces[B.sel]; if (p.t === ti) return;
-  const q = BK.retype(B.pieces, B.an, B.sel, ti);
-  if (q) bkCommit(bkReplace(B.sel, q), B.sel); else toast(t('bk.noRoom'), 'err');
+  const B = S.bk, ids = bkIds(B.sel);
+  if (!ids.length) { BU.type = ti; bkUiSave(); bkPal(); bkSide(); if (B.last) bkHover(B.last); return; }
+  bkEdit(ids.filter(i => B.pieces[i].t !== ti), (ps, an, i) => BK.retype(ps, an, i, ti));
 }
-function bkRetier(k) {
-  const B = S.bk, g = B.an.groups[B.group]; if (!g) return;
-  const ids = new Set(g.ids);
-  bkCommit(B.pieces.map((p, i) => (ids.has(i) ? { ...p, k: Math.max(k, BK.PIECES[p.t].min) } : p)), B.sel);
+// niveau k pour ces pièces (par défaut le bunker affiché), ou leur niveau minimum s'il est plus haut
+function bkRetier(k, ids) {
+  const B = S.bk, g = B.an.groups[B.group]; if (!ids && !g) return;
+  const l = new Set(ids || g.ids), to = p => Math.max(k, BK.PIECES[p.t].min);
+  if (ids && ids.every(i => B.pieces[i].k === to(B.pieces[i]))) return;
+  bkCommit(B.pieces.map((p, i) => (l.has(i) ? { ...p, k: to(p) } : p)), B.sel, B.many);
 }
 function bkPlace(pt) {
   const B = S.bk;
@@ -2744,7 +2761,7 @@ function bkDraw() {
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  BK.draw(ctx, { pieces: B.pieces, an: B.an, cam: B.cam, w, h, sel: B.sel, all: B.all, hover: B.hover, ghost: B.ghost, arcs: BU.arcs, links: BU.links, group: B.an.groups.length > 1 ? B.group : -1, label: bkRange });
+  BK.draw(ctx, { pieces: B.pieces, an: B.an, cam: B.cam, w, h, sel: B.sel, many: B.many, hover: B.hover, ghost: B.ghost, arcs: BU.arcs, links: BU.links, group: B.an.groups.length > 1 ? B.group : -1, label: bkRange });
 }
 const BK_ZMIN = 12, BK_ZMAX = 160;
 function bkFit() {
@@ -2765,7 +2782,7 @@ function bkHover(pt) {
   const B = S.bk; if (!B) return;
   const i = BK.pieceAt(B.pieces, B.an, pt);
   let ghost = null, n = 0;
-  if (i < 0 && B.sel < 0 && !B.all && B.pieces.length < BK.MAX) {
+  if (i < 0 && B.sel < 0 && !B.many.length && B.pieces.length < BK.MAX) {
     const v = bkVariants(pt);
     if (v) { ghost = v.list[v.i] || null; n = v.list.length; }
   }
@@ -2773,11 +2790,11 @@ function bkHover(pt) {
   const cv = $('#bkc'); if (cv) cv.style.cursor = i >= 0 ? 'pointer' : ghost ? 'crosshair' : 'grab';
   bkHint(); bkPaint();
 }
-function bkClick(pt) {
+function bkClick(pt, shift) {
   const B = S.bk, i = BK.pieceAt(B.pieces, B.an, pt);
-  if (i >= 0) { bkPick(i); return; }
-  // clic dans le vide : désélectionne d'abord, pose ensuite
-  if (B.sel >= 0 || B.all) { bkPick(-1); bkHover(pt); return; }
+  if (i >= 0) { if (shift) bkToggle(i); else bkPick(i); return; }
+  // clic dans le vide : désélectionne d'abord, pose ensuite ; avec Maj, un clic à côté ne perd pas la sélection
+  if (B.sel >= 0 || B.many.length) { if (!shift) { bkPick(-1); bkHover(pt); } return; }
   bkPlace(pt);
 }
 function bkBind() {
@@ -2817,11 +2834,12 @@ function bkBind() {
   const up = e => {
     pts.delete(e.pointerId);
     if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) down = null; return; }
-    if (down && !moved && e.type === 'pointerup') bkClick(world(e.clientX, e.clientY));
+    if (down && !moved && e.type === 'pointerup') bkClick(world(e.clientX, e.clientY), e.shiftKey);
     down = null; cv.classList.remove('pan');
   };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
+  cv.addEventListener('mousedown', e => { if (e.shiftKey) e.preventDefault(); });   // Maj + clic : pas de texte surligné dans la page
   cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !down) { B.hover = -1; B.ghost = null; B.nv = 0; B.last = null; bkHint(); bkPaint(); } });
   cv.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -2856,16 +2874,16 @@ function leaveBunker() {
 }
 function bkKey(e) {
   if (S.page !== 'bunker' || !S.bk || !$('#bk') || $('.modal') || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return;
-  const B = S.bk, k = e.key, mod = e.ctrlKey || e.metaKey;
+  const B = S.bk, k = e.key, mod = e.ctrlKey || e.metaKey, on = B.sel >= 0 || B.many.length > 0;
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) bkRedo(); else bkUndo(); return; }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); bkRedo(); return; }
   if (mod && (k === 'a' || k === 'A') && !e.shiftKey && !e.altKey) { e.preventDefault(); bkPickAll(); return; }
   if (mod || e.altKey) return;
-  if (k === 'Escape' && (B.sel >= 0 || B.all)) bkPick(-1);
-  else if ((k === 'Delete' || k === 'Backspace') && (B.sel >= 0 || B.all)) { e.preventDefault(); bkDelete(B.sel); }
-  else if ((k === 'r' || k === 'R') && !B.all) {
+  if (k === 'Escape' && on) bkPick(-1);
+  else if ((k === 'Delete' || k === 'Backspace') && on) { e.preventDefault(); bkDelete(); }
+  else if (k === 'r' || k === 'R') {
     const dir = e.shiftKey ? -1 : 1;
-    if (B.sel >= 0) bkRotate(B.sel, dir);
+    if (on) bkRotate(B.sel, dir);
     else if (B.ghost && B.nv > 1) bkCycle(dir);
     else if (B.hover >= 0) bkRotate(B.hover, dir);
   }
@@ -2884,7 +2902,7 @@ function pageBunker() {
     bkImport(q.p, q.n);
   }
   const B = S.bk;
-  B.sel = -1; B.all = false; B.hover = -1; B.ghost = null;
+  B.sel = -1; B.many = []; B.hover = -1; B.ghost = null;
   $('#view').innerHTML = `<div class="bkw">${demoBar()}<div class="bk" id="bk">
     <aside class="bk-pal" id="bkpal" aria-label="${te('bk.pieces')}"></aside>
     <section class="bk-board" id="bkboard">
@@ -2906,7 +2924,7 @@ function bkHint() {
   const hov = window.matchMedia('(hover: hover)').matches;
   let txt = '', tip = true;
   if (hov && B.ghost && B.nv > 1) txt = t('bk.hintTurn', { i: (B.vi % B.nv) + 1, n: B.nv });
-  else if (hov && B.sel < 0 && !B.all && B.hover >= 0 && B.pieces[B.hover] && BK.canRotate(B.pieces[B.hover])) txt = t('bk.hintRot');
+  else if (hov && B.sel < 0 && !B.many.length && B.hover >= 0 && B.pieces[B.hover] && BK.canRotate(B.pieces[B.hover])) txt = t('bk.hintRot');
   else if (!B.pieces.length) { txt = t(hov ? 'bk.hintEmpty' : 'bk.hintTouch'); tip = false; }
   if (el.textContent !== txt) el.textContent = txt;
   el.classList.toggle('tip', tip);
@@ -2931,27 +2949,34 @@ async function bkRename() {
   B.name = n.slice(0, 40); bkSave(); bkTools();
 }
 const tierPills = (k, min, cls = '') => `<span class="bk-seg ${cls}" role="group" aria-label="${te('bk.tier')}">${[1, 2, 3].map(n => `<button type="button" data-k="${n}" class="${k === n ? 'on' : ''}" aria-pressed="${k === n}"${n < min ? ' disabled' : ''}>T${n}</button>`).join('')}</span>`;
+// ce que montrent la liste et la barre : la sélection (t et k à -1 si ses pièces diffèrent), sinon la pièce à poser
+function bkCur() {
+  const B = S.bk, l = bkIds(B.sel).map(i => B.pieces[i]);
+  if (!l.length) return { n: 0, t: BU.type, k: BU.tier, low: BU.tier, min: 1 };
+  const same = f => (l.every(p => p[f] === l[0][f]) ? l[0][f] : -1), low = f => Math.min(...l.map(f));
+  return { n: l.length, t: same('t'), k: same('k'), low: low(p => p.k), min: low(p => BK.PIECES[p.t].min) };
+}
 function bkPal() {
-  const B = S.bk, el = $('#bkpal'); if (!el) return;
-  const sel = B.sel >= 0 ? B.pieces[B.sel] : null, cur = sel ? sel.t : BU.type, k = sel ? sel.k : BU.tier;
-  el.innerHTML = `<div class="bk-ph${sel ? ' sel' : ''}"><p>${te(sel ? 'bk.modeSel' : 'bk.modeNew')}</p>${tierPills(k, sel ? BK.PIECES[sel.t].min : 1, 'big')}</div>
-    <div class="bk-grps">${BK.GROUPS.map(g => `<div class="bk-grp"><h4>${te('bk.g.' + g)}</h4><div class="bk-items">${BK.PIECES.filter(P => P.g === g).map(P => `<button type="button" class="bk-it${P.i === cur ? ' on' : ''}" data-t="${P.i}" aria-pressed="${P.i === cur}" title="${esc(pieceName(P))}">
-      <img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><span>${esc(pieceName(P))}</span>${P.min > k ? `<em>T${P.min}</em>` : ''}</button>`).join('')}</div></div>`).join('')}</div>`;
+  const el = $('#bkpal'); if (!el) return;
+  const c = bkCur();
+  el.innerHTML = `<div class="bk-ph${c.n ? ' sel' : ''}"><p>${te(c.n > 1 ? 'bk.modeMany' : c.n ? 'bk.modeSel' : 'bk.modeNew', { n: c.n })}</p>${tierPills(c.k, c.min, 'big')}</div>
+    <div class="bk-grps">${BK.GROUPS.map(g => `<div class="bk-grp"><h4>${te('bk.g.' + g)}</h4><div class="bk-items">${BK.PIECES.filter(P => P.g === g).map(P => `<button type="button" class="bk-it${P.i === c.t ? ' on' : ''}" data-t="${P.i}" aria-pressed="${P.i === c.t}" title="${esc(pieceName(P))}">
+      <img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><span>${esc(pieceName(P))}</span>${P.min > c.low ? `<em>T${P.min}</em>` : ''}</button>`).join('')}</div></div>`).join('')}</div>`;
   $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
   $$('[data-t]', el).forEach(b => b.addEventListener('click', () => bkType(+b.dataset.t)));
 }
 function bkSelBar() {
   const B = S.bk, el = $('#bksel'); if (!el) return;
-  if (B.sel < 0 && !B.all) { el.hidden = true; el.innerHTML = ''; return; }
-  const p = B.pieces[B.sel], P = p && BK.PIECES[p.t];   // p absent : tout le plan est sélectionné
-  el.hidden = false;
-  el.innerHTML = `${p ? `<img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><b>${esc(pieceName(P))}</b>${tierPills(p.k, P.min)}` : `<b>${te('bk.nSel', { n: B.pieces.length })}</b>`}
-    ${p && BK.canRotate(p) ? `<button type="button" class="icon-btn" id="bkrot" title="${te('bk.rotate')} (R)" aria-label="${te('bk.rotate')}">${I.rotate}</button>` : ''}
+  const c = bkCur(), P = BK.PIECES[c.t];
+  if (!c.n) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false; el.classList.toggle('many', c.n > 1);
+  el.innerHTML = `${c.n > 1 ? `<b>${te('bk.nN', { n: c.n })}</b>` : `<img class="pxi" src="${BK.iconUrl(P.id)}" alt="" width="48" height="48"><b>${esc(pieceName(P))}</b>`}${tierPills(c.k, c.min)}
+    ${bkIds(B.sel).some(i => BK.canRotate(B.pieces[i])) ? `<button type="button" class="icon-btn" id="bkrot" title="${te('bk.rotate')} (R)" aria-label="${te('bk.rotate')}">${I.rotate}</button>` : ''}
     <button type="button" class="icon-btn danger" id="bkdel" title="${te('bk.delete')} (Suppr)" aria-label="${te('bk.delete')}">${I.trash}</button>
     <button type="button" class="icon-btn" id="bkunsel" title="${te('bk.unselect')} (Échap)" aria-label="${te('bk.unselect')}">${I.close}</button>`;
   $$('[data-k]', el).forEach(b => b.addEventListener('click', () => bkTier(+b.dataset.k)));
   if ($('#bkrot')) $('#bkrot').addEventListener('click', () => bkRotate());
-  $('#bkdel').addEventListener('click', () => bkDelete(B.sel));
+  $('#bkdel').addEventListener('click', () => bkDelete());
   $('#bkunsel').addEventListener('click', () => bkPick(-1));
 }
 const bkBuild = (dig, bm, con) => [t('bk.digV', { v: nf(dig) }), bm ? t('bk.hammerV', { v: nf(bm) }) : '', con ? t('bk.concV', { v: nf(con) }) : ''].filter(Boolean).join(' · ');

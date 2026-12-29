@@ -4,7 +4,7 @@
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain) et un
-// farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Ctrl + A, Suppr, Ctrl + Z. Barre violette des évènements
+// farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Maj + clic, niveau de la sélection, Ctrl + A, Suppr, Ctrl + Z. Barre violette des évènements
 // Discord en haut du site (onglet Evenements de Code.gs), et sa fiche au clic. Enfin la liste des membres de la page Admin, étiquettes Propriétaire et GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test),
 // sur PC et téléphone, dans les 3 langues.
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/site.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
@@ -239,26 +239,42 @@ await visit(p2, 'ari', 'fr', { width: 1440, height: 900 }, 'worker-farm', async 
   if (errors.length) { BAD++; console.log('  erreurs console :', errors.slice(0, 5)); }
 });
 
-/* ---------- plans de bunker (gardés dans le navigateur) : Ctrl + A sélectionne tout, Suppr vide le plan, Ctrl + Z le remet ---------- */
+/* ---------- plans de bunker (gardés dans le navigateur) : Maj + clic ajoute ou retire une pièce, touche 3 : toute la sélection en T3 ;
+   Ctrl + A sélectionne tout, Suppr vide le plan, Ctrl + Z le remet ---------- */
 await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'bunker', async (page, calls, errors) => {
   await page.goto(`http://127.0.0.1:${p2}/#/bunker`);
   await page.waitForSelector('#bkc');
   await page.waitForLoadState('networkidle');
   const box = await page.locator('#bkc').boundingBox(), plan = () => page.evaluate(() => JSON.parse(localStorage.getItem('krgg.bk')).plans[0].p);
-  for (const [x, y] of [[0, 0], [1, 0], [1, 1], [-3, 0]]) {
-    await page.mouse.click(box.x + box.width / 2 + x * 64, box.y + box.height / 2 + y * 64);
-    await page.waitForTimeout(100);
-  }
+  const click = async (x, y) => { await page.mouse.click(box.x + box.width / 2 + x * 64, box.y + box.height / 2 + y * 64); await page.waitForTimeout(100); };
+  const label = async () => (await page.locator('#bksel b').allInnerTexts()).join(), T3 = s => s.split('_').filter(e => e[1] === '3').length;
+  for (const [x, y] of [[0, 0], [1, 0], [1, 1], [-3, 0]]) await click(x, y);
   const p = await plan();
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Shift');
+  for (const [x, y] of [[0, 0], [1, 1], [-3, 0]]) await click(x, y);
+  const three = await label();
+  await click(1, 1);
+  await page.keyboard.up('Shift');
+  const two = await label();
+  await page.screenshot({ path: path.join(OUT, 'bunker-maj.png') });
+  await page.keyboard.press('3');
+  const t3 = await plan(), kept = await label();
+  await page.keyboard.press('Delete');
+  const rest = await plan();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  const multi = three === '3 pièces' && two === '2 pièces' && kept === two && T3(t3) === T3(p) + 2 && t3.split('_').length === 4 && rest.split('_').length === 2 && T3(rest) === T3(p) && await plan() === p;
+  console.log((multi ? '✓' : '✗') + ` Plans de bunker : Maj + clic (« ${three} », puis « ${two} »), T3 et Suppr sur la sélection seulement, Ctrl + Z deux fois`);
   await page.keyboard.press('Control+a');
-  const sel = await page.locator('#bksel b').allInnerTexts();
+  const sel = await label();
   await page.screenshot({ path: path.join(OUT, 'bunker-tout.png') });
   await page.keyboard.press('Delete');
   const empty = await plan();
   await page.keyboard.press('Control+z');
-  const good = p.split('_').length === 4 && sel.join() === '4 pièces sélectionnées' && empty === '' && await plan() === p && !errors.length;
-  console.log((good ? '✓' : '✗') + ` Plans de bunker : Ctrl + A (« ${sel.join()} »), Suppr vide le plan, Ctrl + Z le remet`);
-  if (!good) { BAD++; if (errors.length) console.log('  erreurs console :', errors.slice(0, 5)); }
+  const good = p.split('_').length === 4 && sel === '4 pièces' && empty === '' && await plan() === p && !errors.length;
+  console.log((good ? '✓' : '✗') + ` Plans de bunker : Ctrl + A (« ${sel} »), Suppr vide le plan, Ctrl + Z le remet`);
+  if (!good || !multi) { BAD++; if (errors.length) console.log('  erreurs console :', errors.slice(0, 5)); }
 }, []);
 
 /* ---------- barre violette en haut du site : évènement Discord en cours ou dans les 24 h (jamais ceux ajoutés sur le site) ; clic : sa fiche ---------- */
