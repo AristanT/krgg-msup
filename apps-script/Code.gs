@@ -857,7 +857,13 @@ function roleAsk_(u, req) {
   return locked_(function () {
     dirty_('DM');
     delete u.games;
-    if (games_(u)[g] === 'no') sheet_('Demandes').appendRow([new Date(), u.email, safe_(u.pseudo), g, 'attente', '', '']);
+    if (games_(u)[g] === 'no') {
+      const sh = sheet_('Demandes'), v = [new Date(), u.email, safe_(u.pseudo), g, 'attente', '', ''];
+      let row = 0; // demande annulee par la personne : sa ligne ressert, demander et annuler en boucle ne remplit pas l'onglet
+      rows_('Demandes').forEach(function (r, i) { if (r[4] === 'annule' && r[3] === g && String(r[1]).toLowerCase() === u.email) row = i + 2; });
+      if (row) sh.getRange(row, 1, 1, v.length).setValues([v]);
+      else sh.appendRow(v);
+    }
     delete u.games;
     return pub_(u);
   });
@@ -993,7 +999,7 @@ function membres_(g) {
 function annId_() { return String(getConfig_('annonces') || '').replace(/\D/g, ''); }
 function annonces_(id, g) {
   if (!id) return null;
-  const k = 'dc_ann_' + id;
+  const k = 'dc_ann_' + (g || 'guilde') + '_' + id; // un salon choisi pour deux pages : droits verifies pour chacune
   let hit = null;
   try { hit = JSON.parse(cacheGet1_(k) || 'null'); } catch (e) { hit = null; }
   if (hit) return hit;

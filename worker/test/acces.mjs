@@ -114,6 +114,9 @@ eq(A(3004, 'roleDone', { game: 'minecraft', id: q.asks[0].id, ok: true }).asks, 
 eq([A(3001, 'boot').user.games.minecraft, feuille('Demandes').rows[1][4], feuille('Demandes').rows[1][6]], ['member', 'fait', 'd:3001' && ''], 'page ouverte tout de suite pour la personne, demande fermée dans le Sheet');
 A(3001, 'roleAsk', { game: 'elite' }); A(3001, 'roleAsk', { game: 'wow' }); min(2);
 eq(A(3001, 'roleCancel', { game: 'elite' }).games.elite, 'no', 'demande annulée par la personne');
+for (let i = 0; i < 4; i++) { A(3001, 'roleAsk', { game: 'elite' }); A(3001, 'roleCancel', { game: 'elite' }); }
+eq(feuille('Demandes').rows.filter(r => r[1] === 'd:3001' && r[3] === 'elite').map(r => r[4]), ['annule'], 'demander et annuler en boucle : une seule ligne dans le Sheet');
+eq([A(3001, 'roleAsk', { game: 'elite' }).games.elite, A(3001, 'roleCancel', { game: 'elite' }).games.elite], ['asked', 'no'], 'redemandé après une annulation, puis annulé');
 eq(A(3003, 'roleDone', { game: 'wow', id: idDe('Nom 3001'), ok: false }).asks, [], 'demande refusée par l’admin du jeu');
 eq(relu(3001).games.wow, 'refused', 'refus visible'); eq(A(3001, 'roleAsk', { game: 'wow' }).games.wow, 'refused', 'pas de nouvelle demande pendant 7 jours');
 jours(8); eq(relu(3001).games.wow, 'no', '8 jours après : il peut redemander');
@@ -177,6 +180,12 @@ eq([A(3004, 'jeuAdmin', { game: 'minecraft' }).chans.map(c => c.id), A(3004, 'je
 A(3004, 'jeuSave', { game: 'minecraft', t: '', l: [], ann: '56' });
 q = A(3002, 'jeu', { game: 'minecraft' });
 eq([q.ann.l.map(x => [x.t, x.g]), q.members.l], [[['Nouveau spawn', 'minecraft']], [['Mira', 0], ['Nom 3002', 0]]], 'accueil de Minecraft : son annonce, ses membres (sans les bots)');
+// même salon pour l'accueil de la guilde et pour Minecraft, puis fermé à ceux qui n'ont pas Minecraft
+A(3004, 'jeuSave', { game: 'minecraft', t: '', l: [], ann: '54' }); D.salons[4].permission_overwrites = D.salons.find(c => c.id === '56').permission_overwrites; min(61);
+eq([A(3002, 'jeu', { game: 'minecraft' }).ann.l.length, A(3001, 'guilde').ann.l], [3, []], 'salon commun devenu privé à Minecraft : ses membres le lisent, l’accueil de la guilde non');
+D.salons[4].permission_overwrites = [{ id: G0, type: 0, allow: '0', deny: '2048' }]; min(61); A(3002, 'jeu', { game: 'minecraft' });
+eq(A(3001, 'guilde').ann.l.map(x => x.g), ['minecraft', 'guilde', 'guilde'], 'salon commun : l’étiquette du jeu reste devinée sur l’accueil');
+A(3004, 'jeuSave', { game: 'minecraft', t: '', l: [], ann: '56' });
 eq(A(3003, 'jeu', { game: 'wow' }).members.l, [['Nom 3003', 1]], 'admin du jeu marqué'); eq(A(3001, 'jeu', { game: 'wow' }), 'forbidden', 'sans le rôle : page refusée');
 D.foule = 2300; const n1 = D.vus.length; jours(1);
 eq([A(3005 in SID ? 3005 : (entre(3005), 3005), 'jeu', { game: 'eco' }).members.l.length, D.vus.length - n1], [1151, 3], '2 300 personnes de plus : 3 lectures de 1 000 pour tous les jeux');
