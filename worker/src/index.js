@@ -12,6 +12,7 @@
 //                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
 //                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
 //                 { read: 'stock' } stockpiles, objectifs et types d'hexagone pour le bot Discord /stock (stockData_ de Code.gs)
+//                 { read: 'discord', path } membres du serveur ou annonces d'un salon, pour l'accueil et les pages des jeux (membres.js)
 //   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler), des Engine Rooms (menu
 //                 « Noter un plein », bouton Annuler) et des todolists (Valider, fenêtres de saisie, Annuler), transmis par le relais
 //                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js)
@@ -39,7 +40,7 @@ import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-e
 import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
 import { motCron, motInfo } from './salon-mot.js';
 import { annonce, orderCron, orderInfo } from './salon-order.js';
-import { guildRead } from './membres.js';
+import { guildRead, scriptRead } from './membres.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
@@ -54,8 +55,9 @@ export const V = 'etape-2';
 // 10 : todolist « Déplacer » créée depuis la fenêtre du train par tout membre (todoTrain, 22 décembre 2026) ;
 // 11 : membres du serveur Discord et leurs rôles, lus par le bot (guildRead, membres.js, 23 décembre 2026) ; 12 : pour le compte AristanT_ ;
 // 13 : farming d'urgence dans les todolists et leur salon Discord (27 décembre 2026) ;
-// 14 : nouvelle commande Facilities annoncée dans le salon « facilities » (salon-order.js, 29 décembre 2026)
-export const REV = 14;
+// 14 : nouvelle commande Facilities annoncée dans le salon « facilities » (salon-order.js, 29 décembre 2026) ;
+// 15 : membres du serveur et annonces d'un salon lus pour le script Google (scriptRead, membres.js, 30 décembre 2026)
+export const REV = 15;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -102,6 +104,7 @@ async function fromGoogle(env, req, now) {
   if (!keyOk(env, req.key)) throw E('forbidden');
   if (req.import) return importStep(env, req.import);
   if (req.read === 'stock') return readStock(env);
+  if (req.read === 'discord') return scriptRead(env, req.path);
   return google(env, req, now);
 }
 

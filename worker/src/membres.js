@@ -26,12 +26,24 @@ const READ = {
   }
 };
 
-export async function guildRead(env, c, p) {
-  if (await sha256(c.u.email) !== String(env.GUILD_READER || READER)) throw E('forbidden');
-  if (!Object.prototype.hasOwnProperty.call(READ, p.what)) throw E('unknown_action');
-  const path = '/guilds/' + GUILD + READ[p.what](p);
+// lectures demandées par le script Google pour le site (adresse /google, clé LOGI_KEY, { read: 'discord', path }) : membres du serveur
+// (membres_ de Code.gs, liste des membres d'un jeu) et derniers messages d'un salon (annonces_) ; rien d'autre. Rendues telles quelles aussi
+const LIRE = [new RegExp(`^/guilds/${GUILD}/members\\?limit=1000&after=\\d{1,20}$`), /^\/channels\/\d{5,25}\/messages\?limit=\d{1,2}$/];
+export async function scriptRead(env, path) {
+  path = String(path || '');
+  if (!LIRE.some(r => r.test(path))) throw E('unknown_action');
+  return lire(env, path);
+}
+
+async function lire(env, path) {
   if (!String(env.DISCORD_BOT_TOKEN || '').trim()) throw E('discord_down');
   const r = await dc(env, runOf(3), 'GET', path);
   if (!r.ok) throw E(r.status === 403 ? 'discord_denied' : 'discord_down');
   return raw(await r.text());
+}
+
+export async function guildRead(env, c, p) {
+  if (await sha256(c.u.email) !== String(env.GUILD_READER || READER)) throw E('forbidden');
+  if (!Object.prototype.hasOwnProperty.call(READ, p.what)) throw E('unknown_action');
+  return lire(env, '/guilds/' + GUILD + READ[p.what](p));
 }

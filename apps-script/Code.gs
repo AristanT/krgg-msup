@@ -5,7 +5,8 @@
    Commandes Discord /stock et /tech : partie « Bot Discord » plus bas (relais Cloudflare outils/discord-relay.js, cle DISCORD_RELAY_KEY).
    Stockpiles, todolists et commandes Facilities : sur Cloudflare (Worker krgg-api), partie « Logistique (Cloudflare) » plus bas (cle LOGI_KEY). */
 
-/* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read : la fiche de membre du serveur KRGG
+/* ---------- Discord : application « KRGG HOME ». Connexion avec identify + guilds.members.read, ouverte a tout le serveur KRGG depuis le
+   30 decembre 2026 (acces a chaque jeu : partie « Jeux de la guilde ») : la fiche de membre du serveur
    (nom, photo, roles, arrivee) est lue avec le jeton de la personne, car Discord bloque le bot quand il appelle depuis Apps Script (code 40333).
    Le bot, facultatif, sert aux noms et couleurs des roles et aux evenements du serveur (page Evenements). S'il est bloque, il passe par
    le relais facultatif DISCORD_RELAY (Cloudflare Worker, outils/discord-relay.js). ---------- */
@@ -16,28 +17,36 @@ const DC_OWNER = '882630896421863524';                      // proprietaire de l
 // dans ce depot public ; en ajouter un : une empreinte de plus dans la liste
 const DC_OWNERS_SHA = ['cf17ad6c4657d8fa2376b30a9517de7324bae69ea2db280762f8675a6f090563'];
 const DC_GM = '1447590671874658365';                        // role Discord Foxhole GM : etiquette GAME MASTER a cote du nom, page Admin
-const DC_REDIRECT = 'https://aristant.github.io/krgg-msup/';
+// adresses du site acceptees a la connexion (les memes que dans le portail Discord > OAuth2 > Redirects) ; la premiere connexion depuis une autre
+// adresse que la premiere devient l'adresse du site (site_ : liens et images des messages Discord), rien a recoller ici
+const DC_REDIRECTS = ['https://aristant.github.io/krgg-msup/', 'https://home.krgg.wiki/'];
 const DC_API = 'https://discord.com/api/v10';
-// grades Foxhole, du plus haut au plus bas : il en faut un pour demander l'acces (nom de secours si Discord ne repond pas)
+// grades Foxhole, du plus haut au plus bas : il en faut un pour entrer sur la partie Foxhole (nom de secours si Discord ne repond pas)
 const DC_RANKS = [
   ['1447590671874658365', 'Foxhole GM ⁂'], ['816614320217260072', 'Officer FOX ✬'], ['880522838237384744', 'Adjudant-chef ≣'],
   ['880533926651789362', 'Adjudant ∷'], ['880533926538510366', 'Sergent-chef ≡'], ['815568617718415412', 'Sergent ⊟'],
   ['880533927314456607', 'Caporal-chef ◉'], ['880541370920620112', 'Caporal ◎'], ['844969020418687017', '1er classe ⊙']
 ];
-// admins de l'appli d'office : admin, modo, Foxhole GM, Officer FOX
+// admins de Foxhole d'office : admin, modo, Foxhole GM, Officer FOX
 const DC_ADMINS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];
+// admins de tout le site (page Admin du site, tous les jeux, comptes bloques) : admin et modo, avec les proprietaires
+const DC_SITE = ['1063679626884436050', '1447590668083003493'];
 const DC_NAMES = { '1063679626884436050': 'Admin', '1447590668083003493': 'Modo' }; // noms de secours (le reste : DC_RANKS)
 const DC_SYNC = 30 * 6e4;                                   // profil Discord relu au plus toutes les 30 min (action me, appelee en arriere-plan par le site)
 const DC_SYNC_MAX = 2 * 36e5;                               // autres actions : profil relu seulement s'il date de plus de 2 h (le site n'attend pas Discord)
+const DC_SYNC_NOW = 6e4;                                    // bouton « J'ai recu le role » (me avec now) : profil relu s'il date de plus d'une minute
 const SESSION_DAYS = 30;
 const SESSION_MAX = 6;                                      // sessions gardees par compte (appareils connectes) : a la connexion suivante, les plus anciennes sont fermees
+const PROPS_MAX = 430000, PROPS_KEEP = 380000;              // taille des proprietes du script (Google : 500 Ko) : au-dela, les sessions les plus anciennes sont fermees a la connexion suivante
 const SID_RE = /^[0-9a-f]{64}$/;                            // session : 64 chiffres hexadecimaux (login_) ; autre chose : refusee sans rien lire
 const SEC_V = 1;                                            // 1 : corrections de l'audit du 19 decembre 2026 (sessions, identifiant du compte dans me) ; rendu par doGet
 const MSUP_V = 2;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; 2 : noms de la carte places sans se chevaucher (22 decembre 2026) ; rendu par doGet, et changer ce nombre fait redessiner toutes les cartes
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 const ADM_V = 1;                                            // page Admin, 1 : plusieurs proprietaires et etiquette GAME MASTER (28 decembre 2026) ; rendu par doGet
+const GUILDE_V = 1;                                         // site de toute la guilde, 1 : acces par jeu, demandes de role, admin du site (30 decembre 2026) ; rendu par doGet (gui)
 const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
-/* Cache (CacheService) : session, Utilisateurs, Config, liste des structures, releves tech, tiers de l'arbre tech, evenements, mot du jour.
+/* Cache (CacheService) : session, Utilisateurs, Config, demandes de role, liste des structures, releves tech, tiers de l'arbre tech, evenements,
+   mot du jour ; a part, sans passer par le Sheet : roles, salons, membres et annonces du serveur Discord (dc_...).
    Toute ecriture vide la partie du cache qu'elle touche. Modification faite a la main dans le Sheet : cache vide tout seul (onEdit). */
 const CACHE_TTL = 600;                                      // 10 min
 const CACHE_PART = 30000;                                   // caracteres par morceau (CacheService : 100 Ko par cle)
@@ -45,6 +54,7 @@ const CACHE_MAX = 40;                                       // morceaux au plus 
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const LINKS = ['townhall', 'relic', 'safehouse']; // batiments de la carte de guerre suivis par les membres
 const MAKE = ['tunnel', 'bunker', 'encampment']; // structures qu'un membre pose a la main sur la carte
+// statut sur Foxhole (colonne role) ; refused (demande refusee) et left (a quitte le serveur) comptent comme pending ; blocked : ferme sur tout le site
 const ROLES = ['admin', 'member', 'pending', 'blocked'];
 const HEAD = {
   Structures: ['id', 'type', 'nom', 'note', 'region', 'x', 'y', 'msup', 'conso', 'maj_le', 'maj_par', 'cree_le', 'cree_par', 'portee', 'cle_api'],
@@ -55,7 +65,8 @@ const HEAD = {
   Tech: ['id', 'date', 'compte', 'pseudo', 'arbre', 'tier', 'pct', 'px_avances', 'px_carre', 'guerre'],
   TechTiers: ['guerre', 'arbre', 'tier', 'techs', 'compte', 'pseudo', 'date', 'proto'],
   Evenements: ['id', 'source', 'titre', 'description', 'type', 'debut', 'fin', 'lieu', 'salon', 'statut', 'interesses', 'image', 'lien', 'repetition',
-    'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par'],
+    'cree_le', 'cree_par', 'createur', 'maj_le', 'maj_par', 'jeu', 'vue'],
+  Demandes: ['date', 'compte', 'pseudo', 'jeu', 'etat', 'traite_le', 'traite_par'],
   Mots: ['jour', 'Foxhole FR', 'Foxhole EN', 'Foxhole 中文', 'Foxhole pinyin', 'Normal FR', 'Normal EN', 'Normal 中文', 'Normal pinyin'],
   MotsScores: ['date', 'compte', 'pseudo', 'mode', 'jour', 'langue', 'essais', 'points', 'mots']
 };
@@ -91,9 +102,9 @@ function setup() {
 /* ---------- Points d'entree ---------- */
 function doGet(e) {
   // logi : version de la partie logistique (LOGI_V), sec : niveau des corrections de securite (SEC_V), msup : version du message Discord des MSUP
-  // (MSUP_V), mot : version du mot du jour (MOT_V), adm : version de la page Admin (ADM_V), pour verifier d'un simple GET que la version publiee
-  // est la bonne
-  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V }, sec: SEC_V, msup: MSUP_V, mot: MOT_V, adm: ADM_V };
+  // (MSUP_V), mot : version du mot du jour (MOT_V), adm : version de la page Admin (ADM_V), gui : version du site de la guilde (GUILDE_V), pour
+  // verifier d'un simple GET que la version publiee est la bonne
+  const out = { ok: true, data: 'KRGG HOME API', logi: { v: LOGI_V }, sec: SEC_V, msup: MSUP_V, mot: MOT_V, adm: ADM_V, gui: GUILDE_V };
   if (e && e.parameter && e.parameter.mots) out.mots = motsRemplir_().length; // ?mots=1 : onglet Mots rempli s'il est vide, et son nombre de lignes
   return json_(out);
 }
@@ -119,7 +130,7 @@ function onEdit() {
 // tout le cache vide (peut aussi etre lance a la main depuis l'editeur)
 function viderCache() {
   const all = [];
-  ['U', 'C', 'L', 'TK', 'TT', 'EV', 'ES', 'MT', 'MO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
+  ['U', 'C', 'DM', 'L', 'TK', 'TT', 'EV', 'ES', 'MT', 'MO'].forEach(function (k) { cacheKeys_(k).forEach(function (x) { all.push(x); }); });
   cache_().removeAll(all);
 }
 
@@ -135,13 +146,19 @@ function route_(req) {
   if (a === 'motVeille') return motVeille_(req); // annonce Discord du mot du jour (meme Worker, meme cle, sans session)
   prefetch_(req.session, a);
   // me : appele par le site en arriere-plan (demarrage puis toutes les 30 min) : profil Discord relu, « vu le » mis a jour ;
+  // now : bouton « J'ai recu le role », profil relu tout de suite ;
   // id : identifiant opaque et stable du compte (meme que la vue admin), pour l'outil Intel (auteur d'un groupe)
-  const u = auth_(req.session, a === 'me' ? DC_SYNC : DC_SYNC_MAX);
+  const u = auth_(req.session, a === 'me' ? (req.now ? DC_SYNC_NOW : DC_SYNC) : DC_SYNC_MAX);
   if (a === 'me') { touch_(u); const me = pub_(u); me.id = uid_(u.email); return me; }
-  // boot : demarrage du site, utilisateur et liste en un seul appel
-  if (a === 'boot') return { user: pub_(u), list: u.role === 'member' || u.role === 'admin' ? list_(u, req) : null, api: API_V };
+  // boot : demarrage du site, utilisateur et liste (carte Foxhole) en un seul appel
+  if (a === 'boot') return { user: pub_(u), list: fox_(u) ? list_(u, req) : null, api: API_V };
   if (a === 'logout') { dropSession_(req.session); return true; }
-  if (u.role !== 'member' && u.role !== 'admin') throw new Error('forbidden');
+  // ouvert a tout compte du serveur Discord ; chaque fonction regarde les jeux du compte
+  if (GUILDE_RE.test(String(a))) return guildeRoute_(u, a, req);
+  if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site
+  if (String(a).indexOf('mot') === 0) return mot_(u, a, req);     // mot du jour : mots, parties finies et classement
+  // la suite : partie Foxhole, membres valides
+  if (!fox_(u)) throw new Error('forbidden');
   if (LOGI_RE.test(String(a))) return logiForward_(req); // logistique : sur Cloudflare ; appel d'un ancien site garde par un navigateur, transmis
   if (a === 'list') return list_(u, req);
   if (a === 'update') return update_(u, req);
@@ -153,12 +170,10 @@ function route_(req) {
   if (a === 'move') return move_(u, req);
   if (a === 'delete') return delete_(u, req);
   if (String(a).indexOf('tech') === 0) return tech_(u, a, req);   // scanner tech : releves partages et arbre de la guerre, tout membre enregistre
-  if (String(a).indexOf('event') === 0) return event_(u, a, req); // evenements : Discord (bot) et site, tout membre en ajoute
-  if (String(a).indexOf('mot') === 0) return mot_(u, a, req);     // mot du jour : mots, parties finies et classement, tout membre joue
   if (a === 'botFocus') return botFocusGet_();                     // objets mis en avant : lus par tout membre (statistiques des stockpiles), modifies par les admins
   if (u.role !== 'admin') throw new Error('forbidden');
   switch (a) {
-    case 'users': return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; }).map(function (x) { return adminUser_(x, u); });
+    case 'users': return users_(u);
     case 'setRole': return logiAfter_(setRole_(u, req));
     case 'pointCreate': return pointCreate_(u, req);
     case 'pointEdit': return pointEdit_(u, req);
@@ -172,19 +187,19 @@ function route_(req) {
 }
 
 /* ---------- Connexion / sessions ---------- */
-// le site renvoie le code donne par Discord : jeton de la personne -> compte Discord -> fiche de membre du serveur KRGG
+// le site renvoie le code donne par Discord : jeton de la personne -> compte Discord -> fiche de membre du serveur KRGG (elle suffit pour entrer) ;
+// uri : adresse du site d'ou vient la personne (DC_REDIRECTS)
 function login_(req) {
-  const code = str_(req.code, 6, 200);
+  const code = str_(req.code, 6, 200), uri = DC_REDIRECTS[Math.max(0, DC_REDIRECTS.indexOf(String(req.uri || '')))];
   const secret = dcSecret_();
   if (!secret) throw new Error('discord_props');
-  const tk = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + secret, form: { grant_type: 'authorization_code', code: code, redirect_uri: DC_REDIRECT } });
+  const tk = dcFetch_('https://discord.com/api/oauth2/token', { method: 'post', basic: DC_CLIENT_ID + ':' + secret, form: { grant_type: 'authorization_code', code: code, redirect_uri: uri } });
   if (!tk.code || tk.code >= 500 || tk.code === 429) throw new Error('discord_down');
   if (tk.code !== 200 || !tk.json || !tk.json.access_token) throw new Error('auth');
   const rd = dcRead_(tk.json.access_token);
   const id = String(rd.me.id), own = isOwner_('d:' + id);
   let pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
   if (!pr && !own) throw new Error('not_member');
-  if (!own && !dcAllowed_(pr.roles)) throw new Error('no_role');
   if (!pr) pr = dcBasic_(rd.me);
   dcTokSave_(id, tk.json);
   return locked_(function () {
@@ -203,6 +218,7 @@ function login_(req) {
     const raw = JSON.stringify({ e: key, x: Date.now() + SESSION_DAYS * 864e5 });
     props_().setProperty('s_' + sid, raw);
     try { cache_().put('s_' + sid, raw, 21600); } catch (e) { /* relue dans les proprietes */ }
+    if (uri !== DC_REDIRECTS[0] && getConfig_('site') !== uri) setConfig_('site', uri); // le site a change d'adresse
     return { session: sid, user: pub_(u) };
   });
 }
@@ -238,19 +254,24 @@ function dropSession_(sid) {
 }
 
 // a chaque connexion : sessions expirees effacees ; email : compte qui se connecte, ses sessions les plus anciennes sont fermees
-// pour qu'il n'en garde pas plus de SESSION_MAX avec la nouvelle (les proprietes du script ont une taille limitee)
+// pour qu'il n'en garde pas plus de SESSION_MAX avec la nouvelle ; proprietes du script presque pleines (PROPS_MAX) : les sessions les plus
+// anciennes de tout le monde sont fermees jusqu'a PROPS_KEEP (se reconnecter prend un clic)
 function purgeSessions_(email) {
   const p = props_();
   const all = p.getProperties();
-  const now = Date.now(), gone = [], mine = [];
+  const now = Date.now(), gone = [], mine = [], rest = [];
+  let size = 0;
+  const drop = function (k) { p.deleteProperty(k); gone.push(k); size -= k.length + String(all[k]).length; };
   Object.keys(all).forEach(function (k) {
+    size += k.length + String(all[k]).length;
     if (k.indexOf('s_') !== 0) return;
     let s = null;
     try { s = JSON.parse(all[k]); } catch (e) { s = null; }
-    if (!s || s.x < now) { p.deleteProperty(k); gone.push(k); return; }
-    if (email && s.e === email) mine.push([k, Number(s.x) || 0]);
+    if (!s || s.x < now) { drop(k); return; }
+    (email && s.e === email ? mine : rest).push([k, Number(s.x) || 0]);
   });
-  mine.sort(function (a, b) { return b[1] - a[1]; }).slice(SESSION_MAX - 1).forEach(function (m) { p.deleteProperty(m[0]); gone.push(m[0]); });
+  mine.sort(function (a, b) { return b[1] - a[1]; }).slice(SESSION_MAX - 1).forEach(function (m) { drop(m[0]); });
+  if (size > PROPS_MAX) rest.sort(function (a, b) { return a[1] - b[1]; }).some(function (m) { drop(m[0]); return size <= PROPS_KEEP; });
   if (gone.length) { try { cache_().removeAll(gone); } catch (e) { /* expire tout seul */ } }
 }
 
@@ -296,19 +317,28 @@ function userObj_(r, row) {
   let roles = [];
   try { roles = JSON.parse(String(r[8] || '[]')); } catch (e) { roles = []; }
   if (!Array.isArray(roles)) roles = [];
-  // role de l'appli : proprietaire toujours admin ; bloque ; admin d'office par un role Discord (admin, modo, GM, officier) ;
-  // sinon le role choisi dans Admin (admin a la main, membre, en attente)
+  // role : statut sur Foxhole ; proprietaire toujours admin ; bloque (tout le site) ; admin d'office par un role Discord (admin, modo, GM, officier) ;
+  // sinon le role choisi dans Admin (admin a la main, membre, en attente) ; refused : demande refusee, left : a quitte le serveur
   const stored = ROLES.indexOf(r[2]) >= 0 ? r[2] : 'pending';
   const role = email && isOwner_(email) ? 'admin' : stored === 'blocked' ? 'blocked' : dcAdmin_(roles.map(String)) ? 'admin' : stored;
   return {
     row: row, email: email, pseudo: String(r[1] || ''), role: role, createdAt: ms_(r[3]), lastSeen: ms_(r[4]),
     username: String(r[5] || ''), avatar: String(r[6] || ''), roles: roles.map(String),
-    joined: ms_(r[9]), dcreated: ms_(r[10]), sync: ms_(r[11])
+    joined: ms_(r[9]), dcreated: ms_(r[10]), sync: ms_(r[11]), refused: r[2] === 'refused', left: r[2] === 'left'
   };
 }
 
+// compte tel que le site le recoit ; site : admin de tout le site, games : acces a chaque jeu (games_)
 function pub_(u) {
-  return { pseudo: u.pseudo, role: u.role, avatar: u.avatar, rank: dcRank_(u.roles), createdAt: u.createdAt, lastSeen: u.lastSeen };
+  return { pseudo: u.pseudo, role: u.role, avatar: u.avatar, rank: dcRank_(u.roles), createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite_(u), games: games_(u) };
+}
+
+// comptes de la page Admin de Foxhole : membres, admins, et ceux qui ont un grade (en attente ou refuses) ; comptes bloques : admins du site seulement
+function users_(u) {
+  const site = isSite_(u);
+  return rows_('Utilisateurs').map(function (r, i) { return userObj_(r, i + 2); })
+    .filter(function (x) { return x.email && (x.role === 'blocked' ? site : x.role !== 'pending' || (!x.left && dcAllowed_(x.roles))); })
+    .map(function (x) { return adminUser_(x, u); });
 }
 
 /* Vue admin d'un utilisateur : jamais d'adresse e-mail ni d'identifiant Discord, un identifiant opaque a la place.
@@ -323,7 +353,7 @@ function adminUser_(t, me) {
     id: uid_(t.email), pseudo: t.pseudo, role: t.role, createdAt: t.createdAt, lastSeen: t.lastSeen, self: t.email === me.email,
     owner: isOwner_(t.email), gm: t.roles.indexOf(DC_GM) >= 0, // etiquettes a cote du nom : Proprietaire, GAME MASTER
     discord: t.email.indexOf('d:') === 0, username: t.username, avatar: t.avatar, rank: dcRank_(t.roles), roles: roles,
-    joined: t.joined, dcreated: t.dcreated, auto: dcAdmin_(t.roles)
+    joined: t.joined, dcreated: t.dcreated, auto: dcAdmin_(t.roles), refused: t.refused, site: isSite_(t)
   };
 }
 
@@ -401,7 +431,7 @@ function discordTest() {
       Logger.log('Info - evenements Discord relus a l\'ouverture de la page (toutes les 15 min au plus) : lancer evenementsSetup() pour les relire toutes les ' + EV_EVERY_MIN + ' min');
     }
   }
-  CacheService.getScriptCache().remove('dc_roles');
+  CacheService.getScriptCache().remove('dc_roles2');
   Logger.log('Fin du test : si tout est OK, reconnecte-toi sur le site.');
 }
 
@@ -497,22 +527,31 @@ function dcSnow_(id) {
   return Math.floor(Number(id) / 4194304) + 1420070400000;
 }
 
-// roles du serveur (nom, couleur, position), gardes 6 h
+// un droit Discord (bit : puissance de 2, 1024 au plus) dans un nombre de droits, qui arrive en texte parce qu'il est trop grand pour un nombre
+function dcBit_(v, bit) {
+  let r = 0;
+  String(v || '0').replace(/\d/g, function (d) { r = (r * 10 + Number(d)) % 2048; return d; });
+  return (r & bit) !== 0;
+}
+const DC_VOIR = 1024, DC_TOUT = 8; // voir un salon, administrateur
+
+// roles du serveur (n nom, c couleur, p position, v droits : 1 voit les salons, 2 administrateur), gardes 6 h
 let DC_ROLES_ = null;
 function dcRoles_() {
   if (DC_ROLES_) return DC_ROLES_;
-  const c = CacheService.getScriptCache(), hit = cacheGet1_('dc_roles');
+  const c = CacheService.getScriptCache(), hit = cacheGet1_('dc_roles2');
   if (hit) { try { DC_ROLES_ = JSON.parse(hit); return DC_ROLES_; } catch (e) { DC_ROLES_ = null; } }
   const m = {};
   const r = dcBotOn_() ? dcBotGet_('/guilds/' + DC_GUILD + '/roles') : { code: 0 };
   if (r.code === 200 && Array.isArray(r.json)) {
     r.json.forEach(function (x) {
       const col = Number((x.colors && x.colors.primary_color) || x.color || 0);
-      m[String(x.id)] = { n: String(x.name), c: col ? '#' + ('00000' + col.toString(16)).slice(-6) : '', p: Number(x.position) || 0 };
+      m[String(x.id)] = { n: String(x.name), c: col ? '#' + ('00000' + col.toString(16)).slice(-6) : '', p: Number(x.position) || 0,
+        v: (dcBit_(x.permissions, DC_VOIR) ? 1 : 0) + (dcBit_(x.permissions, DC_TOUT) ? 2 : 0) };
     });
   }
   // sans bot (ou bot bloque) : noms par defaut, nouvel essai dans 1 h
-  c.put('dc_roles', JSON.stringify(m), Object.keys(m).length ? 21600 : 3600);
+  c.put('dc_roles2', JSON.stringify(m), Object.keys(m).length ? 21600 : 3600);
   DC_ROLES_ = m;
   return m;
 }
@@ -534,24 +573,28 @@ function dcAdmin_(roles) {
   return roles.some(function (r) { return DC_ADMINS.indexOf(r) >= 0; });
 }
 
-// enregistre le profil Discord ; role de l'appli : admin d'office avec un role admin / modo / GM / officier, sinon membre une fois valide
+// enregistre le profil Discord ; statut sur Foxhole : admin d'office avec un role admin / modo / GM / officier, sinon membre une fois valide ;
+// sans grade : plus d'acces a Foxhole (un admin devra revalider), le reste du site marche toujours
 function dcApply_(u, pr) {
   dirty_('U');
   const sh = sheet_('Utilisateurs'), raw = String(sh.getRange(u.row, 3).getValue());
   // le role choisi dans Admin est garde (admin a la main compris) ; un admin d'office par Discord est inscrit membre :
   // s'il perd ce role Discord, il reste membre sans repasser par la validation
-  let role = ROLES.indexOf(raw) >= 0 ? raw : 'pending';
-  if (role === 'pending' && dcAdmin_(pr.roles)) role = 'member';
+  let role = ROLES.indexOf(raw) >= 0 || raw === 'refused' ? raw : 'pending';
+  if (role !== 'blocked' && !dcAllowed_(pr.roles)) role = 'pending';
+  if ((role === 'pending' || role === 'refused') && dcAdmin_(pr.roles)) role = 'member';
   if (isOwner_(u.email)) role = 'admin';
   const rk = dcRank_(pr.roles);
   sh.getRange(u.row, 2, 1, 2).setValues([[safe_(pr.name || pr.username || '?'), role]]);
   sh.getRange(u.row, 6, 1, 7).setValues([[safe_(pr.username), pr.avatar, rk ? rk.n : '', JSON.stringify(pr.roles), pr.joined ? new Date(pr.joined) : '', pr.created ? new Date(pr.created) : '', new Date()]]);
   NAMES_ = null;
-  return getUser_(u.email);
+  const out = getUser_(u.email);
+  demandesFaites_(out);
+  return out;
 }
 
-// profil relu au plus toutes les 30 min (max : DC_SYNC pour me, DC_SYNC_MAX pour le reste) : grade et photo a jour ;
-// acces retire si la personne quitte le serveur ou perd son grade
+// profil relu au plus toutes les 30 min (max : DC_SYNC pour me, DC_SYNC_MAX pour le reste) : roles et photo a jour ;
+// acces retire si la personne quitte le serveur ; un role de jeu perdu ferme seulement la page de ce jeu
 function dcFresh_(u, max) {
   if (Date.now() - u.sync < max) return u;
   const id = u.email.slice(2), own = isOwner_(u.email), P = props_();
@@ -576,20 +619,20 @@ function dcFresh_(u, max) {
     return u;
   }
   const pr = rd.m ? dcProfile_(id, rd.me, rd.m) : null;
-  if (!own && (!pr || !dcAllowed_(pr.roles))) {
+  if (!own && !pr) {
     locked_(function () {
       dirty_('U');
       const f = getUser_(u.email);
       const sh = sheet_('Utilisateurs');
       if (f) {
-        if (f.role !== 'blocked') sh.getRange(f.row, 3).setValue('pending'); // un admin devra le revalider
-        if (pr) sh.getRange(f.row, 9).setValue(JSON.stringify(pr.roles));
+        if (f.role !== 'blocked') sh.getRange(f.row, 3).setValue('left'); // s'il revient, un admin devra le revalider sur Foxhole
+        sh.getRange(f.row, 9).setValue('[]');
         sh.getRange(f.row, 12).setValue(new Date());
       }
       killSessions_(u.email);
       P.deleteProperty('dt_' + id);
     });
-    throw new Error(pr ? 'no_role' : 'not_member');
+    throw new Error('not_member');
   }
   return locked_(function () {
     dirty_('U');
@@ -621,9 +664,10 @@ function target_(req) {
   return null;
 }
 
-// valider (membre ou admin), changer le role ou bloquer ; les admins d'office par un role Discord se gerent sur Discord
+// Foxhole : valider (membre ou admin), changer le role, refuser ou retirer l'acces (refused) ; les admins d'office par un role Discord se gerent sur
+// Discord. blocked ferme tout le site : admins du site ; demande par un admin de Foxhole (ancienne version du site) : refused
 function setRole_(u, req) {
-  if (['member', 'admin', 'blocked'].indexOf(req.role) < 0) throw new Error('invalid_text');
+  if (['member', 'admin', 'refused', 'blocked'].indexOf(req.role) < 0) throw new Error('invalid_text');
   return locked_(function () {
     dirty_('U');
     const t = target_(req);
@@ -631,11 +675,427 @@ function setRole_(u, req) {
     if (t.email === u.email) throw new Error('self');
     if (isOwner_(t.email)) throw new Error('owner');
     if (dcAdmin_(t.roles)) throw new Error('auto_admin');
-    sheet_('Utilisateurs').getRange(t.row, 3).setValue(req.role);
-    if (req.role === 'blocked') killSessions_(t.email);
-    t.role = req.role;
+    const site = isSite_(u), role = req.role === 'blocked' && !site ? 'refused' : req.role;
+    if (t.role === 'blocked' && !site) throw new Error('forbidden');
+    sheet_('Utilisateurs').getRange(t.row, 3).setValue(role);
+    if (role === 'blocked') killSessions_(t.email);
+    t.role = role === 'refused' ? 'pending' : role;
+    t.refused = role === 'refused';
     return adminUser_(t, u);
   });
+}
+
+/* ---------- Jeux de la guilde : acces, demandes de role, admins, annonces (30 decembre 2026) ----------
+   KRGG HOME est ouvert a tout le serveur Discord (accueil, evenements, mot du jour) ; la page de chaque jeu, a ceux qui en ont le role.
+   - Foxhole : un grade (DC_RANKS), puis la validation d'un admin de Foxhole : le role du compte (onglet Utilisateurs), comme avant.
+   - Autres jeux : roles Discord d'acces (r), roles et comptes admins du jeu (a, p), page ouverte ou « Bientot » (s), choisis dans l'admin du site ;
+     texte, liens et salon des annonces de la page d'accueil du jeu (t, l, n), choisis dans l'admin du jeu ; gardes dans l'onglet Config (cle « jeux », JSON). Au depart, les roles sont retrouves par leur nom
+     (JEUX_NOMS) des que le bot donne la liste des roles du serveur, puis gardes : un role renomme sur Discord marche toujours.
+   - Admins : du site (isSite_ : proprietaires, roles Admin et Modo), de tous les jeux et des comptes ; d'un jeu, de sa page et de ses demandes.
+   Demandes de role (onglet Demandes) : bouton « Demander le role » du site. Un admin du jeu donne le role sur Discord puis le confirme ici : le profil
+   de la personne est relu tout de suite. Une demande se ferme aussi toute seule quand la personne a le role.
+   Membres d'un jeu et annonces : lus sur Discord par le bot, a travers le Worker krgg-api (logiPost_, read « discord », cle LOGI_KEY). */
+const GUILDE_RE = /^(guilde|jeu|role|site)([A-Z]|$)/;
+const JEUX = ['foxhole', 'minecraft', 'wow', 'elite', 'dune', 'eco', 'arma', 'sc'];
+const JEUX_BIENTOT = ['arma', 'sc'];                        // pages fermees tant qu'un admin du site ne les ouvre pas
+// noms des roles sur le serveur, en minuscules, sans accents ni signes (nomNu_) : acces, puis admins du jeu
+const JEUX_NOMS = {
+  minecraft: [['minecraft']], wow: [['wowmember', 'krggwow'], ['wowoffi']], elite: [['elitedangerous']], dune: [['dune', 'duneawakening', 'duneawekening']],
+  eco: [['eco']], arma: [['arma', 'arma3', 'armaiii']], sc: [['starcitizen']]
+};
+const DEMANDE_REFUS = 7 * 864e5;                            // demande refusee : la personne peut redemander apres 7 jours
+const MEMBRES_TTL = 21600;                                  // membres d'un jeu relus sur Discord toutes les 6 h
+const ANN_N = 3;                                            // annonces Discord montrees sur l'accueil et sur la page d'un jeu
+// jeu dont parle un evenement ou une annonce : mots cherches dans le nom du salon et de sa categorie, puis dans le texte (sans accents)
+const JEUX_MOTS = [
+  ['foxhole', /\b(foxhole|fox|wardens?|colonials?)\b/, /\b(foxhole|wardens?)\b/], ['minecraft', /\b(minecraft|mc)\b/, /\bminecraft\b/],
+  ['wow', /\b(wow|warcraft|azeroth)\b/, /\b(wow|warcraft|azeroth)\b/], ['elite', /\belite\b/, /\belite dangerous\b/],
+  ['dune', /\b(dune|arrakis)\b/, /\b(dune|arrakis)\b/], ['eco', /\beco\b/, /\beco\b/], ['arma', /\barma ?(3|iii)?\b/, /\barma ?(3|iii)?\b/],
+  ['sc', /\bstar ?citizen\b/, /\bstar ?citizen\b/]
+];
+
+function guildeRoute_(u, a, req) {
+  switch (a) {
+    case 'guilde': return guilde_(u);           // accueil : annonces et demandes en attente
+    case 'jeu': return jeu_(u, req);            // accueil d'un jeu : texte, liens, annonces, membres
+    case 'jeuAdmin': return jeuAdmin_(u, req);  // admin d'un jeu : demandes de role, texte, liens, salon des annonces
+    case 'jeuSave': return jeuSave_(u, req);
+    case 'roleAsk': return roleAsk_(u, req);
+    case 'roleCancel': return roleCancel_(u, req);
+    case 'roleDone': return roleDone_(u, req);
+  }
+  if (!isSite_(u)) throw new Error('forbidden');
+  switch (a) {
+    case 'siteAdmin': return siteAdmin_(u);
+    case 'siteSave': return siteSave_(u, req);   // roles et admins d'un jeu, page ouverte ou non
+    case 'siteAnn': return siteAnn_(u, req);     // salon des annonces
+    case 'siteBlock': return siteBlock_(u, req); // compte ferme ou rouvert sur tout le site
+  }
+  throw new Error('unknown_action');
+}
+
+// membre valide de la partie Foxhole
+function fox_(u) { return u.role === 'member' || u.role === 'admin'; }
+// admin de tout le site
+function isSite_(u) { return u.role !== 'blocked' && (isOwner_(u.email) || aRole_(u, DC_SITE)); }
+function aRole_(u, L) { return u.roles.some(function (r) { return L.indexOf(r) >= 0; }); }
+function sansAccents_(s) {
+  s = String(s || '').toLowerCase();
+  try { s = s.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) { /* sans accents retires */ }
+  return s;
+}
+function nomNu_(s) { return sansAccents_(s).replace(/[^a-z0-9]/g, ''); }
+// lieu : noms du salon et de sa categorie ; texte : titre ou description ; '' : rien ne le dit
+function jeuDuTexte_(lieu, texte) {
+  const a = sansAccents_(lieu).replace(/_/g, ' '), b = sansAccents_(texte).replace(/_/g, ' ');
+  const x = JEUX_MOTS.filter(function (m) { return a && m[1].test(a); })[0] || JEUX_MOTS.filter(function (m) { return b && m[2].test(b); })[0];
+  return x ? x[0] : '';
+}
+
+// reglages de chaque jeu ; roles jamais choisis : retrouves par leur nom, puis gardes dans Config
+let JEUX_ = null;
+function jeux_() {
+  if (JEUX_) return JEUX_;
+  const lu = function () {
+    let c = null;
+    try { c = JSON.parse(String(getConfig_('jeux') || '{}')); } catch (e) { c = null; }
+    return c && typeof c === 'object' ? c : {};
+  };
+  const devine = function (c) {
+    const R = dcRoles_(), ids = Object.keys(R);
+    let n = 0;
+    JEUX.forEach(function (g) {
+      const N = JEUX_NOMS[g], x = c[g] || {};
+      if (!N) return;
+      ['r', 'a'].forEach(function (k, i) {
+        if (x[k] || !N[i]) return;
+        const L = ids.filter(function (id) { return N[i].indexOf(nomNu_(R[id].n)) >= 0; });
+        if (L.length) { x[k] = L; c[g] = x; n++; }
+      });
+    });
+    return n;
+  };
+  let c = lu();
+  if (devine(c)) {
+    try { locked_(function () { dirty_('C'); c = lu(); devine(c); setConfig_('jeux', JSON.stringify(c)); }); }
+    catch (e) { console.warn('Jeux : ' + e); } // verrou occupe : roles trouves quand meme pour cet appel, gardes au suivant
+  }
+  JEUX_ = {};
+  JEUX.forEach(function (g) {
+    const x = c[g] || {}, L = function (v) { return Array.isArray(v) ? v : []; };
+    JEUX_[g] = { s: g === 'foxhole' || (x.s === undefined ? JEUX_BIENTOT.indexOf(g) < 0 : !!x.s), r: L(x.r).map(String), a: L(x.a).map(String), p: L(x.p).map(String), t: String(x.t || ''), l: L(x.l),
+      n: String(x.n || '') };
+  });
+  return JEUX_;
+}
+// change les reglages d'un jeu (sous le verrou)
+function jeuxSet_(g, fn) {
+  dirty_('C');
+  JEUX_ = null;
+  jeux_(); // roles retrouves par leur nom gardes avant le changement
+  let c = {};
+  try { c = JSON.parse(String(getConfig_('jeux') || '{}')) || {}; } catch (e) { c = {}; }
+  c[g] = c[g] || {};
+  fn(c[g]);
+  const s = JSON.stringify(c);
+  if (s.length > 45000) throw new Error('invalid_text'); // une cellule du Sheet : 50 000 caracteres
+  setConfig_('jeux', s);
+  JEUX_ = null;
+}
+function jeuId_(v) {
+  const g = String(v || '');
+  if (JEUX.indexOf(g) < 0) throw new Error('invalid_text');
+  return g;
+}
+
+// acces d'un compte a chaque jeu : admin, member, wait (Foxhole : grade, attend la validation), asked (role demande), refused (demande refusee),
+// no (n'a pas le role), soon (page pas encore ouverte)
+function games_(u) {
+  if (u.games) return u.games;
+  const J = jeux_(), site = isSite_(u), D = demandes_().filter(function (d) { return d.c === u.email; }), out = {};
+  JEUX.forEach(function (g) {
+    const c = J[g], d = D.filter(function (x) { return x.g === g; })[0], sans = !d ? 'no' : d.s === 'attente' ? 'asked' : 'refused';
+    if (g === 'foxhole') out[g] = fox_(u) ? u.role : u.refused ? 'refused' : dcAllowed_(u.roles) ? 'wait' : sans;
+    else out[g] = !c.s ? 'soon' : site || aRole_(u, c.a) || c.p.indexOf(u.email) >= 0 ? 'admin' : aRole_(u, c.r) ? 'member' : sans;
+  });
+  u.games = out;
+  return out;
+}
+// a le jeu (page ouverte pour ce compte) ; en est admin
+function aJeu_(u, g) { const x = games_(u)[g]; return x === 'member' || x === 'admin'; }
+function adminJeu_(u, g) { return games_(u)[g] === 'admin'; }
+function mesJeux_(u, admin) { return JEUX.filter(function (g) { return admin ? adminJeu_(u, g) : aJeu_(u, g); }); }
+
+/* ---------- demandes de role ---------- */
+// en attente, ou refusees depuis moins de 7 jours : ligne, date, compte, pseudo, jeu, etat (attente, refuse ; fait et annule ne sont plus lus)
+function demandes_() {
+  return cached_('DM', function () {
+    const min = Date.now() - DEMANDE_REFUS;
+    return rows_('Demandes').map(function (r, i) {
+      return { row: i + 2, at: ms_(r[0]), c: String(r[1]).toLowerCase(), g: String(r[3]), s: String(r[4]), d: ms_(r[5]) };
+    }).filter(function (x) { return x.c && (x.s === 'attente' || (x.s === 'refuse' && x.d > min)); });
+  });
+}
+function demandeFin_(L, etat, par) {
+  const sh = sheet_('Demandes');
+  L.forEach(function (d) { sh.getRange(d.row, 5, 1, 3).setValues([[etat, new Date(), par || '']]); });
+}
+// profil relu : les demandes en attente dont la personne a maintenant le role sont faites (Foxhole : le grade, puis la validation)
+function demandesFaites_(u) {
+  if (!u || !demandes_().some(function (d) { return d.c === u.email && d.s === 'attente'; })) return;
+  locked_(function () {
+    dirty_('DM');
+    delete u.games;
+    const G = games_(u);
+    demandeFin_(demandes_().filter(function (d) { return d.c === u.email && d.s === 'attente' && ['wait', 'member', 'admin'].indexOf(G[d.g]) >= 0; }), 'fait');
+    delete u.games;
+  });
+}
+
+function roleAsk_(u, req) {
+  const g = jeuId_(req.game);
+  return locked_(function () {
+    dirty_('DM');
+    delete u.games;
+    if (games_(u)[g] === 'no') sheet_('Demandes').appendRow([new Date(), u.email, safe_(u.pseudo), g, 'attente', '', '']);
+    delete u.games;
+    return pub_(u);
+  });
+}
+function roleCancel_(u, req) {
+  const g = jeuId_(req.game);
+  return locked_(function () {
+    dirty_('DM');
+    demandeFin_(demandes_().filter(function (d) { return d.c === u.email && d.g === g && d.s === 'attente'; }), 'annule', u.email);
+    delete u.games;
+    return pub_(u);
+  });
+}
+// admin du jeu : role donne sur Discord (ok : le profil de la personne est relu, le role doit y etre) ou demande refusee
+function roleDone_(u, req) {
+  const g = jeuId_(req.game), ok = req.ok === true;
+  if (!adminJeu_(u, g)) throw new Error('forbidden');
+  const t = target_(req);
+  if (!t) throw new Error('not_found');
+  if (ok) {
+    let x = t;
+    try { x = dcFresh_(t, 0); } catch (e) { x = t; } // jeton de la personne perime ou Discord muet : on garde le profil deja lu
+    if (['wait', 'member', 'admin'].indexOf(games_(x)[g]) < 0) throw new Error('role_missing');
+  }
+  locked_(function () {
+    dirty_('DM');
+    demandeFin_(demandes_().filter(function (d) { return d.c === t.email && d.g === g && d.s === 'attente'; }), ok ? 'fait' : 'refuse', u.email);
+  });
+  return jeuAdmin_(u, req);
+}
+// demandes en attente d'un jeu, de la plus ancienne a la plus recente, avec la fiche de chaque personne
+function demandesDe_(u, g) {
+  return demandes_().filter(function (d) { return d.g === g && d.s === 'attente'; }).map(function (d) {
+    const t = getUser_(d.c);
+    if (!t || t.role === 'blocked' || t.left || games_(t)[g] !== 'asked') return null;
+    const x = adminUser_(t, u);
+    return { id: x.id, pseudo: x.pseudo, username: x.username, avatar: x.avatar, roles: x.roles, joined: x.joined, at: d.at };
+  }).filter(Boolean);
+}
+// nombre de demandes a traiter dans chaque jeu dont ce compte est admin (Foxhole : grades a valider compris)
+function aTraiter_(u) {
+  const out = {}, A = mesJeux_(u, true);
+  if (!A.length) return out;
+  A.forEach(function (g) { out[g] = 0; });
+  usersRows_().forEach(function (r, i) {
+    const x = userObj_(r, i + 2);
+    if (!x.email || x.role === 'blocked' || x.left) return;
+    const G = games_(x);
+    A.forEach(function (g) { if (G[g] === 'asked' || G[g] === 'wait') out[g]++; });
+  });
+  return out;
+}
+
+/* ---------- accueil, page et admin d'un jeu ---------- */
+function guilde_(u) {
+  return { now: Date.now(), ask: aTraiter_(u), ann: annPub_(annonces_(annId_(), null), isSite_(u)) };
+}
+
+function jeu_(u, req) {
+  const g = jeuId_(req.game);
+  if (!aJeu_(u, g)) throw new Error('forbidden');
+  const c = jeux_()[g];
+  return { game: g, t: c.t, l: c.l, ann: annPub_(annonces_(c.n, g), adminJeu_(u, g)), members: g === 'foxhole' ? null : membres_(g) };
+}
+
+function jeuAdmin_(u, req) {
+  const g = jeuId_(req.game);
+  if (!adminJeu_(u, g)) throw new Error('forbidden');
+  const c = jeux_()[g], R = dcRoles_(), F = DC_RANKS.map(function (x) { return x[0]; });
+  return {
+    game: g, t: c.t, l: c.l, ann: c.n, chans: salonsPour_(g), asks: demandesDe_(u, g),
+    roles: (g === 'foxhole' ? F : c.r).map(function (id) { const x = R[id] || {}, k = DC_RANKS[F.indexOf(id)]; return { n: x.n || (k && k[1]) || '?', c: x.c || '' }; })
+  };
+}
+
+// accueil d'un jeu : texte, liens ([nom, adresse https], 8 au plus) et salon des annonces, par un admin du jeu
+function jeuSave_(u, req) {
+  const g = jeuId_(req.game), t = str_(req.t, 0, 1500), l = Array.isArray(req.l) ? req.l : [], n = String(req.ann || '');
+  if (!adminJeu_(u, g)) throw new Error('forbidden');
+  if (l.length > 8 || (n && !salonsPour_(g).some(function (x) { return x.id === n; }))) throw new Error('invalid_text');
+  const L = l.map(function (x) {
+    const n = str_(x && x[0], 1, 40), h = str_(x && x[1], 9, 300);
+    if (!/^https:\/\/[^\s<>"']+$/i.test(h)) throw new Error('event_link');
+    return [n, h];
+  });
+  locked_(function () { jeuxSet_(g, function (c) { c.t = t; c.l = L; c.n = n; }); });
+  return jeuAdmin_(u, req);
+}
+
+// lecture Discord par le bot du Worker krgg-api (chemins autorises la-bas : membres du serveur, messages d'un salon)
+function dcWorker_(path) { return logiPost_({ key: logiKey_(), read: 'discord', path: path }); }
+
+/* Membres d'un jeu : ceux qui ont un de ses roles sur le serveur Discord, meme sans compte ici : { at, l: [[nom, 1 si admin du jeu], ...] }.
+   Le serveur entier est lu une fois (1 000 personnes par appel) pour tous les jeux, puis garde 6 h ; null si Discord ne repond pas. */
+function membres_(g) {
+  const k = 'dc_mb_' + g;
+  let hit = null;
+  try { hit = JSON.parse(cacheGet1_(k) || 'null'); } catch (e) { hit = null; }
+  if (hit) return hit.l ? hit : null;
+  const J = jeux_(), par = {}, c = cache_(), put = function (x, v, ttl) { try { c.put('dc_mb_' + x, JSON.stringify(v), ttl); } catch (e) { /* relu la prochaine fois */ } };
+  JEUX.forEach(function (x) { if (x !== 'foxhole' && J[x].s) par[x] = []; });
+  try {
+    let after = '0';
+    for (let n = 0; n < 6; n++) {
+      const M = dcWorker_('/guilds/' + DC_GUILD + '/members?limit=1000&after=' + after);
+      if (!Array.isArray(M)) throw new Error('membres');
+      M.forEach(function (m) {
+        const us = m.user || {}, r = (m.roles || []).map(String);
+        if (us.bot) return;
+        const nom = String(m.nick || us.global_name || us.username || '?').slice(0, 32), qui = { roles: r };
+        Object.keys(par).forEach(function (x) {
+          const adm = aRole_(qui, J[x].a) || J[x].p.indexOf('d:' + us.id) >= 0;
+          if (adm || aRole_(qui, J[x].r)) par[x].push([nom, adm ? 1 : 0]);
+        });
+      });
+      if (M.length < 1000) break;
+      after = String(M[M.length - 1].user.id);
+    }
+  } catch (e) {
+    console.warn('Membres Discord : ' + e);
+    put(g, { at: Date.now(), l: null }, 300);
+    return null;
+  }
+  const tri = function (a, b) { return b[1] - a[1] || nomNu_(a[0]).localeCompare(nomNu_(b[0])); };
+  Object.keys(par).forEach(function (x) { par[x] = { at: Date.now(), l: par[x].sort(tri) }; put(x, par[x], MEMBRES_TTL); });
+  return par[g] || null;
+}
+
+/* Annonces : derniers messages d'un salon Discord, gardes 10 min : { id, l: [{ at, by, t titre, x texte, g jeu, url }], err }. Accueil de la guilde : salon
+   choisi par un admin du site (Config « annonces »), visible de tout le serveur ; accueil d'un jeu (g) : salon choisi par un admin du jeu, visible de
+   tous ceux qui ont son role. err, montre aux admins : prive (salon ferme a une partie d'entre eux), refus (le bot ne peut pas lire ce salon), vide
+   (Discord ne donne pas le texte : option « Message Content Intent » du bot a activer dans le portail Discord), down. */
+function annId_() { return String(getConfig_('annonces') || '').replace(/\D/g, ''); }
+function annonces_(id, g) {
+  if (!id) return null;
+  const k = 'dc_ann_' + id;
+  let hit = null;
+  try { hit = JSON.parse(cacheGet1_(k) || 'null'); } catch (e) { hit = null; }
+  if (hit) return hit;
+  const out = { id: id, l: [], err: '' };
+  try {
+    const C = salons_([id]), ch = C[id];
+    if (!ch || ch.v === '?') out.err = 'down';
+    else if (!salonPour_(ch, g)) out.err = 'prive';
+    else {
+      const M = dcWorker_('/channels/' + id + '/messages?limit=12');
+      if (!Array.isArray(M)) throw new Error('annonces');
+      out.l = M.filter(function (m) { return m && (m.type === 0 || m.type === 19); }).map(function (m) { return annonce_(m, id, C, g); }).filter(function (x) { return x.t || x.x; }).slice(0, ANN_N);
+      if (M.length && !out.l.length) out.err = 'vide';
+    }
+  } catch (e) { console.warn('Annonces Discord : ' + e); out.err = /discord_denied/.test(e) ? 'refus' : 'down'; }
+  try { cache_().put(k, JSON.stringify(out), out.err ? 180 : 600); } catch (e) { /* relues la prochaine fois */ }
+  return out;
+}
+function annPub_(a, admin) {
+  return a ? { l: a.l, url: 'https://discord.com/channels/' + DC_GUILD + '/' + a.id, err: admin ? a.err : '' } : null;
+}
+// salon visible de tout le serveur (g vide), ou de ceux qui ont un role du jeu
+function salonPour_(ch, g) {
+  if (!ch.v || !g) return !ch.v;
+  const R = g === 'foxhole' ? DC_RANKS.map(function (x) { return x[0]; }) : jeux_()[g].r;
+  return R.length > 0 && R.every(function (r) { return vueOk_(ch.v, { email: '', roles: [r] }); });
+}
+// salons de texte et d'annonces (en premier) ou lire les annonces de la guilde (g vide) ou d'un jeu
+function salonsPour_(g) {
+  const C = salons_([], 6e5);
+  return Object.keys(C).filter(function (id) { return (C[id].t === 0 || C[id].t === 5) && salonPour_(C[id], g); })
+    .map(function (id) { return { id: id, n: C[id].n, c: (C[C[id].p] || {}).n || '', a: C[id].t === 5 ? 1 : 0 }; })
+    .sort(function (a, b) { return b.a - a.a || (a.c + a.n < b.c + b.n ? -1 : 1); });
+}
+
+// message Discord : premiere ligne en titre, la suite en texte, sans les signes de mise en forme ni les mentions de groupe
+function annonce_(m, id, C, g) {
+  const em = (m.embeds || [])[0] || {}, a = m.author || {};
+  const brut = String(m.content || '').trim() || [em.title, em.description].filter(Boolean).join('\n');
+  const L = evMentions_(brut.replace(/@everyone|@here|<@&\d+>/g, ' '), C, {}).split('\n')
+    .map(function (x) { return x.replace(/^\s*(#{1,3}|-#|>{1,3}|[-*•])\s+/, '').replace(/\*\*|__|~~|`|\|\|/g, '').replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  const titre = L.length && L[0].length <= 90 ? L.shift() : '';
+  return {
+    at: Date.parse(m.timestamp) || 0, by: String(a.global_name || a.username || '').slice(0, 32), t: titre, x: L.join(' ').slice(0, 300),
+    g: g || jeuDuTexte_('', brut) || 'guilde', url: 'https://discord.com/channels/' + DC_GUILD + '/' + id + '/' + String(m.id)
+  };
+}
+
+/* ---------- admin du site ---------- */
+function siteAdmin_(u) {
+  const J = jeux_(), R = dcRoles_(), all = usersRows_().map(function (r, i) { return userObj_(r, i + 2); }).filter(function (x) { return x.email; });
+  const mail = {};
+  all.forEach(function (x) { mail[x.email] = uid_(x.email); });
+  const nomsDe = function (L) { return L.map(function (id) { return { id: id, n: (R[id] || {}).n || '?', c: (R[id] || {}).c || '' }; }); };
+  return {
+    now: Date.now(), ask: aTraiter_(u),
+    games: JEUX.map(function (g) {
+      const c = J[g];
+      return g === 'foxhole' ? { id: g, s: 1, fixe: 1, r: nomsDe(DC_RANKS.map(function (x) { return x[0]; })), a: nomsDe(DC_ADMINS), p: [] }
+        : { id: g, s: c.s ? 1 : 0, r: nomsDe(c.r), a: nomsDe(c.a), p: c.p.map(function (e) { return mail[e]; }).filter(Boolean) };
+    }),
+    roles: Object.keys(R).filter(function (id) { return id !== DC_GUILD; }).sort(function (a, b) { return R[b].p - R[a].p; }).map(function (id) { return { id: id, n: R[id].n, c: R[id].c }; }),
+    ann: annId_(), chans: salonsPour_(''),
+    users: all.map(function (x) {
+      const G = games_(x);
+      return { id: mail[x.email], pseudo: x.pseudo, username: x.username, avatar: x.avatar, rank: dcRank_(x.roles), role: x.role, self: x.email === u.email, owner: isOwner_(x.email), site: isSite_(x),
+        auto: dcAdmin_(x.roles), left: x.left, lastSeen: x.lastSeen, games: mesJeux_(x).filter(function (g) { return G[g]; }) };
+    })
+  };
+}
+
+// un jeu : roles d'acces (r), roles admins (a), comptes admins (p : identifiants opaques), page ouverte (s) ; Foxhole : grades fixes, rien a choisir ici
+function siteSave_(u, req) {
+  const g = jeuId_(req.game), R = dcRoles_();
+  if (g === 'foxhole') throw new Error('invalid_text');
+  const ids = function (L) {
+    if (!Array.isArray(L) || L.length > 10 || L.some(function (id) { return id === DC_GUILD || !R[String(id)]; })) throw new Error('invalid_text');
+    return L.map(String);
+  };
+  const r = ids(req.r), a = ids(req.a), P = Array.isArray(req.p) ? req.p.slice(0, 30) : [];
+  const p = P.map(function (id) { const t = target_({ id: id }); if (!t) throw new Error('not_found'); return t.email; });
+  locked_(function () { jeuxSet_(g, function (c) { c.r = r; c.a = a; c.p = p; c.s = req.s ? 1 : 0; }); });
+  try { cache_().removeAll(JEUX.map(function (x) { return 'dc_mb_' + x; })); } catch (e) { /* relus apres 6 h */ }
+  delete u.games;
+  return siteAdmin_(u);
+}
+
+function siteAnn_(u, req) {
+  const id = String(req.chan || '');
+  if (id && !salonsPour_('').some(function (x) { return x.id === id; })) throw new Error('invalid_text');
+  locked_(function () { setConfig_('annonces', id ? "'" + id : ''); }); // texte : trop long pour un nombre du Sheet
+  return { ann: id, now: annPub_(annonces_(id, null), true) };
+}
+
+// compte ferme sur tout le site, ou rouvert (il repasse alors par la validation sur Foxhole)
+function siteBlock_(u, req) {
+  const t0 = target_(req);
+  if (!t0) throw new Error('not_found');
+  setRole_(u, { id: req.id, role: 'blocked' });
+  if (!req.on) locked_(function () { dirty_('U'); const t = target_(req); sheet_('Utilisateurs').getRange(t.row, 3).setValue('pending'); });
+  logiPush_();
+  return siteAdmin_(u);
 }
 
 /* Les fiches et l'historique affichent le pseudo actuel de la personne, jamais son e-mail. */
@@ -1181,10 +1641,12 @@ function techTier_(u, req) {
    Onglet MotsScores : une ligne par partie finie. Une partie par compte, par mode et par jour : la premiere recue compte. Points : 6 pour un mot
    trouve au premier essai, un de moins par essai en plus, 0 si le mot n'est pas trouve. Garde d'une guerre a l'autre ; une ligne supprimee a la main
    retire la partie du classement. Un membre ne recoit le classement d'un jour qu'apres avoir fini sa partie de ce jour, dans le meme mode.
+   Mode Normal : tout le serveur Discord ; mode Foxhole : ceux qui ont acces a la partie Foxhole (30 decembre 2026).
    Le lendemain a midi, le bot annonce le classement de la veille sur Discord (Worker krgg-api, qui le demande par motVeille).
    Cache : MT (mots d'hier, d'aujourd'hui et de demain), MO (parties des 2 dernieres semaines et statistiques de chaque joueur). */
 const MOT_MODES = ['foxhole', 'normal'];
 const MOT_ESSAIS = 6;
+function motModes_(u) { return MOT_MODES.filter(function (m) { return m === 'normal' || aJeu_(u, m); }); }
 
 function mot_(u, a, req) {
   switch (a) {
@@ -1211,7 +1673,7 @@ function motsRemplir_() {
   return deja.length ? deja : locked_(function () {
     const vu = rows_('Mots'); // rempli par un autre appel pendant l'attente du verrou
     if (vu.length) return vu;
-    const M = JSON.parse(UrlFetchApp.fetch(DISCORD_SITE + 'data/mots.json').getContentText());
+    const M = JSON.parse(UrlFetchApp.fetch(site_() + 'data/mots.json').getContentText());
     const debut = Date.parse(M.debut) / 864e5, faits = Math.max(0, motAuj_() - debut + 1), n = Math.max(M.foxhole.length, M.normal.length);
     const F = motsOrdre_(M.foxhole, faits, n), N = motsOrdre_(M.normal, faits, n);
     const out = F.map(function (w, i) { return [motTexte_(debut + i)].concat(w, N[i]); });
@@ -1293,16 +1755,16 @@ function motStats_(D, u, m) {
   return s ? { p: s.p, g: s.g, s: s.s, r: s.r, h: s.h, v: s.v } : null;
 }
 
-// mots du jour, et dans chaque mode la partie deja finie du membre (sur un autre appareil) avec ses statistiques
+// mots du jour, et dans chaque mode ouvert au compte la partie deja finie (sur un autre appareil) avec ses statistiques
 function motJour_(u) {
-  const d = motAuj_(), D = motScores_(), out = { day: d, w: motsJours_()[d], mine: {}, s: {} };
-  MOT_MODES.forEach(function (m) { out.mine[m] = motMien_(D, u, m, d); out.s[m] = motStats_(D, u, m); });
+  const d = motAuj_(), D = motScores_(), W = motsJours_()[d], out = { day: d, w: {}, mine: {}, s: {} };
+  motModes_(u).forEach(function (m) { out.w[m] = W[m]; out.mine[m] = motMien_(D, u, m, d); out.s[m] = motStats_(D, u, m); });
   return out;
 }
 
 // partie finie, aujourd'hui ou hier (finie juste apres minuit, ou envoyee plus tard) ; renvoie le classement
 function motFin_(u, req) {
-  const m = motMode_(req), d = motJourOk_(req), l = String(req.lg || ''), g = req.g, ok = req.ok === true;
+  const m = motMode_(req, u), d = motJourOk_(req), l = String(req.lg || ''), g = req.g, ok = req.ok === true;
   if (['fr', 'en', 'zh'].indexOf(l) < 0 || !Array.isArray(g) || g.length < (ok ? 1 : MOT_ESSAIS) || g.length > MOT_ESSAIS) throw new Error('invalid_text');
   if (g.some(function (x) { return typeof x !== 'string' || !/^[a-z]{2,20}$/.test(x) || x.length !== g[0].length; })) throw new Error('invalid_text');
   locked_(function () {
@@ -1319,7 +1781,7 @@ function motFin_(u, req) {
 
 // partie du membre, ses statistiques et, s'il a fini, le classement (4e valeur de chaque ligne : 1 pour lui)
 function motVoir_(u, req) {
-  const m = motMode_(req), d = motJourOk_(req), D = motScores_(), out = { mine: motMien_(D, u, m, d), s: motStats_(D, u, m) };
+  const m = motMode_(req, u), d = motJourOk_(req), D = motScores_(), out = { mine: motMien_(D, u, m, d), s: motStats_(D, u, m) };
   if (!out.mine) return out;
   const r = motRangs_(D, m, d, function (c) { return c === u.email ? 1 : 0; });
   out.d = r.d; out.w = r.w; out.t = r.t;
@@ -1342,9 +1804,9 @@ function motVeille_(req) {
 
 // classement d'un jour (d : [nom, langue, essais ou 0 si rate, qui(compte)]), de sa semaine et de toutes les parties (w, t : [nom, points, mots trouves, qui(compte)])
 function motRangs_(D, m, d, qui) {
-  // noms actuels des membres : qui a quitte l'appli n'est plus classe
+  // noms actuels des comptes : qui a quitte le serveur, est bloque, ou n'a plus acces a Foxhole (mode Foxhole) n'est plus classe
   const nom = {};
-  usersRows_().forEach(function (r, i) { const x = userObj_(r, i + 2); if (x.role === 'member' || x.role === 'admin') nom[x.email] = x.pseudo || '?'; });
+  usersRows_().forEach(function (r, i) { const x = userObj_(r, i + 2); if (m === 'normal' ? x.role !== 'blocked' && !x.left : fox_(x)) nom[x.email] = x.pseudo || '?'; });
   const lundi = d - (d + 3) % 7, sem = {}, J = D.j.filter(function (x) { return x.m === m && nom[x.c]; }); // le jour 0 etait un jeudi
   J.forEach(function (x) {
     if (x.d < lundi || x.d > lundi + 6) return;
@@ -1360,9 +1822,10 @@ function motRangs_(D, m, d, qui) {
     .map(function (x) { return [nom[x.c], x.l, x.pt ? x.n : 0, qui(x.c)]; });
   return { d: jour, w: points(sem), t: points(D.s[m]) };
 }
-function motMode_(req) {
+function motMode_(req, u) {
   const m = String(req.mode || '');
   if (MOT_MODES.indexOf(m) < 0) throw new Error('invalid_text');
+  if (motModes_(u).indexOf(m) < 0) throw new Error('forbidden');
   return m;
 }
 function motJourOk_(req) {
@@ -1445,7 +1908,10 @@ function logiPost_(body) {
      EV_EVERY_MIN minutes par le declencheur evenementsSync (lancer evenementsSetup() une fois depuis l'editeur ; evenementsStop() l'arrete),
      et sans declencheur a l'ouverture de la page quand la derniere lecture date de plus de 15 min. Un evenement qui disparait de Discord
      avant son debut est annule, apres : termine. Lecture seule sur le site (il se modifie sur Discord) ; type devine d'apres le titre.
-   - Site : tout membre valide en ajoute ; chacun modifie ou supprime les siens, un admin tous.
+   - Site : chacun en ajoute pour ses jeux, un admin du site pour toute la guilde ; chacun modifie ou supprime les siens, un admin du jeu tous.
+   - Chacun ne recoit que ce qu'il a le droit de voir (30 decembre 2026) : un evenement Discord, s'il voit son salon sur le serveur (colonne vue) ; un
+     evenement du site, s'il a le jeu (colonne jeu ; « guilde » : tout le monde). Jeu d'un evenement Discord devine d'apres son salon, son titre puis
+     sa description ; un admin du site peut le changer (eventGame) : le « ! » a la fin dit qu'il est choisi a la main, plus jamais redevine.
    Onglet Evenements du Sheet principal (cache EV), textes enregistres comme du texte (apostrophe invisible devant). Pas vide en fin de
    guerre : la guilde continue entre deux guerres. Le site recoit les evenements des 40 derniers jours, ceux a venir et les repetitions. */
 const EV_KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
@@ -1468,11 +1934,12 @@ const EV_GUESS = [
 function event_(u, a, req) {
   switch (a) {
     case 'eventList': return eventList_(u);
-    case 'eventSave': return eventSave_(u, req);     // nouvel evenement du site ; modifier : son auteur ou un admin
-    case 'eventDelete': return eventDelete_(u, req); // son auteur ou un admin
+    case 'eventSave': return eventSave_(u, req);     // nouvel evenement du site ; modifier : son auteur ou un admin du jeu
+    case 'eventDelete': return eventDelete_(u, req); // son auteur ou un admin du jeu
+    case 'eventGame': return eventGame_(u, req);     // jeu d'un evenement Discord : admin du site
   }
-  if (u.role !== 'admin') throw new Error('forbidden');
-  if (a === 'eventSync') { eventsSync_(false); return eventList_(u); } // admins : relire Discord tout de suite
+  if (!mesJeux_(u, true).length) throw new Error('forbidden');
+  if (a === 'eventSync') { eventsSync_(false); return eventList_(u); } // admins d'un jeu ou du site : relire Discord tout de suite
   throw new Error('unknown_action');
 }
 
@@ -1482,7 +1949,8 @@ function evRows_() {
       row: i + 2, id: String(r[0]), src: String(r[1]) === 'discord' ? 'discord' : 'site', title: String(r[2] || ''), desc: String(r[3] || ''),
       kind: EV_KINDS.indexOf(String(r[4])) >= 0 ? String(r[4]) : 'other', start: ms_(r[5]), end: ms_(r[6]), place: String(r[7] || ''), chan: String(r[8] || ''),
       status: String(r[9] || 'scheduled'), count: Number(r[10]) || 0, img: String(r[11] || ''), link: String(r[12] || ''), rec: String(r[13] || ''),
-      createdAt: ms_(r[14]), createdBy: String(r[15] || ''), creator: String(r[16] || ''), updatedAt: ms_(r[17]), updatedBy: String(r[18] || '')
+      createdAt: ms_(r[14]), createdBy: String(r[15] || ''), creator: String(r[16] || ''), updatedAt: ms_(r[17]), updatedBy: String(r[18] || ''),
+      jeu: String(r[19] || ''), vue: String(r[20] || '')
     };
   }).filter(function (x) { return x.id; });
 }
@@ -1495,8 +1963,20 @@ function evTx_(s) {
 function evRow_(x) {
   const d = function (v) { return v ? new Date(v) : ''; };
   return [x.id, x.src, evTx_(x.title), evTx_(x.desc), x.kind, d(x.start), d(x.end), evTx_(x.place), evTx_(x.chan), x.status, Number(x.count) || 0,
-    evTx_(x.img), evTx_(x.link), evTx_(x.rec), d(x.createdAt), evTx_(x.createdBy), evTx_(x.creator), d(x.updatedAt), evTx_(x.updatedBy)];
+    evTx_(x.img), evTx_(x.link), evTx_(x.rec), d(x.createdAt), evTx_(x.createdBy), evTx_(x.creator), d(x.updatedAt), evTx_(x.updatedBy), evTx_(x.jeu), evTx_(x.vue)];
 }
+
+// jeu d'un evenement (guilde : toute la guilde) ; ligne d'avant le 30 decembre 2026, sans jeu : Foxhole
+function evJeu_(x) { return x.jeu.replace('!', '') || 'foxhole'; }
+// evenement visible par ce compte
+function evVoit_(x, u) {
+  const g = evJeu_(x);
+  if (isSite_(u) || (x.src === 'site' && x.createdBy === u.email)) return true;
+  if (x.src === 'discord' && x.jeu && x.vue !== '?') return vueOk_(x.vue, u);
+  return g === 'guilde' ? x.src === 'site' : aJeu_(u, g); // salon Discord inconnu : ceux qui ont le jeu
+}
+// evenement du site modifiable par ce compte
+function evEdit_(x, u) { return x.src === 'site' && (x.createdBy === u.email || isSite_(u) || adminJeu_(u, evJeu_(x))); }
 
 // jamais d'adresse ni d'identifiant Discord : nom sur le serveur (celui enregistre si la personne n'utilise pas KRGG HOME)
 function evPub_(x, u) {
@@ -1509,7 +1989,8 @@ function evPub_(x, u) {
     count: disc ? x.count : null, img: x.img, rec: rec,
     url: disc ? 'https://discord.com/events/' + DC_GUILD + '/' + x.id.slice(1) : x.link,
     chanUrl: x.chan ? 'https://discord.com/channels/' + DC_GUILD + '/' + x.chan : '',
-    by: !by || by === '?' ? x.creator : by, mine: !disc && x.createdBy === u.email, createdAt: x.createdAt, updatedAt: x.updatedAt
+    by: !by || by === '?' ? x.creator : by, mine: !disc && x.createdBy === u.email, createdAt: x.createdAt, updatedAt: x.updatedAt,
+    game: evJeu_(x), edit: evEdit_(x, u)
   };
 }
 
@@ -1549,15 +2030,20 @@ function eventList_(u) {
     try { st = eventsSync_(false); } catch (e) { console.warn('Evenements Discord : ' + e); }
   }
   const from = now - EV_PAST;
-  const list = cached_('EV', evRows_).filter(function (x) { return x.rec || Math.max(x.start, x.end) >= from; });
+  const list = cached_('EV', evRows_).filter(function (x) { return (x.rec || Math.max(x.start, x.end) >= from) && evVoit_(x, u); });
+  // can : jeux ou ce compte peut ajouter un evenement ; site : il peut changer le jeu d'un evenement Discord ; resync : relire Discord
   return {
-    now: Date.now(), admin: u.role === 'admin',
+    now: Date.now(), admin: u.role === 'admin', can: evJeux_(u), site: isSite_(u), resync: mesJeux_(u, true).length > 0,
     sync: { on: sy.on, ok: !!st.ok, at: Number(st.at) || 0, err: String(st.err || ''), n: Number(st.n) || 0, auto: now - (Number(st.trig) || 0) < 3 * EV_EVERY_MIN * 6e4 },
     events: list.map(function (x) { return evPub_(x, u); })
   };
 }
 
+// jeux pour lesquels ce compte peut ajouter un evenement
+function evJeux_(u) { return mesJeux_(u).concat(isSite_(u) ? ['guilde'] : []); }
+
 function eventSave_(u, req) {
+  const g = req.game === undefined ? '' : String(req.game); // ancienne version du site : sans jeu, donc Foxhole
   const v = {
     title: str_(req.title, 2, 100), desc: str_(req.desc, 0, 1500), kind: EV_KINDS.indexOf(String(req.kind || '')) >= 0 ? String(req.kind) : 'other',
     start: Math.round(num_(req.start, 1, 1e15) / 6e4) * 6e4, end: req.end ? Math.round(num_(req.end, 1, 1e15) / 6e4) * 6e4 : 0,
@@ -1572,16 +2058,18 @@ function eventSave_(u, req) {
     if (req.id) {
       x = evFind_(req.id);
       if (x.src !== 'site') throw new Error('event_discord');
-      if (u.role !== 'admin' && x.createdBy !== u.email) throw new Error('forbidden');
+      if (!evEdit_(x, u) || (g && g !== evJeu_(x) && evJeux_(u).indexOf(g) < 0)) throw new Error('forbidden');
       // date changee : pas dans le passe (1 h de marge), au plus 1 an ; date gardee : un evenement passe se corrige quand meme
       if (v.start !== x.start && (v.start < now - 36e5 || v.start > now + EV_AHEAD)) throw new Error('event_date');
     } else {
+      if (evJeux_(u).indexOf(g || 'foxhole') < 0) throw new Error('forbidden');
       if (v.start < now - 36e5 || v.start > now + EV_AHEAD) throw new Error('event_date');
       x = {
         row: 0, id: 'E' + now.toString(36) + Math.floor(Math.random() * 46656).toString(36), src: 'site', status: 'scheduled', count: 0, img: '', rec: '', chan: '',
-        createdAt: now, createdBy: u.email, creator: u.pseudo
+        createdAt: now, createdBy: u.email, creator: u.pseudo, jeu: 'foxhole', vue: ''
       };
     }
+    if (g) x.jeu = g;
     x.title = v.title; x.desc = v.desc; x.kind = v.kind; x.start = v.start; x.end = v.end; x.place = v.place; x.link = v.link;
     x.updatedAt = now; x.updatedBy = u.email;
     evWrite_(x);
@@ -1594,9 +2082,24 @@ function eventDelete_(u, req) {
     dirty_('EV');
     const x = evFind_(req.id);
     if (x.src !== 'site') throw new Error('event_discord');
-    if (u.role !== 'admin' && x.createdBy !== u.email) throw new Error('forbidden');
+    if (!evEdit_(x, u)) throw new Error('forbidden');
     sheet_('Evenements').deleteRow(x.row);
     return true;
+  });
+}
+
+// jeu d'un evenement Discord choisi a la main ; vide : redevine a la prochaine lecture
+function eventGame_(u, req) {
+  const g = String(req.game || '');
+  if (!isSite_(u)) throw new Error('forbidden');
+  if (g && g !== 'guilde') jeuId_(g);
+  return locked_(function () {
+    dirty_('EV');
+    const x = evFind_(req.id);
+    if (x.src !== 'discord') throw new Error('invalid_text');
+    x.jeu = g ? g + '!' : '';
+    evWrite_(x);
+    return evPub_(x, u);
   });
 }
 
@@ -1614,7 +2117,7 @@ function eventsSync_(trig) {
     return evSave_(st);
   }
   const list = r.json.filter(function (e) { return e && e.id; });
-  const chans = evChans_(list);
+  const chans = salons_(evSalons_(list));
   const roles = list.some(function (e) { return /<@&\d+>/.test(e.description || ''); }) ? dcRoles_() : {};
   locked_(function () {
     dirty_('EV');
@@ -1623,6 +2126,8 @@ function eventsSync_(trig) {
     list.forEach(function (e) {
       const v = evDiscord_(e, chans, roles), old = by[v.id];
       seen[v.id] = true;
+      if (old && old.jeu.indexOf('!') > 0) v.jeu = old.jeu;                          // choisi a la main par un admin du site
+      if (old && old.jeu && v.vue === '?') v.vue = old.vue;                          // salons illisibles cette fois : qui voit celui-ci ne change pas
       if (!old) { v.createdAt = now; v.updatedAt = now; v.updatedBy = ''; add.push(evRow_(v)); return; }
       if (evSame_(old, v)) return;
       v.row = old.row; v.createdAt = old.createdAt; v.updatedAt = now; v.updatedBy = '';
@@ -1644,9 +2149,12 @@ function eventsSync_(trig) {
 function evDiscord_(e, chans, roles) {
   const ch = e.channel_id ? String(e.channel_id) : '', meta = e.entity_metadata || {}, cr = e.creator || {};
   const title = String(e.name || '').slice(0, 100), desc = evMentions_(String(e.description || ''), chans, roles).slice(0, 1500);
-  const place = Number(e.entity_type) === 3 ? String(meta.location || '') : ch ? String(chans[ch] || '') : '';
+  const sal = chans[ch] || {}, kind = evGuess_(title + ' ' + desc);
+  const place = Number(e.entity_type) === 3 ? String(meta.location || '') : ch ? String(sal.n || '') : '';
   return {
-    id: 'D' + String(e.id), src: 'discord', title: title, desc: desc, kind: evGuess_(title + ' ' + desc),
+    id: 'D' + String(e.id), src: 'discord', title: title, desc: desc, kind: kind,
+    jeu: jeuDuTexte_(ch ? sal.n + ' ' + ((chans[sal.p] || {}).n || '') : '', title) || jeuDuTexte_('', desc) || (['op', 'logi', 'build'].indexOf(kind) >= 0 ? 'foxhole' : 'guilde'),
+    vue: !ch ? '' : sal.v === undefined ? '?' : sal.v,
     start: evMs_(e.scheduled_start_time), end: evMs_(e.scheduled_end_time), place: place.slice(0, 120), chan: ch,
     status: EV_STATUS[Number(e.status)] || 'scheduled', count: Number(e.user_count) || 0,
     img: e.image ? 'https://cdn.discordapp.com/guild-events/' + String(e.id) + '/' + String(e.image) + '.png?size=600' : '',
@@ -1673,7 +2181,7 @@ function evRec_(rr) {
 // meme contenu (dates a la seconde pres) : pas de reecriture inutile
 function evSame_(a, b) {
   const s = function (v) { return Math.round((Number(v) || 0) / 1000); };
-  return ['title', 'desc', 'kind', 'place', 'chan', 'status', 'img', 'rec', 'createdBy', 'creator'].every(function (k) { return String(a[k] || '') === String(b[k] || ''); })
+  return ['title', 'desc', 'kind', 'place', 'chan', 'status', 'img', 'rec', 'createdBy', 'creator', 'jeu', 'vue'].every(function (k) { return String(a[k] || '') === String(b[k] || ''); })
     && s(a.start) === s(b.start) && s(a.end) === s(b.end) && (Number(a.count) || 0) === (Number(b.count) || 0);
 }
 
@@ -1686,37 +2194,73 @@ function evMentions_(s, chans, roles) {
       const k = DC_RANKS.filter(function (x) { return x[0] === id; })[0];
       return '@' + ((roles[id] && roles[id].n) || (k && k[1]) || DC_NAMES[id] || 'role');
     })
-    .replace(/<#(\d+)>/g, function (m, id) { return '#' + (chans[id] || 'salon'); })
+    .replace(/<#(\d+)>/g, function (m, id) { return '#' + ((chans[id] || {}).n || 'salon'); })
     .replace(/<a?:(\w+):\d+>/g, ':$1:');
 }
 
 function evGuess_(s) {
-  let f = String(s || '').toLowerCase();
-  try { f = f.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) { /* sans accents retires */ }
+  const f = sansAccents_(s);
   for (let i = 0; i < EV_GUESS.length; i++) if (EV_GUESS[i][1].test(f)) return EV_GUESS[i][0];
   return 'other';
 }
 
-// noms des salons (lieu des evenements vocaux, mentions #salon) : lus par le bot au plus une fois par heure, gardes 6 h
-function evChans_(list) {
+// salons dont on a besoin : lieu des evenements vocaux, mentions #salon
+function evSalons_(list) {
   const want = {};
   list.forEach(function (e) {
     if (e.channel_id) want[String(e.channel_id)] = true;
     String(e.description || '').replace(/<#(\d+)>/g, function (m, id) { want[id] = true; return m; });
   });
+  return Object.keys(want);
+}
+
+/* Salons du serveur Discord, lus par le bot, gardes 6 h et relus au plus une fois par heure (max : age accepte ; un salon demande qui manque : 5 min) :
+   identifiant -> n nom, p categorie, t type, v qui le voit (vueSalon_). want : salons dont on a besoin ; vide et sans max : ce qui est deja lu. */
+function salons_(want, max) {
   let c = null;
-  try { c = JSON.parse(cacheGet1_('dc_chans') || 'null'); } catch (e) { c = null; }
+  try { c = JSON.parse(cacheGet1_('dc_chans2') || 'null'); } catch (e) { c = null; }
   if (!c || typeof c !== 'object' || !c.m) c = { m: {}, at: 0 };
-  const miss = Object.keys(want).some(function (id) { return !c.m[id]; });
-  if (!miss || Date.now() - c.at < 36e5) return c.m;
+  if (!want.length && !max) return c.m;
+  const age = Date.now() - c.at, miss = !Object.keys(c.m).length || want.some(function (id) { return !c.m[id]; });
+  if (age < (miss ? 3e5 : max || 36e5)) return c.m;
   const r = dcBotGet_('/guilds/' + DC_GUILD + '/channels');
   c.at = Date.now();
   if (r.code === 200 && Array.isArray(r.json)) {
+    const R = dcRoles_();
     c.m = {};
-    r.json.forEach(function (x) { if (x && x.id) c.m[String(x.id)] = String(x.name || ''); });
+    r.json.forEach(function (x) { if (x && x.id) c.m[String(x.id)] = { n: String(x.name || ''), p: String(x.parent_id || ''), t: Number(x.type), v: vueSalon_(x, R) }; });
   }
-  try { cache_().put('dc_chans', JSON.stringify(c), 21600); } catch (e) { /* trop gros ou cache en panne : relus la prochaine fois */ }
+  try { cache_().put('dc_chans2', JSON.stringify(c), 21600); } catch (e) { /* trop gros ou cache en panne : relus la prochaine fois */ }
   return c.m;
+}
+
+/* Qui voit un salon, d'apres les droits du serveur et du salon (droit « Voir le salon », comme les calcule Discord) : '' tout le serveur, '?' roles
+   illisibles, sinon JSON { e 1 : tout le monde sauf d, a roles autorises, d roles refuses, b roles du serveur qui voient les salons, ma et md membres
+   autorises ou refuses }. vueOk_ : ce compte le voit. */
+function vueSalon_(x, R) {
+  if (!R[DC_GUILD]) return '?';
+  const V = {}, ex = Array.isArray(x.permission_overwrites) ? x.permission_overwrites : [];
+  const add = function (k, id) { (V[k] = V[k] || []).push(id); };
+  const tous = ex.filter(function (o) { return String(o.id) === DC_GUILD; })[0] || {};
+  if (dcBit_(tous.allow, DC_VOIR)) V.e = 1;
+  else if (!dcBit_(tous.deny, DC_VOIR)) {
+    if (R[DC_GUILD].v & 1) V.e = 1;
+    else Object.keys(R).forEach(function (id) { if (R[id].v & 1) add('b', id); });
+  }
+  ex.forEach(function (o) {
+    const id = String(o.id), oui = dcBit_(o.allow, DC_VOIR), non = !oui && dcBit_(o.deny, DC_VOIR), membre = Number(o.type) === 1;
+    if (id === DC_GUILD || (!oui && !non)) return;
+    add(membre ? (oui ? 'ma' : 'md') : oui ? 'a' : 'd', id);
+  });
+  return V.e && !V.d && !V.md ? '' : JSON.stringify(V);
+}
+function vueOk_(v, u) {
+  if (!v) return true;
+  let V = null;
+  try { V = JSON.parse(v); } catch (e) { return false; }
+  const R = dcRoles_(), a = function (k) { return aRole_(u, V[k] || []); }, moi = function (k) { return (V[k] || []).indexOf(u.email.slice(2)) >= 0; };
+  if (moi('ma') || u.roles.some(function (r) { return R[r] && R[r].v & 2; })) return true; // nomme dans le salon, ou administrateur du serveur
+  return !moi('md') && (a('a') || (!a('d') && (!!V.e || a('b'))));
 }
 
 /* Declencheur : evenements Discord relus toutes les EV_EVERY_MIN minutes. Lancer evenementsSetup() une fois depuis l'editeur Apps Script
@@ -1769,7 +2313,12 @@ function evErr_(k) {
    Cartes : dessinees dans la presentation Google Slides DISCORD_SLIDES (creee automatiquement en 16:9 si elle manque),
    sur les fonds img/discord/hex (outils/images_hex_discord.py). Sous-regions : lieu « Major » le plus proche (API Foxhole). */
 const DISCORD_EVERY_MIN = 5; // 1, 5, 10, 15 ou 30
-const DISCORD_SITE = 'https://aristant.github.io/krgg-msup/';
+// adresse du site (images et liens des messages Discord, listes de mots et de lieux) : la premiere de DC_REDIRECTS, ou celle d'ou les gens se
+// connectent maintenant (Config « site », ecrite par login_ au changement d'adresse)
+function site_() {
+  const s = String(getConfig_('site') || '');
+  return DC_REDIRECTS.indexOf(s) >= 0 ? s : DC_REDIRECTS[0];
+}
 const DISCORD_WAR_API = 'https://war-service-live.foxholeservices.com/api';
 const DISCORD_SLIDES = '1M-hrxARlM4N8aiByBsZzs7O1F5QokemsXfVVn666Y3w'; // « KRGG HOME - cartes Discord », au format des hexagones (Drive d'Ari)
 const DISCORD_V = 2; // format des messages : changer ce nombre fait tout reposter
@@ -1929,7 +2478,7 @@ function discordBuild_(now, legacy) {
   });
 
   const n = discordTally_(items);
-  const head = [{ type: 12, items: [{ media: { url: DISCORD_SITE + DISCORD_BANNER }, description: DISCORD_TXT.title }] }, { type: 10, content:
+  const head = [{ type: 12, items: [{ media: { url: site_() + DISCORD_BANNER }, description: DISCORD_TXT.title }] }, { type: 10, content:
     '## ' + DISCORD_TXT.title + (w.active && w.n ? ' · ' + DISCORD_TXT.war + ' ' + w.n : '') + '\n' +
     (items.length ? [discordCounts_(n, em, ['red', 'orange', 'green'], true), discordCounts_(n, em, ['dark', 'gold', 'empty', 'never'], true)].filter(String).join('\n') : DISCORD_TXT.none) +
     '\n-# ' + [last ? DISCORD_TXT.last + ' <t:' + Math.round(last / 1000) + ':R>' : '', DISCORD_TXT.every.replace('{n}', DISCORD_EVERY_MIN)].filter(String).join(' · ') }];
@@ -2058,7 +2607,7 @@ function discordWhen_(x, full) {
 
 function discordSep_(line) { return { type: 14, divider: !!line, spacing: 1 }; }
 function discordButton_(label, focus) {
-  return { type: 1, components: [{ type: 2, style: 5, label: String(label).slice(0, 80), url: DISCORD_SITE + '#/carte' + (focus ? '?focus=' + encodeURIComponent(focus) : '') }] };
+  return { type: 1, components: [{ type: 2, style: 5, label: String(label).slice(0, 80), url: site_() + '#/carte' + (focus ? '?focus=' + encodeURIComponent(focus) : '') }] };
 }
 
 // blocs de lignes rangés en messages de 3800 caracteres au plus ; un bloc coupe reprend son titre avec « (suite) ».
@@ -2124,7 +2673,7 @@ function discordMeta_() {
   const c = discordCache_();
   if (!c.map || Date.now() - (c.mapAt || 0) > 7 * 864e5) {
     try {
-      const m = JSON.parse(UrlFetchApp.fetch(DISCORD_SITE + 'data/map.json').getContentText());
+      const m = JSON.parse(UrlFetchApp.fetch(site_() + 'data/map.json').getContentText());
       const api = {};
       try {
         JSON.parse(UrlFetchApp.fetch(DISCORD_WAR_API + '/worldconquest/maps').getContentText()).forEach(function (n) {
@@ -2235,7 +2784,7 @@ function discordWrite_(hook, m, id, img, keep) {
   if (img) body.attachments = [{ id: 0, filename: name }];
   else if (keep) body.attachments = [{ id: keep[0] }];
   else if (id) body.attachments = [];
-  if (!id) { body.flags = 32768; body.username = 'KRGG HOME'; body.avatar_url = DISCORD_SITE + 'img/icon-192.png'; }
+  if (!id) { body.flags = 32768; body.username = 'KRGG HOME'; body.avatar_url = site_() + 'img/icon-192.png'; }
   const url = hook.url + (id ? '/messages/' + id + '?with_components=true' : '?wait=true&with_components=true');
   return img ? discordCall_(id ? 'patch' : 'post', url, { payload_json: JSON.stringify(body), 'files[0]': img }, true)
     : discordCall_(id ? 'patch' : 'post', url, body);
@@ -2348,7 +2897,7 @@ function discordSlide_(sid, map, P) {
   R.push({ createSlide: { objectId: sid, slideLayoutReference: { predefinedLayout: 'BLANK' } } });
   R.push({ updatePageProperties: { objectId: sid, pageProperties: { pageBackgroundFill: { solidFill: { color: { rgbColor: rgb(0x1c1a18) } } } }, fields: 'pageBackgroundFill.solidFill.color' } });
   const bh = map.hexH * 1.1, bw = bh * 16 / 9; // fond img/discord/hex : meme cadrage que outils/images_hex_discord.py
-  R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/hex/' + map.id + '.jpg', elementProperties: el(bw * s, bh * s, X(map.cx - bw / 2), Y(map.cy - bh / 2)) } });
+  R.push({ createImage: { objectId: oid(), url: site_() + 'img/discord/hex/' + map.id + '.jpg', elementProperties: el(bw * s, bh * s, X(map.cx - bw / 2), Y(map.cy - bh / 2)) } });
   const towns = map.majors.map(function (m) {
     const x = X(m.x) / k, y = Y(m.y) / k, w = wide(m.t, 8);
     label(m.t, x, y, 8, 0xfd8c26, 0x121110, 0.75);
@@ -2369,7 +2918,7 @@ function discordSlide_(sid, map, P) {
     const x = p.x * k, y = p.y * k, r = 13 * k, ri = 10 * k, ic = 15 * k;
     paint(shape('ELLIPSE', 2 * r, 2 * r, x - r, y - r), DISCORD_COLOR[p.c], 1, 0x1c1512, 1.4 * k);
     paint(shape('ELLIPSE', 2 * ri, 2 * ri, x - ri, y - ri), 0xf3eee8, 1);
-    R.push({ createImage: { objectId: oid(), url: DISCORD_SITE + 'img/discord/krgg_' + p.t + '.png', elementProperties: el(ic, ic, x - ic / 2, y - ic / 2) } });
+    R.push({ createImage: { objectId: oid(), url: site_() + 'img/discord/krgg_' + p.t + '.png', elementProperties: el(ic, ic, x - ic / 2, y - ic / 2) } });
     if (!p.k) return;
     const c = 7.5 * k, cx = x - 10.5 * k, cy = y - 10.5 * k; // structures fusionnees : leur nombre, en haut a gauche
     paint(shape('ELLIPSE', 2 * c, 2 * c, cx - c, cy - c), 0x1c1512, 1, 0xf3eee8, 1.4 * k);
@@ -2845,13 +3394,13 @@ function cacheKeys_(k) {
 
 // debut de chaque appel : session, Utilisateurs, Config et la donnee de l'action, lus en une fois
 function prefetch_(sid, a) {
-  const fam = ['U', 'C'];
+  const fam = ['U', 'C', 'DM'];
   if (a === 'list' || a === 'boot') fam.push('L');
   else if (a === 'techList') fam.push('TK', 'TT');
   else if (a === 'eventList') fam.push('EV', 'ES');
   else if (a === 'motJour' || a === 'motVeille') fam.push('MT', 'MO');
   else if (a === 'motVoir') fam.push('MO');
-  const keys = ['dc_roles'];
+  const keys = ['dc_roles2'];
   if (typeof sid === 'string' && SID_RE.test(sid)) keys.push('s_' + sid);
   fam.forEach(function (k) { cacheKeys_(k).forEach(function (x) { keys.push(x); }); });
   try {

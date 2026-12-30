@@ -19,7 +19,7 @@ let BAD = 0, OKS = 0, SEED = 1;
 const ok = (cond, msg) => { console.log((cond ? '✓ ' : '✗ ') + msg); if (cond) OKS++; else BAD++; };
 
 // Discord simulé : rôles de chaque membre du serveur (absent : pas sur le serveur)
-const ROLES = { [OWNER.slice(2)]: [GM, OFFICIER, CAPORAL], 1001: [OFFICIER], 1002: [CAPORAL], 1003: [CAPORAL], 2001: [GM, OFFICIER] };
+const ROLES = { [OWNER.slice(2)]: [GM, OFFICIER, CAPORAL], 1001: [OFFICIER], 1002: [CAPORAL], 1003: [CAPORAL], 1004: [CAPORAL], 2001: [GM, OFFICIER] };
 function discord(url, o, S) {
   const id = (/^Bearer at-(\d+)/.exec(String((o.headers || {}).Authorization || '')) || [])[1];
   if (url === DC + '/oauth2/token') {
@@ -87,6 +87,7 @@ let n = 0, ecarts = [];
 for (const u of Object.keys(USERS)) for (const [a, p] of [['boot'], ['me'], ['list'], ['users'], ['setRole', { id: U.Vosk.id, role: 'admin' }], ['setRole', { id: U.Vosk.id, role: 'member' }], ['setRole', { id: U.Ari.id, role: 'member' }], ['history'], ['logout']]) {
   SEED++; n++;
   const [x, y] = [A, B].map(X => appel(X, u, a, p));
+  if (a === 'users' && u === 'kae') x.data = x.data.filter(t => t.role !== 'blocked');   // comptes bloqués : admins du site seulement, depuis le 30/12/2026
   ecarts.push(...diff(x, sansGm(y)).map(d => `${u} ${a} ${d}`));
 }
 ok(!ecarts.length, `${n} appels des comptes sur le script d’avant et le nouveau : mêmes réponses, champ gm en plus` + (ecarts.length ? '\n   ' + ecarts.slice(0, 6).join('\n   ') : ''));

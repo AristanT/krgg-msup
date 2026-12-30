@@ -70,7 +70,8 @@ export function makeGoogle(code, label, withKey = true, opt = {}) {
   const us = G.main.getSheetByName('Utilisateurs');
   us.rows = [us.rows[0]];
   Object.values(USERS).forEach(([sid, key, pseudo, role]) => {
-    us.rows.push([key, pseudo, role, new FakeDate(clock.get() - 30 * 864e5), new FakeDate(clock.get() - 864e5), pseudo.toLowerCase(), '', '', '[]', '', '', new FakeDate(clock.get())]);
+    // compte en attente : il a un grade Foxhole (Caporal), sinon il n'attendrait rien
+    us.rows.push([key, pseudo, role, new FakeDate(clock.get() - 30 * 864e5), new FakeDate(clock.get() - 864e5), pseudo.toLowerCase(), '', '', role === 'pending' ? '["880541370920620112"]' : '[]', '', '', new FakeDate(clock.get())]);
     G.S.props.set('s_' + sid, JSON.stringify({ e: key, x: clock.get() + 30 * 864e5 }));
   });
   const cf = G.main.getSheetByName('Config');
@@ -88,11 +89,13 @@ export function freshen(G) {
   G.S.cache.clear();
 }
 
-// réponse du nouveau script sans l'étiquette GAME MASTER de la page Admin (gm, 28/12/2026, banc admin.mjs), absente de l'ancien script
+// réponse du nouveau script sans ce que l'ancien n'a pas : étiquette GAME MASTER de la page Admin (gm, 28/12/2026, banc admin.mjs) et site de toute
+// la guilde (30/12/2026, banc acces.mjs) : accès aux jeux et admin du site d'un compte (games, site, refused), jeu et droits d'un évènement
+// (game, edit, can, resync)
+const NEUF = new Set(['gm', 'games', 'site', 'refused', 'game', 'edit', 'can', 'resync']);
 export function sansGm(r) {
-  if (!r || !r.ok || !r.data) return r;
-  const nu = u => { if (!u || typeof u.gm !== 'boolean') return u; const { gm, ...x } = u; return x; };
-  return { ...r, data: Array.isArray(r.data) ? r.data.map(nu) : nu(r.data) };
+  const nu = v => Array.isArray(v) ? v.map(nu) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEUF.has(k)).map(([k, x]) => [k, nu(x)])) : v;
+  return r && r.ok && r.data ? { ...r, data: nu(r.data) } : r;
 }
 
 // comparaison profonde (ordre des clés ignoré) : liste des écarts « chemin : a ≠ b »

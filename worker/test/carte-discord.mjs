@@ -5,7 +5,7 @@
 // Lancer : node worker/test/carte-discord.mjs   (Node 22 ; aucun accès au réseau)
 import { codeNew, MAP } from './common.mjs';
 
-const { discordPins_, discordSlide_ } = new Function(codeNew() + '\n;return { discordPins_, discordSlide_ };')();
+const { discordPins_, discordSlide_ } = new Function(codeNew() + '\n;site_ = () => "https://aristant.github.io/krgg-msup/"; return { discordPins_, discordSlide_ };')();
 let BAD = 0;
 const ok = (cond, msg) => { console.log((cond ? '✓ ' : '✗ ') + msg); if (!cond) BAD++; };
 const PAGE = { w: 720, h: 624 }, REG = MAP.regions.find(r => r.name === 'Deadlands');   // page : celle de la présentation, au format des hexagones

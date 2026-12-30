@@ -97,7 +97,10 @@ for (const k of [0, 3, 400]) {
   const essais = (n, ok = true, l = 5) => Array.from({ length: n }, (_, i) => (ok && i === n - 1 ? 'trouve' : 'abcdef' + 'ghijkl'[i]).slice(0, l).padEnd(l, 'xyz'[i % 3]));
   const fin = (u, n, ok = true, p = {}) => call(B, u, 'motFin', { mode: 'foxhole', day: J(), lg: 'fr', g: essais(n, ok), ok, ...p });
   // droits et contrôles
-  for (const a of ['motJour', 'motFin', 'motVoir']) eq([call(B, 'rec', a), call(B, 'ban', a), call(B, 'x', a)], ['forbidden', 'blocked', 'auth'], 'droits ' + a);
+  // compte sans accès à Foxhole : mode Normal seulement (30/12/2026)
+  eq(Object.keys(call(B, 'rec', 'motJour').w), ['normal'], 'sans accès à Foxhole : mode Normal seulement');
+  for (const a of ['motFin', 'motVoir']) eq(call(B, 'rec', a, { mode: 'foxhole', day: DEBUT, lg: 'fr', g: ['abri'], ok: true }), 'forbidden', 'sans accès à Foxhole, mode Foxhole : ' + a);
+  for (const a of ['motJour', 'motFin', 'motVoir']) eq([call(B, 'ban', a), call(B, 'x', a)], ['blocked', 'auth'], 'droits ' + a);
   eq(call(B, 'vosk', 'motTruc'), 'unknown_action', 'action inconnue');
   const d0 = J();
   for (const [p, e, m] of [[{ mode: 'dur' }, 'invalid_text', 'mode'], [{ day: d0 + 1 }, 'invalid_number', 'demain'], [{ day: d0 - 2 }, 'invalid_number', 'avant-hier'], [{ day: 'x' }, 'invalid_number', 'jour'], [{ lg: 'de' }, 'invalid_text', 'langue'],

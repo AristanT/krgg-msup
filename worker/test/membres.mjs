@@ -2,6 +2,7 @@
 // simulée), sessions vérifiées par le vrai script Google (gas.mjs), API Discord simulée.
 // Compte d'Ari seulement (propriétaire de l'appli, autre admin, membre, session inventée : refusés sans appeler Discord), 4 lectures et rien d'autre,
 // réponse rendue telle quelle, paramètres contrôlés, Discord qui refuse, en panne ou qui freine, jeton du bot absent.
+// Lectures du script Google pour le site (scriptRead, adresse /google, { read: 'discord', path }) : clé, membres et messages d'un salon seulement.
 // Lancer : node worker/test/membres.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -25,6 +26,7 @@ const res = (body, status = 200) => new Response(typeof body === 'string' ? body
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
   if (url === SCRIPT_URL) return res(GS.call(JSON.parse(init.body), 7000));
+  if (url === API + '/channels/1447590668083003493/messages?limit=12') return DS.status ? res({}, DS.status) : res([{ id: '1', content: 'Bonjour "tous" é 阿' }]);
   assert.ok(url.startsWith(API + G + '/'), 'adresse inattendue : ' + url);
   assert.equal(init.method, 'GET', 'lecture seule');
   assert.equal(init.headers.Authorization, 'Bot jeton-du-bot');
@@ -97,4 +99,22 @@ assert.equal((await ari({ what: 'roles' })).error, 'discord_down');
 assert.equal(DS.calls.length, 0);
 env.DISCORD_BOT_TOKEN = tok;
 step('jeton du bot absent : erreur, Discord pas appelé');
+
+/* ---------- lectures du script Google (accueil et pages des jeux) ---------- */
+const script = async p => (await worker.fetch(new Request('http://krgg-api.test/google', { method: 'POST', body: JSON.stringify({ key: KEY, read: 'discord', ...p }) }), env, { waitUntil() {} })).json();
+const SALON = '/channels/1447590668083003493/messages?limit=12';
+r = await script({ path: G + '/members?limit=1000&after=0' });
+assert.deepEqual(r, { ok: true, data: MEMBERS.slice(0, 1000) });
+assert.deepEqual(await script({ path: SALON }), { ok: true, data: [{ id: '1', content: 'Bonjour "tous" é 阿' }] });
+DS.calls.length = 0;
+for (const p of [{ key: 'faux' }, { key: '' }, { key: undefined }]) assert.equal((await script({ path: SALON, ...p })).error, 'forbidden');
+for (const path of [undefined, '', '/', G, G + '/bans', G + '/members?limit=1000', G + '/members?limit=1000&after=0&x=1', G + '/members?limit=1000&after=0/../../bans', '/guilds/42/members?limit=1000&after=0', '/channels/1/../2/messages?limit=5',
+  '/channels/1447590668083003493', '/channels/1447590668083003493/messages', '/channels/1447590668083003493/messages?limit=100', '/users/@me', 'https://pirate.example/', SALON + '\n']) assert.equal((await script({ path })).error, 'unknown_action', String(path));
+assert.equal(DS.calls.length, 0);
+DS.status = 403;
+assert.equal((await script({ path: SALON })).error, 'discord_denied');
+DS.status = 502;
+assert.equal((await script({ path: SALON })).error, 'discord_down');
+DS.status = 0;
+step('script Google (clé LOGI_KEY) : membres et derniers messages d’un salon, rendus tels quels ; mauvaise clé ou autre chemin : refusés sans appeler Discord');
 console.log(`\nMembres Discord : ${ok} étapes, tout est bon.`);

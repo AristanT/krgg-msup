@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
 import { clock, FakeDate } from './gas.mjs';
-import { USERS, ROOT, makeGoogle, freshen, diff, codeNew } from './common.mjs';
+import { USERS, ROOT, makeGoogle, freshen, diff, sansGm, codeNew } from './common.mjs';
 
 const OLD = process.env.OLD_GS ? fs.readFileSync(process.env.OLD_GS, 'utf8')
   : execSync('git show c20f687:apps-script/Code.gs', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1e8 });
@@ -36,7 +36,7 @@ function step(name, user, action, payload = {}, { expect, dt } = {}) {
     if (!/^[0-9a-f]{20}$/.test(b.data.id)) fail(name + ' : B sans id');
     bb = { ...b, data: { ...b.data } }; delete bb.data.id;
   }
-  const d = diff(a, bb);
+  const d = diff(a, sansGm(bb));   // droits par jeu : absents de l'ancien script (banc acces.mjs)
   if (d.length) fail(`${name} (A/B)\n   ` + d.slice(0, 8).join('\n   ')); else pass();
   if (expect !== undefined) { const got = a.ok ? true : a.error; if (got !== expect) fail(`${name} : attendu ${expect}, obtenu ${got}`); }
   return b;

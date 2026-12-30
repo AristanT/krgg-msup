@@ -6,6 +6,8 @@
 //   - jamais plus d'appels aux propriétés du script qu'avant, et aucun réglage lu deux fois dans le même appel (quota Google : 50 000 par jour) ;
 // à la fin : mêmes onglets, mêmes propriétés, même cache. Puis la différence voulue : sur l'image Discord, les structures fusionnées
 // (même position) sont un seul point, avec leur nombre.
+// Mis de côté depuis le 30 décembre 2026 (site ouvert à toute la guilde, banc acces.mjs) : connexion sans grade, compte qui quitte le serveur
+// (left), onglet Demandes, colonnes jeu et vue des évènements, réglage « jeux » de Config, et la lecture des rôles et des salons du serveur.
 // Lancer : node worker/test/allege.mjs   (Node 22 ; aucun accès au réseau)
 import { clock } from './gas.mjs';
 import { hostWorker } from './sync.mjs';
@@ -80,7 +82,7 @@ function world(code) {
   const w = { log: [], D: { msgs: new Map(), next: 5000, att: 7000 } };
   w.G = makeGoogle(code, 'X', true, { slides: true, fetch: (url, o, S) => {
     const r = net(w, url, o, S), p = o.payload;
-    w.log.push([String(o.method || 'get').toUpperCase(), url, o.headers || null, p && typeof p === 'object' ? [p.payload_json, p['files[0]'].getName()] : p || null, r ? r.code || 200 : 0]);
+    if (!/(%2F|\/)(roles|channels)$/.test(url)) w.log.push([String(o.method || 'get').toUpperCase(), url, o.headers || null, p && typeof p === 'object' ? [p.payload_json, p['files[0]'].getName()] : p || null, r ? r.code || 200 : 0]);
     return r;
   } });
   const S = w.G.S;
@@ -120,11 +122,19 @@ function pair(name, f) {
     return { r, log: w.log, p: S.pcalls, logs: S.logs, reqs: S.slides.reqs };
   });
   const bad = [];
+  // session : même identifiant des deux côtés (le nouveau script tire un numéro de plus au hasard pour son cache)
+  if (name === 'login' && a.r.ok && b.r.ok && a.r.data.session !== b.r.data.session) {
+    const S = B.G.S, x = 's_' + b.r.data.session, y = 's_' + a.r.data.session;
+    [S.props, S.cache].forEach(m => { if (m.has(x)) { m.set(y, m.get(x)); m.delete(x); } });
+    b.r.data.session = a.r.data.session; b.p = b.p.map(k => k.replace(x, y));
+  }
   diff(a.r, sansGm(b.r)).forEach(x => bad.push('réponse ' + x));
   diff(a.log, b.log).forEach(x => bad.push('réseau ' + x));
   diff(a.logs, b.logs).forEach(x => bad.push('journal ' + x));
   if (!HUSH) diff(carte(a.reqs), carte(b.reqs)).forEach(x => bad.push('Slides ' + x));
-  if (b.p.length > a.p.length) bad.push(`propriétés : ${b.p.length} appels au lieu de ${a.p.length} (${b.p.join(', ')})`);
+  // en plus : l'onglet Demandes et les rôles du serveur, relus quand le cache est vide
+  const plus = b.p.filter(x => !/^get (SHEET_ID|DISCORD_BOT_TOKEN|DISCORD_RELAY|DISCORD_RELAY_KEY)$/.test(x)).length;
+  if (b.p.length > a.p.length && plus > a.p.length) bad.push(`propriétés : ${b.p.length} appels au lieu de ${a.p.length} (${b.p.join(', ')})`);
   const twice = b.p.filter((x, i) => x.startsWith('get ') && !LIVE.test(x) && b.p.indexOf(x) !== i);
   if (twice.length) bad.push('réglage lu deux fois : ' + twice.join(', '));
   if (bad.length) { BAD++; console.log(`✗ ${name}\n   ` + bad.slice(0, 8).join('\n   ')); }
@@ -154,11 +164,22 @@ const V = call('mira', 'list').v;
 call('mira', 'list', { v: V });
 const login = (code, want) => { tick(60000); const x = pair('login', G => G.call({ action: 'login', code }, SEED)); if ((x.r.ok ? true : x.r.error) !== want) { BAD++; console.log(`✗ login ${code} : attendu ${want}, obtenu ${x.r.error || true}`); } return x.r.data; };
 const S1 = login('code-1002', true).session, NEUF = login('code-2001', true).session, OFF = login('code-2004', true).session;
-login('code-2002', 'no_role'); login('code-2003', 'not_member'); login('mauvais-code', 'auth'); login('x', 'invalid_text');
+{
+  // sans grade : refusé avant ; maintenant il entre, sans aucun jeu, et n'est pas dans la page Admin de Foxhole
+  tick(60000); SEED++;
+  const [a, b] = [A, B].map(w => { w.G.S.uuid = SEED * 1000; return w.G.call({ action: 'login', code: 'code-2002' }, SEED); });
+  ok(a.error === 'no_role' && b.ok && b.data.user.role === 'pending' && b.data.user.games.foxhole === 'no', 'sans grade : refusé avant, entre maintenant sans la partie Foxhole');
+  ok(!B.G.call({ action: 'users', session: SID.ari }, SEED).data.some(x => x.pseudo === 'Nom 2002'), 'sans grade : pas dans les comptes de la page Admin de Foxhole');
+  const us = B.G.main.getSheetByName('Utilisateurs'); us.rows = us.rows.filter(r => r[0] !== 'd:2002');
+  B.G.S.props.delete('s_' + b.data.session); B.G.S.props.delete('dt_2002'); [A, B].forEach(w => w.G.S.cache.clear());
+}
+login('code-2003', 'not_member'); login('mauvais-code', 'auth'); login('x', 'invalid_text');
 SC.muet = true; login('code-1002', 'discord_down'); SC.muet = false;
 for (let i = 0; i < 7; i++) SID.mira = login('code-1003', true).session;   // plus de 6 sessions : les plus anciennes fermées
 call(USERS.mira[0], 'me', {}, 'auth');
-call(S1, 'me'); call(NEUF, 'me'); call(NEUF, 'list', {}, 'forbidden'); call(OFF, 'users'); call(S1, 'logout'); call(S1, 'me', {}, 'auth');
+call(S1, 'me'); call(NEUF, 'me'); call(NEUF, 'list', {}, 'forbidden'); 
+// officier : les comptes bloqués ne sont plus que pour les admins du site
+tick(60000); pair('users', G => { const r = G.call({ action: 'users', session: OFF }, SEED); return { ...r, data: r.data.filter(t => t.role !== 'blocked') }; }); call(S1, 'logout'); call(S1, 'me', {}, 'auth');
 purge(); call('vosk', 'list', {}, true, 7 * 36e5);   // cache vide et profil de plus de 2 h : session et jeton lus dans les propriétés, fiche Discord relue
 SC.muet = true; call('ari', 'me', {}, true, 3 * 36e5); SC.muet = false;
 call('ari', 'me', {}, true, 36e5);
@@ -244,7 +265,15 @@ ok(BAD === b0, `salon Discord et déclencheurs : ${N - n0} appels identiques`);
 /* ---------------- 6. Admin : comptes, faction, fin et début de guerre ---------------- */
 n0 = N; b0 = BAD;
 call('ari', 'me', {}, true, 1000);
-const U = call('ari', 'users'), idOf = p => (U.find(x => x.pseudo === p) || {}).id;
+{
+  // compte qui a quitté le serveur (Recrue_42) : plus dans la page Admin
+  const rows = A.G.main.getSheetByName('Utilisateurs').rows, i = rows.findIndex(r => r[0] === 'd:1004'), r = rows[i];
+  ok(r[2] === 'pending' && B.G.main.getSheetByName('Utilisateurs').rows[i][2] === 'left', 'parti du serveur : « left » dans le Sheet');
+  r[2] = 'left'; r[8] = '[]'; A.G.S.cache.delete('U');
+}
+const sansParti = x => ({ ...x, r: x.r.ok ? { ...x.r, data: x.r.data.filter(t => t.pseudo !== 'Recrue_42' && t.pseudo !== 'Nom 1004') } : x.r });
+tick(60000);
+const U = pair('users', G => sansParti({ r: G.call({ action: 'users', session: SID.ari }, SEED) }).r).r.data, idOf = p => (U.find(x => x.pseudo === p) || {}).id;
 call('ari', 'setRole', { id: idOf('Nom 2001'), role: 'member' }); call('ari', 'setRole', { id: idOf('Nom 2001'), role: 'blocked' }); call('ari', 'setRole', { id: 'rien', role: 'member' }, 'not_found');
 call('ari', 'setRole', { id: idOf('Nom 2004'), role: 'member' }, 'auto_admin'); call('ari', 'setRole', { id: (U.find(x => x.owner) || {}).id, role: 'member' }, 'self'); call('vosk', 'users', {}, 'forbidden');
 call('ari', 'setFaction', { faction: 'C' }); call('ari', 'setFaction', { faction: 'X' }, 'invalid_text'); call('ari', 'warStart', { n: 144 }, 'war_active');
@@ -255,7 +284,8 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
 /* ---------------- 7. Ce qui reste écrit : onglets, propriétés, cache ---------------- */
 {
   const plain = v => (v instanceof Date ? v.getTime() : v);
-  const tabs = w => Object.fromEntries(w.G.main.sheets.map(s => [s.name, s.rows.map(r => r.map(plain))]));
+  const vieux = (n, r) => (n === 'Evenements' ? r.slice(0, 19) : r);
+  const tabs = w => Object.fromEntries(w.G.main.sheets.filter(s => s.name !== 'Demandes').map(s => [s.name, s.rows.filter(r => !(s.name === 'Config' && r[0] === 'jeux')).map(r => vieux(s.name, r).map(plain))]));
   const d1 = diff(tabs(A), tabs(B));
   ok(!d1.length, `${B.G.main.sheets.length} onglets du Sheet identiques (${B.G.main.sheets.reduce((n, s) => n + s.rows.length, 0)} lignes)` + (d1.length ? '\n   ' + d1.join('\n   ') : ''));
   const OLD = ['LOGI_ON', 'STOCK_SHEET_ID'], js = v => { try { return JSON.parse(v); } catch (e) { return v; } };
@@ -265,13 +295,14 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
   const d2 = diff(props(A), props(B));
   ok(!d2.length, `${Object.keys(props(B)).length} propriétés identiques (l'ancien script garde en plus ${OLD.join(' et ')})` + (d2.length ? '\n   ' + d2.join('\n   ') : ''));
   const head = v => { const m = /^\d+\|[^|]+\|([^]*)$/.exec(v); return m ? js(m[1]) : js(v); };   // sans le jeton des morceaux
-  const cache = w => Object.fromEntries([...w.G.S.cache].filter(([k, e]) => e.exp >= clock.get() && k !== 'ES').map(([k, e]) => [k, head(e.v)]));
+  const sansNeuf = (k, v) => k === 'C' ? v.filter(r => r[0] !== 'jeux') : k === 'EV' ? v.map(({ jeu, vue, ...x }) => x) : v;
+  const cache = w => Object.fromEntries([...w.G.S.cache].filter(([k, e]) => e.exp >= clock.get() && k !== 'ES' && !/^(dc_|DM)/.test(k)).map(([k, e]) => [k, sansNeuf(k, head(e.v))]));
   const d3 = diff(cache(A), cache(B));
   ok(!d3.length, `${Object.keys(cache(B)).length} clés du cache identiques, plus ES (dernière lecture des évènements)` + (d3.length ? '\n   ' + d3.join('\n   ') : ''));
 }
 ok(A.G.has('exportLogistique') && !['stockSetup', 'exportLogistique', 'logiRetour'].some(n => B.G.has(n)), 'ancienne logistique, export et retour : absents du nouveau script');
 {
-  const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; delete x.adm; return x; });
+  const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; delete x.adm; delete x.gui; return x; });
   ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && B.G.get().adm === 1 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 3, « msup » 2 et « adm » 1 (version publiée vérifiable), le reste inchangé');
 }
 
