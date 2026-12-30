@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { GAMES } from './jeux.js';
 
 export class ApiError extends Error { constructor(code) { super(code); this.code = code; } }
 export const isMock = () => CONFIG.MOCK;
@@ -57,15 +58,15 @@ function salonPing(action) {
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */
-const KEY = 'krgg.demo.v5';
+const KEY = 'krgg.demo.v6';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const MAKE = ['tunnel', 'bunker', 'encampment'];
-const DEMO_MEMBER = new URLSearchParams(location.search).get('demo') === 'member'; // ?demo=member : vue d'un membre
+const DEMO_WHO = { member: 'Vosk', new: 'Noa' }[new URLSearchParams(location.search).get('demo')] || 'Ari'; // ?demo=member : vue d'un membre ; ?demo=new : compte sans aucun rôle
 
 export function initMock(meta) {
-  try { M = JSON.parse(localStorage.getItem(KEY)); ['krgg.demo.v3', 'krgg.demo.v4'].forEach(k => localStorage.removeItem(k)); } catch (e) { M = null; }
-  if (M && M.v === 5) { if (!M.war.faction) M.war.faction = 'W'; return; }
+  try { M = JSON.parse(localStorage.getItem(KEY)); ['krgg.demo.v3', 'krgg.demo.v4', 'krgg.demo.v5'].forEach(k => localStorage.removeItem(k)); } catch (e) { M = null; }
+  if (M && M.v === 6) { if (!M.war.faction) M.war.faction = 'W'; return; }
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
   const seed = [
@@ -89,7 +90,8 @@ export function initMock(meta) {
     ['tunnel', 'Tunnel des mines', 'Westgate', -180, 60, 7800, 24, 5, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 5, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [],
+  M = { v: 6, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [], jeux: jeuxSeed(), ann: 'c1',
+    asks: [['talia', 'minecraft', 5], ['renko', 'dune', 9], ['osric', 'foxhole', 2], ['vosk', 'elite', 30]].map(([u, g, h]) => ({ e: u + '@example.com', g, s: 'attente', at: now - h * H })),
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
       { email: 'kaelen@example.com', pseudo: 'Kaelen', role: 'admin', createdAt: now - 30 * 24 * H, lastSeen: now - 2 * H },
@@ -97,7 +99,10 @@ export function initMock(meta) {
       { email: 'mira@example.com', pseudo: 'Mira', role: 'member', createdAt: now - 18 * 24 * H, lastSeen: now - 26 * H },
       { email: 'dunmore@example.com', pseudo: 'Dunmore', role: 'member', createdAt: now - 9 * 24 * H, lastSeen: now - 3 * 24 * H },
       { email: 'hadley@example.com', pseudo: 'Hadley', role: 'member', createdAt: now - 4 * 24 * H, lastSeen: now - 50 * H },
-      { email: 'nouvelle.recrue@example.com', pseudo: 'Recrue_42', role: 'pending', createdAt: now - 3 * H, lastSeen: now - 3 * H }
+      { email: 'nouvelle.recrue@example.com', pseudo: 'Recrue_42', role: 'pending', createdAt: now - 3 * H, lastSeen: now - 3 * H },
+      // sans Foxhole : comptes des autres jeux
+      ...[['Brann', 25, 1], ['Ysolde', 22, 4], ['Talia', 8, 5], ['Renko', 6, 9], ['Lune', 12, 30], ['Petra', 15, 70], ['Osric', 1, 2], ['Noa', 0, 0]].map(([n, d, h]) => ({ email: n.toLowerCase() + '@example.com', pseudo: n, role: 'pending', createdAt: now - d * 24 * H, lastSeen: now - h * H })),
+      { email: 'sable@example.com', pseudo: 'Sable', role: 'blocked', createdAt: now - 33 * 24 * H, lastSeen: now - 20 * 24 * H }
     ] };
   seed.forEach((s, i) => {
     const r = reg(s[2]);
@@ -132,35 +137,44 @@ function listOut(now, v0) {
 const wait = v => new Promise(r => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 120));
 const est = (s, now) => (!s.updatedAt || !s.conso) ? s.msup : Math.max(0, s.msup - s.conso * (now - s.updatedAt) / 36e5);
 const find = id => { const s = M.structures.find(x => x.id === id); if (!s) throw new ApiError('not_found'); return s; };
-const me = () => M.users[DEMO_MEMBER ? 2 : 0];
+const me = () => M.users.find(u => u.pseudo === DEMO_WHO) || M.users[0];
 // profils Discord fictifs de la démo : photo, nom d'utilisateur, grade, rôles, arrivée sur le serveur (en jours)
 const D_RANK = { gm: ['Foxhole GM ⁂', '#f1c40f'], off: ['Officer FOX ✬', '#3498db'], sgt: ['Sergent ⊟', '#2ecc71'], cpc: ['Caporal-chef ◉', '#e67e22'], cpl: ['Caporal ◎', '#e74c3c'], pv: ['1er classe ⊙', '#95a5a6'] };
+// autres rôles du serveur : jeux, équipe, sections
+const D_ROLE = { adm: ['Admin', '#e74c3c'], modo: ['Modo', '#e67e22'], mc: ['Minecraft', '#62c554'], mcop: ['Op Minecraft', '#2e8b57'], wow: ['World of Warcraft', '#f0463a'], wowoff: ['WoW Officier', '#ffd447'],
+  elite: ['Elite Dangerous', '#3fa7ff'], dune: ['Dune Awakening', '#e3ae35'], eco: ['ECO', '#ff6fae'], arma: ['Arma III', '#9a918a'], sc: ['Star Citizen', '#7fd1c7'], logi: ['Logistique', '#1abc9c'], art: ['Artillerie', '#c0392b'], neuf: ['Nouveau', ''] };
 const pic = (a, b) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="11" fill="#fff" fill-opacity=".85"/><path d="M11 64c2-13 11-20 21-20s19 7 21 20z" fill="#fff" fill-opacity=".85"/></svg>`);
 const DEMO_DC = {
-  Ari: ['aristant_', pic('#fd8c26', '#7a2e0b'), 'gm', [['Admin', '#e74c3c'], 'gm'], 1400, 1900],
-  Kaelen: ['kaelen.fox', pic('#3fa7ff', '#123a66'), 'off', ['off', ['Logistique', '#1abc9c']], 1200, 2400],
-  Vosk: ['vosk', '', 'sgt', ['sgt', ['Artillerie', '#c0392b']], 700, 1500],
-  Mira: ['mira_77', pic('#45e07f', '#0f4a2a'), 'cpc', ['cpc', ['Logistique', '#1abc9c']], 420, 900],
+  Ari: ['aristant_', pic('#fd8c26', '#7a2e0b'), 'gm', ['adm', 'gm'], 1400, 1900],
+  Kaelen: ['kaelen.fox', pic('#3fa7ff', '#123a66'), 'off', ['off', 'logi', 'mc', 'mcop'], 1200, 2400],
+  Vosk: ['vosk', '', 'sgt', ['sgt', 'art', 'mc', 'dune'], 700, 1500],
+  Mira: ['mira_77', pic('#45e07f', '#0f4a2a'), 'cpc', ['cpc', 'logi', 'mc'], 420, 900],
   Dunmore: ['dunmore', '', 'cpl', ['cpl'], 200, 3000],
   Hadley: ['hadley.h', pic('#c084fc', '#3b1260'), 'pv', ['pv'], 60, 700],
-  Recrue_42: ['recrue42', pic('#f5c518', '#5c3d00'), 'pv', ['pv', ['Logistique', '#1abc9c'], ['Nouveau', '']], 21, 800]
+  Recrue_42: ['recrue42', pic('#f5c518', '#5c3d00'), 'pv', ['pv', 'logi', 'neuf'], 21, 800],
+  Brann: ['brann', pic('#e67e22', '#4a1c07'), '', ['modo', 'mc', 'eco'], 1100, 2600], Ysolde: ['ysolde', pic('#ffd447', '#5a3a00'), '', ['wow', 'wowoff', 'mc'], 900, 2000],
+  Talia: ['talia.w', '', '', ['dune'], 90, 1300], Renko: ['renko', pic('#7fd1c7', '#0d3b38'), '', ['mc'], 40, 600], Lune: ['lune_7', pic('#a8b4ff', '#1d2350'), '', ['elite', 'eco'], 300, 1700],
+  Petra: ['petra', '', '', ['wow'], 260, 2200], Osric: ['osric', '', '', ['neuf'], 2, 400], Noa: ['noa', pic('#fd8c26', '#5c1f3a'), '', ['neuf'], 1, 950], Sable: ['sable', '', '', [], 500, 900]
 };
+const dRoles = u => [...((DEMO_DC[u.pseudo] || [])[3] || []), ...(u.plus || [])];   // clés de ses rôles ; plus : rôles donnés pendant la démo
+const dRole = k => { const r = D_RANK[k] || D_ROLE[k]; return r ? { n: r[0], c: r[1] } : null; };
 function dc(u) {
   const d = DEMO_DC[u.pseudo] || ['', '', '', [], 0, 0], now = Date.now(), day = 864e5;
-  const rk = k => (D_RANK[k] ? { n: D_RANK[k][0], c: D_RANK[k][1] } : null);
-  return { username: d[0], avatar: d[1], rank: rk(d[2]), roles: d[3].map(r => (typeof r === 'string' ? rk(r) : { n: r[0], c: r[1] })).filter(Boolean), joined: d[4] ? now - d[4] * day : 0, dcreated: d[5] ? now - d[5] * day : 0 };
+  const L = dRoles(u);
+  return { username: d[0], avatar: d[1], rank: dRole(L.find(k => D_RANK[k])), roles: L.map(dRole).filter(Boolean), joined: d[4] ? now - d[4] * day : 0, dcreated: d[5] ? now - d[5] * day : 0 };
 }
-const pubMe = u => { const d = dc(u); return { pseudo: u.pseudo, role: u.role, avatar: d.avatar, rank: d.rank, createdAt: u.createdAt, lastSeen: u.lastSeen }; };
+const pubMe = u => { const d = dc(u); return { pseudo: u.pseudo, role: u.role, avatar: d.avatar, rank: d.rank, createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite(u), games: games(u) }; };
 const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
 const own = s => { if (!admin() && (s.apiKey || s.by !== me().email)) throw new ApiError('forbidden'); return s; };
 // botFocus : lu par tout membre (statistiques des stockpiles), comme le script ; botFocusSave : admins
+const OUVERT = ['me', 'boot', 'logout'];                     // sans accès à Foxhole
 const ADMIN = ['users', 'setRole', 'pointCreate', 'pointEdit', 'pointDelete', 'warStart', 'warEnd', 'setFaction', 'botFocusSave'];
 // vue admin d'un utilisateur, sans e-mail (le premier compte joue le propriétaire)
 const uid = u => Array.from(u.email).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(8, '0').repeat(3).slice(0, 20);
 // admin : donné par les rôles Discord dans la démo comme dans le script
-const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0], gm: (DEMO_DC[u.pseudo] || [])[2] === 'gm', discord: true, ...dc(u), auto: ['gm', 'off'].includes((DEMO_DC[u.pseudo] || [])[2]) });
+const aview = u => ({ id: uid(u), pseudo: u.pseudo, role: u.role, createdAt: u.createdAt, lastSeen: u.lastSeen, self: u === me(), owner: u === M.users[0], gm: (DEMO_DC[u.pseudo] || [])[2] === 'gm', discord: true, refused: !!u.refused, site: isSite(u), ...dc(u), auto: ['gm', 'off'].includes((DEMO_DC[u.pseudo] || [])[2]) });
 function log(s, action, before, added) { M.hist.push([Date.now(), me().pseudo, s.id, s.name, action, before, s.msup, s.conso, added, M.war.n]); }
 function num(v, min, max) { const n = Number(String(v).replace(',', '.')); if (!isFinite(n) || n < min || n > max) throw new ApiError('invalid_number'); return n; }
 function str(v, min, max) { const s = String(v ?? '').trim(); if (s.length < min || s.length > max) throw new ApiError('invalid_text'); return s; }
@@ -179,6 +193,86 @@ function apply(s, v, now) {
   log(s, v.hasM ? 'stock' : 'conso', known ? Math.round(before) : null, added);
   return s;
 }
+
+/* ---------- Démo : jeux de la guilde (mêmes règles que le script : accès par rôle Discord, demandes, admin du site et admin d'un jeu) ---------- */
+const D_CHAN = { c1: ['annonces', 'Général', 1], c2: ['talk', 'Général', 0], fox: ['foxhole-annonces', 'Foxhole', 1], mc: ['minecraft-annonces', 'Minecraft', 1], wow: ['wow-annonces', 'World of Warcraft', 1], elite: ['elite', 'Elite Dangerous', 0], dune: ['dune', 'Dune: Awakening', 0], eco: ['eco', 'ECO', 0] };
+function jeuxSeed() {
+  const J = (s, r, a, t = '', l = [], n = '') => ({ s, r, a, p: [], t, l, n });
+  return {
+    foxhole: J(1, [], []),
+    minecraft: J(1, ['mc'], ['mcop'], 'Monde en survie, ouvert toute l’année. Demande l’adresse du serveur dans le salon **#minecraft**.\nPour commencer : installe-toi à plus de 500 blocs du point de départ, puis protège ton terrain.', [['Règles du serveur', 'https://krgg.wiki/'], ['Wiki de la guilde', 'https://krgg.wiki/']], 'mc'),
+    wow: J(1, ['wow'], ['wowoff'], 'Raids le mercredi et le dimanche à 20 h 45. Donjons presque tous les soirs.', [['Inscription aux raids', 'https://krgg.wiki/']], 'wow'),
+    elite: J(1, ['elite'], []), dune: J(1, ['dune'], []), eco: J(1, ['eco'], []), arma: J(0, ['arma'], []), sc: J(0, ['sc'], [])
+  };
+}
+const D_ANN = {
+  c1: [['wow', 'Brann', 0.6, 'Les raids reprennent mercredi', 'Rendez-vous à 20 h 45 sur le vocal. Pensez à vous inscrire avant mardi soir et à préparer vos consommables.'], ['minecraft', 'Kaelen', 2, 'Forever World : nouvelle saison', 'La carte est agrandie et les terrains de l’an dernier sont gardés. Le serveur redémarre samedi à 10 h.'], ['guilde', 'Ari', 5, 'KRGG HOME ouvre à toute la guilde', 'Évènements, mot du jour et une page par jeu : connectez-vous avec Discord.']],
+  mc: [['minecraft', 'Kaelen', 2, 'Forever World : nouvelle saison', 'La carte est agrandie et les terrains de l’an dernier sont gardés. Le serveur redémarre samedi à 10 h.'], ['minecraft', 'Kaelen', 11, 'Concours de constructions', 'Thème : le port. Inscriptions jusqu’à dimanche.']],
+  wow: [['wow', 'Ysolde', 0.6, 'Les raids reprennent mercredi', 'Rendez-vous à 20 h 45 sur le vocal. Pensez à vous inscrire avant mardi soir et à préparer vos consommables.']]
+};
+const annPub = c => (c ? { l: (D_ANN[c] || []).map(([g, by, d, t, x]) => ({ at: Date.now() - d * 864e5, by, t, x, g, url: 'https://discord.com/channels/815567975603109909/1' })), url: 'https://discord.com/channels/815567975603109909/1', err: '' } : null);
+const chans = g => Object.keys(D_CHAN).filter(k => g || k === 'c1' || k === 'c2').map(k => ({ id: k, n: D_CHAN[k][0], c: D_CHAN[k][1], a: D_CHAN[k][2] }));
+const fox = u => u.role === 'member' || u.role === 'admin';
+const isSite = u => u.role !== 'blocked' && dRoles(u).some(r => r === 'adm' || r === 'modo');
+function games(u) {
+  const R = dRoles(u), a = L => R.some(r => L.includes(r)), out = {};
+  GAMES.forEach(g => {
+    const c = M.jeux[g], d = M.asks.find(x => x.e === u.email && x.g === g), sans = !d ? 'no' : d.s === 'attente' ? 'asked' : 'refused';
+    out[g] = g === 'foxhole' ? (fox(u) ? u.role : u.refused ? 'refused' : R.some(r => D_RANK[r]) ? 'wait' : sans)
+      : !c.s ? 'soon' : isSite(u) || a(c.a) || c.p.includes(u.email) ? 'admin' : a(c.r) ? 'member' : sans;
+  });
+  return out;
+}
+const aJeu = (u, g) => ['member', 'admin'].includes(games(u)[g]);
+const mesJeux = (u, adm) => { const G = games(u); return GAMES.filter(g => G[g] === 'admin' || (!adm && G[g] === 'member')); };
+// membres d'un jeu : comptes de la démo, puis des noms inventés, toujours les mêmes
+const D_NOMS = ['Corvin', 'Aldo', 'Nyx', 'Orso', 'Fenn', 'Marek', 'Eira', 'Tomas', 'Wren', 'Basile', 'Juno', 'Kellan', 'Odile', 'Rhys', 'Sacha', 'Ulric', 'Vera', 'Wim', 'Xenia', 'Yann', 'Balthazar', 'Célestin', 'Dorian', 'Elwen', 'Faust', 'Gaspard', 'Hélia', 'Ivo', 'Jarl', 'Kyra', 'Lazare', 'Maëlle', 'Nestor', 'Oona', 'Perrin', 'Quentin', 'Roxane', 'Silas', 'Tancrède', 'Ursule', 'Violette', 'Wolfram', 'Yseult', 'Zéphyr'];
+function membresDe(g) {
+  const i = GAMES.indexOf(g), L = M.users.filter(u => u.role !== 'blocked' && aJeu(u, g) && !(isSite(u) && !dRoles(u).some(r => M.jeux[g].r.includes(r)))).map(u => [u.pseudo, games(u)[g] === 'admin' && !isSite(u) ? 1 : 0]);
+  return { at: Date.now(), l: [...L, ...D_NOMS.filter((n, k) => (k * 5 + i * 3) % 7 < 8 - i).map(n => [n, 0])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) };
+}
+function guildeMock(a, p, now) {
+  const u = me(), g = p.game, c = M.jeux[g], adm = x => games(u)[x] === 'admin', cible = () => { const t = M.users.find(x => uid(x) === p.id); if (!t) throw new ApiError('not_found'); return t; };
+  if (/^(jeu|role)/.test(a) && !c) throw new ApiError('invalid_text');
+  const ask = () => Object.fromEntries(mesJeux(u, true).map(x => [x, M.users.filter(y => y.role !== 'blocked' && ['asked', 'wait'].includes(games(y)[x])).length]));
+  const jeuAdmin = () => ({ game: g, t: c.t, l: c.l, ann: c.n, chans: chans(g), roles: (g === 'foxhole' ? Object.keys(D_RANK) : c.r).map(dRole),
+    asks: M.asks.filter(d => d.g === g && d.s === 'attente').map(d => { const t = M.users.find(x => x.email === d.e), v = aview(t); return games(t)[g] === 'asked' ? { id: v.id, pseudo: v.pseudo, username: v.username, avatar: v.avatar, roles: v.roles, joined: v.joined, at: d.at } : null; }).filter(Boolean) });
+  const nom = L => L.map(k => ({ id: k, ...dRole(k) }));
+  const site = () => ({ now, ask: ask(), ann: M.ann, chans: chans(''), roles: nom([...Object.keys(D_ROLE), ...Object.keys(D_RANK)]),
+    games: GAMES.map(x => { const j = M.jeux[x]; return x === 'foxhole' ? { id: x, s: 1, fixe: 1, r: nom(Object.keys(D_RANK)), a: nom(['adm', 'modo', 'gm', 'off']), p: [] } : { id: x, s: j.s ? 1 : 0, r: nom(j.r), a: nom(j.a), p: j.p.map(e => uid(M.users.find(y => y.email === e))) }; }),
+    users: M.users.map(x => { const v = aview(x); return { id: v.id, pseudo: v.pseudo, username: v.username, avatar: v.avatar, rank: v.rank, role: v.role, self: v.self, owner: v.owner, site: v.site, auto: v.auto || v.site, left: false, lastSeen: v.lastSeen, games: x.role === 'blocked' ? [] : mesJeux(x) }; }) });
+  switch (a) {
+    case 'guilde': return { now, ask: ask(), ann: annPub(M.ann) };
+    case 'jeu': if (!aJeu(u, g)) throw new ApiError('forbidden'); return { game: g, t: c.t, l: c.l, ann: annPub(c.n), members: g === 'foxhole' ? null : membresDe(g) };
+    case 'roleAsk': if (games(u)[g] === 'no') M.asks.push({ e: u.email, g, s: 'attente', at: now }); return pubMe(u);
+    case 'roleCancel': M.asks = M.asks.filter(d => !(d.e === u.email && d.g === g && d.s === 'attente')); return pubMe(u);
+  }
+  if (/^(jeu|role)/.test(a)) {
+    if (!adm(g)) throw new ApiError('forbidden');
+    if (a === 'jeuSave') {
+      if (!Array.isArray(p.l) || p.l.length > 8) throw new ApiError('invalid_text');
+      const l = p.l.map(x => { const h = str(x[1], 9, 300); if (!/^https:\/\/[^\s<>"']+$/i.test(h)) throw new ApiError('event_link'); return [str(x[0], 1, 40), h]; });
+      Object.assign(c, { t: str(p.t, 0, 1500), l, n: D_CHAN[p.ann] ? p.ann : '' });
+    } else if (a === 'roleDone') {
+      const t = cible(), d = M.asks.find(x => x.e === t.email && x.g === g);
+      if (p.ok) donner(t, g); else if (d) d.s = 'refuse';
+    } else if (a !== 'jeuAdmin') throw new ApiError('unknown_action');
+    return jeuAdmin();
+  }
+  if (!isSite(u)) throw new ApiError('forbidden');
+  if (a === 'siteAnn') { M.ann = D_CHAN[p.chan] ? p.chan : ''; return { ann: M.ann, now: annPub(M.ann) }; }
+  if (a === 'siteSave') {
+    if (g === 'foxhole' || [...p.r, ...p.a].some(k => !dRole(k))) throw new ApiError('invalid_text');
+    Object.assign(c, { s: p.s ? 1 : 0, r: p.r, a: p.a, p: p.p.map(id => M.users.find(x => uid(x) === id).email) });
+  } else if (a === 'siteBlock') {
+    const t = cible(), v = aview(t);
+    if (v.self || v.owner || v.auto) throw new ApiError(v.self ? 'self' : v.owner ? 'owner' : 'auto_admin');
+    t.role = p.on ? 'blocked' : 'pending'; t.refused = false;
+  } else if (a !== 'siteAdmin') throw new ApiError('unknown_action');
+  return site();
+}
+// rôle donné : comme si l'admin l'avait donné sur Discord (Foxhole : le premier grade, puis la validation)
+function donner(t, g) { t.plus = [...(t.plus || []), g === 'foxhole' ? 'pv' : M.jeux[g].r[0]].filter(Boolean); M.asks = M.asks.filter(x => !(x.e === t.email && x.g === g)); }
 
 /* ---------- Démo : stockpiles, données fictives (mêmes règles que le script : tout membre validé ; suppression et objectifs : admins) ---------- */
 const SK_SEED = [ // hexagone, ville, bâtiment, nom (réservés : 01, 02, 03…), x, y, heures depuis la saisie, code, ancien type (par stockpile), créateur en jeu, refresh il y a (h), refresh par
@@ -607,17 +701,17 @@ function motMock(a, p) {
   return { mine, d: jour, w: points(lundi), t: points(p.day - 45) };
 }
 
-/* ---------- Démo : évènements (mêmes règles que le script : ceux de Discord en lecture seule, tout membre en ajoute sur le site,
-   chacun modifie ou supprime les siens, un admin tous). Refaits toutes les 6 h pour rester autour d'aujourd'hui. ---------- */
+/* ---------- Démo : évènements (mêmes règles que le script : ceux de Discord en lecture seule, chacun en ajoute sur le site pour les jeux dont il a le rôle
+   et modifie ou supprime les siens, l'admin d'un jeu tous ceux de son jeu). Refaits toutes les 6 h pour rester autour d'aujourd'hui. ---------- */
 const EV_KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
 function evSeed() {
   const now = Date.now();
-  if (M.events && M.events.v === 1 && now - M.events.at < 6 * 36e5) return M.events;
+  if (M.events && M.events.v === 2 && now - M.events.at < 6 * 36e5) return M.events;
   const d0 = new Date(now);
   const at = (dd, h, m = 0) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + dd, h, m).getTime();
   const tonight = at(0, 21) > now + 36e5 ? 0 : 1;
   const thu = (4 - d0.getDay() + 7) % 7 || 7;   // prochain jeudi
-  const E = M.events = { v: 1, at: now, list: [] };
+  const E = M.events = { v: 2, at: now, list: [] };
   const dsc = (id, title, kind, start, o = {}) => E.list.push({ id: 'D' + id, src: 'discord', title, kind, start, end: 0, place: '', chan: '', status: 'scheduled', count: 0, img: '', rec: null, desc: '', createdBy: '', creator: '', createdAt: now - 3 * 864e5, ...o });
   const site = (id, title, kind, start, who, o = {}) => E.list.push({ id: 'DE' + id, src: 'site', title, kind, start, end: 0, place: '', chan: '', status: 'scheduled', count: 0, img: '', rec: null, desc: '', link: '', createdBy: who + '@example.com', createdAt: now - 864e5, ...o });
   dsc('1', 'Op du soir : push sur Callahan', 'op', at(tonight, 21), { end: at(tonight, 23, 30), place: 'ops-vocal', chan: '1', count: 14, creator: 'Kaelen',
@@ -633,19 +727,28 @@ function evSeed() {
   site('1', 'Tuto artillerie pour les recrues', 'train', at(3, 20), 'vosk', { end: at(3, 21, 30), place: 'Salon vocal Formation', desc: 'Calcul des tirs, rôle du spotter, portées. Venez avec un casque.' });
   site('2', 'Soirée build : tunnels de la ligne est', 'build', at(9, 20, 30), 'ari', { place: 'Callahan’s Passage', link: 'https://krgg.wiki/' });
   site('3', 'Récap de la guerre 143', 'meet', at(12, 21), 'hadley', { place: 'Vocal général' });
+  dsc('9', 'Raid du mercredi', 'op', at((3 - d0.getDay() + 7) % 7 || 7, 20, 45), { game: 'wow', place: 'raid', chan: '5', count: 17, creator: 'Ysolde', desc: 'Inscription avant mardi soir. Consommables et enchantements obligatoires.' });
+  dsc('10', 'Chantier du port, jour 1', 'build', at(tonight + 2, 18), { game: 'minecraft', place: 'minecraft', chan: '6', count: 8, creator: 'Kaelen', desc: 'On pose les quais et les entrepôts. Apportez de la pierre et du bois de chêne.' });
+  dsc('11', 'Sortie dans le Deep Desert', 'op', at(7, 21), { game: 'dune', place: 'dune', chan: '7', count: 6, creator: 'Talia' });
+  dsc('12', 'Convoi vers Colonia', 'logi', at(11, 20), { game: 'elite', place: 'elite', chan: '8', count: 5, creator: 'Lune' });
+  site('4', 'Soirée jeux de la guilde', 'meet', at(8, 21), 'ari', { game: 'guilde', place: 'Vocal général', desc: 'Tous les jeux, toutes les sections : venez comme vous êtes.' });
+  dsc('13', 'Réunion du conseil municipal', 'meet', at(5, 20), { game: 'eco', place: 'eco', chan: '9', count: 4, creator: 'Brann' });
   return E;
 }
+const evJeu = x => x.game || 'foxhole';
+const evJeux = u => [...(isSite(u) ? ['guilde'] : []), ...mesJeux(u)];
+const evEdit = (x, u) => x.src === 'site' && (isSite(u) || games(u)[evJeu(x)] === 'admin' || x.createdBy === u.email);
 const evPub = x => {
   const disc = x.src === 'discord', by = disc ? x.creator : tdWho(x.createdBy);
   return { id: x.id, src: x.src, title: x.title, desc: x.desc, kind: x.kind, start: x.start, end: x.end, place: x.place, voice: !!x.chan, status: x.status,
     count: disc ? x.count : null, img: x.img, rec: x.rec, url: disc ? 'https://discord.com/events/815567975603109909/' + x.id.slice(1) : x.link || '',
     chanUrl: x.chan ? 'https://discord.com/channels/815567975603109909/' + x.chan : '', by: by === '?' ? '' : by, mine: !disc && x.createdBy === me().email,
-    createdAt: x.createdAt, updatedAt: x.updatedAt || x.createdAt };
+    createdAt: x.createdAt, updatedAt: x.updatedAt || x.createdAt, game: evJeu(x), edit: evEdit(x, me()) };
 };
 function eventMock(a, p, now) {
   const E = evSeed();
   const find = id => { const x = E.list.find(o => o.id === id); if (!x) throw new ApiError('not_found'); return x; };
-  const list = () => ({ now, admin: admin(), sync: { on: true, ok: true, at: E.syncAt || now - 4 * 6e4, err: '', n: E.list.filter(x => x.src === 'discord').length, auto: true },
+  const list = () => ({ now, admin: admin(), can: evJeux(me()), site: isSite(me()), resync: mesJeux(me(), true).length > 0, sync: { on: true, ok: true, at: E.syncAt || now - 4 * 6e4, err: '', n: E.list.filter(x => x.src === 'discord').length, auto: true },
     events: E.list.filter(x => x.rec || Math.max(x.start, x.end) >= now - 40 * 864e5).map(evPub) });
   switch (a) {
     case 'eventList': return list();
@@ -658,23 +761,25 @@ function eventMock(a, p, now) {
       if (p.id) {
         x = find(p.id);
         if (x.src !== 'site') throw new ApiError('event_discord');
-        if (!admin() && x.createdBy !== me().email) throw new ApiError('forbidden');
+        if (!evEdit(x, me()) || (p.game && p.game !== evJeu(x) && !evJeux(me()).includes(p.game))) throw new ApiError('forbidden');
         if (v.start !== x.start && (v.start < now - 36e5 || v.start > now + 366 * 864e5)) throw new ApiError('event_date');
       } else {
+        if (!evJeux(me()).includes(p.game || 'foxhole')) throw new ApiError('forbidden');
         if (v.start < now - 36e5 || v.start > now + 366 * 864e5) throw new ApiError('event_date');
         x = { id: 'DE' + now.toString(36), src: 'site', status: 'scheduled', count: 0, img: '', rec: null, chan: '', createdAt: now, createdBy: me().email };
         E.list.push(x);
       }
-      Object.assign(x, v, { updatedAt: now });
+      Object.assign(x, v, { updatedAt: now, game: p.game || evJeu(x) });
       return evPub(x);
     }
     case 'eventDelete': {
       const x = find(p.id);
       if (x.src !== 'site') throw new ApiError('event_discord');
-      if (!admin() && x.createdBy !== me().email) throw new ApiError('forbidden');
+      if (!evEdit(x, me())) throw new ApiError('forbidden');
       E.list = E.list.filter(o => o !== x); return true;
     }
-    case 'eventSync': if (!admin()) throw new ApiError('forbidden'); E.syncAt = now; return list();
+    case 'eventGame': { const x = find(p.id); if (!isSite(me())) throw new ApiError('forbidden'); if (x.src !== 'discord') throw new ApiError('invalid_text'); x.game = p.game; return evPub(x); }
+    case 'eventSync': if (!mesJeux(me(), true).length) throw new ApiError('forbidden'); E.syncAt = now; return list();
   }
   throw new ApiError('unknown_action');
 }
@@ -689,17 +794,20 @@ const botFocusOut = () => ({ list: M.botFocus || [
 
 async function mock(a, p) {
   const now = Date.now();
+  if (/^(guilde|jeu|role|site)([A-Z]|$)/.test(a)) { const out = guildeMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('event')) { const out = eventMock(a, p, now); save(); return wait(out); }
+  if (String(a).startsWith('mot')) { const out = motMock(a, p); save(); return wait(out); }
+  if (!OUVERT.includes(a) && !fox(me())) throw new ApiError('forbidden');
   if (String(a).startsWith('stock')) { const out = stockMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('todo')) { const out = todoMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('order')) { const out = orderMock(a, p, now); save(); return wait(out); }
   if (String(a).startsWith('tech')) { const out = techMock(a, p, now); save(); return wait(out); }
-  if (String(a).startsWith('event')) { const out = eventMock(a, p, now); save(); return wait(out); }
-  if (String(a).startsWith('mot')) { const out = motMock(a, p); save(); return wait(out); }
   if (ADMIN.includes(a) && !admin()) throw new ApiError('forbidden');
   let out;
   switch (a) {
-    case 'me': out = pubMe(me()); break;
-    case 'boot': out = { user: pubMe(me()), list: listOut(now), api: 2 }; break;
+    // now : « J'ai reçu le rôle » ; la démo fait comme si un admin venait de le donner
+    case 'me': if (p.now) { M.asks.filter(d => d.e === me().email && d.s === 'attente').forEach(d => donner(me(), d.g)); } out = pubMe(me()); break;
+    case 'boot': out = { user: pubMe(me()), list: fox(me()) ? listOut(now) : null, api: 2 }; break;
     case 'logout': out = true; break;
     case 'list': out = listOut(now, p.v); break;
     case 'history': out = { now, war: M.war, rows: M.hist.filter(r => r[9] === M.war.n) }; break;
@@ -749,14 +857,16 @@ async function mock(a, p) {
       out = Array.isArray(p.ids) ? list.map(pub) : pub(list[0]); break;
     }
     case 'delete': { const s = own(find(p.id)); M.structures = M.structures.filter(x => x !== s); log(s, 'delete', null, null); out = true; break; }
-    case 'users': out = M.users.map(aview); break;
+    case 'users': out = M.users.filter(x => (x.role === 'blocked' ? isSite(me()) : x.role !== 'pending' || dRoles(x).some(r => D_RANK[r]))).map(aview); break;
     case 'setRole': {
-      if (!['member', 'admin', 'blocked'].includes(p.role)) throw new ApiError('invalid_text');
+      if (!['member', 'admin', 'refused', 'blocked'].includes(p.role)) throw new ApiError('invalid_text');
       const u = M.users.find(x => uid(x) === p.id); if (!u) throw new ApiError('not_found');
       if (u === me()) throw new ApiError('self');
       if (u === M.users[0]) throw new ApiError('owner');
       if (aview(u).auto) throw new ApiError('auto_admin');
-      u.role = p.role; out = aview(u); break;
+      const r = p.role === 'blocked' && !isSite(me()) ? 'refused' : p.role;
+      if (u.role === 'blocked' && !isSite(me())) throw new ApiError('forbidden');
+      u.role = r === 'refused' ? 'pending' : r; u.refused = r === 'refused'; out = aview(u); break;
     }
     case 'warStart': {
       if (M.war.active) throw new ApiError('war_active');

@@ -152,13 +152,13 @@ function redraw() {
       else refreshCard();
     }
   } else if (pg === 'estats' && E.statsEl) renderStats();
-  else if (pg === 'home') ctx.homeRefresh();
+  else if (pg === 'fox') ctx.homeRefresh();
 }
-// toutes les 30 s (app.js) : comptes à rebours, synchro sur la carte, les statistiques et l'accueil
+// toutes les 30 s (app.js) : comptes à rebours, synchro sur la carte, les statistiques et l'accueil de Foxhole
 export function tick() {
   const pg = ctx.page(), age = Date.now() - E.at, seen = document.visibilityState === 'visible' && (!ctx.idle() || age > 2 * 60e3 - 5e3);
   if (seen && (pg === 'engine' || pg === 'estats') && age > SYNC_PAGE - 2e3) sync();
-  else if (seen && pg === 'home' && age > SYNC_HOME - 2e3) sync();
+  else if (seen && pg === 'fox' && age > SYNC_HOME - 2e3) sync();
   if (pg === 'engine' && E.map) { updateMarkers(); refreshCard(); }
   goldCheck();
 }

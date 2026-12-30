@@ -1101,7 +1101,7 @@ function pageStats() {
   }).join('');
   const cols = F.length <= 4 ? Math.max(1, F.length) : F.length <= 6 ? 3 : F.length <= 8 ? 4 : 5;
   const perBar = `<div class="sk-fbar" role="group" aria-label="${te('sk.period')}"><span>${te('sk.period')}</span>${Object.keys(PERIODS).map(p => `<button type="button" data-per="${p}" class="${p === per ? 'on' : ''}" aria-pressed="${p === per}">${te('sk.p.' + p)}</button>`).join('')}</div>`;
-  const head = `<div class="sk-fh"><h3>${te('sk.sFocus')}</h3><p class="note">${te('sk.sFocusT')}</p>${DATA.admin ? `<a class="btn ghost sm" href="#/admin?bf=1">${SV.pencil}<span>${te('sk.sFocusEdit')}</span></a>` : ''}</div>`;
+  const head = `<div class="sk-fh"><h3>${te('sk.sFocus')}</h3><p class="note">${te('sk.sFocusT')}</p>${DATA.admin ? `<a class="btn ghost sm" href="#/admin/foxhole?bf=1">${SV.pencil}<span>${te('sk.sFocusEdit')}</span></a>` : ''}</div>`;
   if (!f) return `${ctx.demoBar()}<p class="note sk-intro">${te('sk.sT')}</p>${head}<p class="empty">${te('sk.sFocusNone')}</p>`;
   const o = f.big && f.keys.length > 1 ? entry(f.keys[1]) : f.o, name = f.name;
   let evo = wait, where = '', pilesT = wait, act = wait, who = wait, moves = wait, tot = wait, ud = wait;

@@ -1,4 +1,5 @@
-// Mot du jour (accueil) : un mot par jour et par mode (Foxhole, Normal), le même pour tout le monde, à trouver en 6 essais.
+// Mot du jour (accueil) : un mot par jour et par mode (Normal pour tous, Foxhole pour ceux qui ont le jeu : ctx.modes), le même pour tout le monde,
+// à trouver en 6 essais.
 // Nouveau mot à minuit, heure de Paris. Le joueur choisit la langue du mot (FR, EN ou 中文 tapé en pinyin, sans les tons) ;
 // elle est fixée à son premier essai, puisque c'est le même mot dans les trois langues.
 // Mots : onglet Mots du Google Sheet (motJour), gardés dans le navigateur pour la journée. Partie finie : enregistrée dans l'onglet MotsScores (motFin),
@@ -33,6 +34,7 @@ const PINYIN = new RegExp('^(' + ('a ai an ang ao ba bai ban bang bao bei ben be
 
 let ctx = {}, M = null, W = null, mem = null;   // M : data/mots.json ; W : fenêtre du jeu ouverte ; mem : dernier état lu (sert seul si le navigateur bloque le stockage)
 const now = () => ctx.now();
+const modes = () => ctx.modes();   // modes ouverts à la personne, dans l'ordre affiché
 const calme = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function init(o) {
@@ -120,7 +122,9 @@ function noter(m, p) {
 /* ---------- Google Sheet : mots du jour, parties finies, classement ---------- */
 let ancien = false, charge = null, essaye = 0, lu = null, panne = false;   // ancien : script pas à jour ; lu : jour déjà relu depuis l'ouverture du site
 const RK = {};   // classements reçus, par mode et jour du mot : { r : réponse, at : reçue le, q : appel en cours, ko : échec }
-const pasAJour = e => e.code === 'unknown_action' || e.code === 'forbidden';   // réponses de l'ancien script à une action qu'il ne connaît pas (admin, membre)
+const pasAJour = e => e.code === 'unknown_action';   // réponse d'un ancien script
+// jeux de la personne changés pendant la visite (rôle reçu) : mots relus au prochain affichage de l'accueil
+export function relire() { lu = null; essaye = 0; }
 // partie enregistrée dans le Sheet (peut-être sur un autre appareil) et statistiques du joueur, tous appareils réunis
 function recevoir(m, d, x, s) {
   const w = mot(m, d), e = etat(), p = e.j[m], q = x && { d, l: x.l, g: x.g, f: x.f, v: 1, u: ctx.me() };
@@ -131,8 +135,8 @@ function recevoir(m, d, x, s) {
 // mots du jour et parties finies ailleurs : à l'ouverture du site et à chaque nouveau jour ; rien quand les deux parties sont finies
 function charger(force) {
   if (isMock() || ancien || charge) return;
-  const d = jour(), la = !!(etat().w || {})[d];
-  if (!force && ((la && (lu === d || MODES.every(m => partie(m).f))) || Date.now() - essaye < 25e3)) return;
+  const d = jour(), w = (etat().w || {})[d], la = !!w && (lu === d || modes().every(m => w[m]));   // gardés avant d'avoir le jeu : son mot manque
+  if (!force && ((la && (lu === d || modes().every(m => partie(m).f))) || Date.now() - essaye < 25e3)) return;
   essaye = Date.now(); panne = false;
   charge = call('motJour').then(r => {
     const e = etat(); lu = r.day - debut();
@@ -159,13 +163,14 @@ function classer(m, p) {
 // partie finie sans connexion, ou avant l'arrivée du classement : enregistrée au passage suivant sur l'accueil
 function rattraper() {
   const e = etat(), d = jourJeu(e);
-  MODES.forEach(m => { const p = e.j[m], o = p && RK[m + p.d]; if (p && p.f && !p.v && p.d >= d - 1 && aMoi(p) && !(o && Date.now() - o.essaye < 6e4)) classer(m, p); });
+  modes().forEach(m => { const p = e.j[m], o = p && RK[m + p.d]; if (p && p.f && !p.v && p.d >= d - 1 && aMoi(p) && !(o && Date.now() - o.essaye < 6e4)) classer(m, p); });
 }
 
 /* ---------- accueil ---------- */
-export function homeHTML() {
+// col : une ligne par mode, dans une colonne étroite (accueil de la guilde)
+export function homeHTML(col = false) {
   if (!M) return '';
-  return `<section class="box hbox mo-h"><div class="shead"><div><p>${te('mo.next', { t: dur((minuit() - now()) / 36e5) })}</p><h2>${te('mo.title')}</h2></div></div><div class="mo-ms">${MODES.map(modeHTML).join('')}</div></section>`;
+  return `<section class="box hbox mo-h${col ? ' col' : ''}"><div class="shead"><div><p>${te('mo.next', { t: dur((minuit() - now()) / 36e5) })}</p><h2>${te('mo.title')}</h2></div></div><div class="mo-ms">${modes().map(modeHTML).join('')}</div></section>`;
 }
 const trouve = n => t(n > 1 ? 'mo.win' : 'mo.win1', { n });
 // un mode : sa grille en petit, où en est le joueur, et le bouton
@@ -175,11 +180,9 @@ function modeHTML(m) {
   const mini = Array.from({ length: ESSAIS }, (_, i) => p.g[i] && w ? juger(p.g[i], c).map(v => `<i class="k${v}"></i>`).join('') : '<i></i>'.repeat(k)).join('');
   return `<button class="mo-m" data-mot="${m}"><span class="mo-mini" style="--n:${k}" aria-hidden="true">${mini}</span><span class="mo-mn"><b>${te('mo.m.' + m)}</b><small>${esc(sous)}</small></span><span class="btn ${p.f ? 'ghost' : 'brass'}">${te(p.f ? 'mo.see' : n ? 'mo.cont' : 'mo.play')}</span></button>`;
 }
-export function homeBind(root) {
-  if (!M) return;
-  $$('[data-mot]', root).forEach(b => b.addEventListener('click', () => ouvrir(b.dataset.mot)));
-  charger(); rattraper();
-}
+export function homeBind(root) { $$('[data-mot]', root).forEach(b => b.addEventListener('click', () => ouvrir(b.dataset.mot))); }
+// à chaque affichage de l'accueil : mots du jour, partie finie sans connexion
+export function relance() { if (M) { charger(); rattraper(); } }
 
 /* ---------- fenêtre du jeu ---------- */
 // l'accueil est redessiné toutes les 30 s : la partie se joue dans une fenêtre à part
@@ -214,7 +217,7 @@ function rangHTML(g, i) {
 // modes, puis langues du mot (fixée après le premier essai)
 function barreHTML({ m, p, w }) {
   const fixe = p.g.length > 0, L = langues(w);
-  return `<div class="langs" role="group" aria-label="${te('mo.mode')}">${MODES.map(k => `<button data-m="${k}" class="${k === m ? 'on' : ''}" aria-pressed="${k === m}">${te('mo.m.' + k)}</button>`).join('')}</div>
+  return `${modes().length > 1 ? `<div class="langs" role="group" aria-label="${te('mo.mode')}">${modes().map(k => `<button data-m="${k}" class="${k === m ? 'on' : ''}" aria-pressed="${k === m}">${te('mo.m.' + k)}</button>`).join('')}</div>` : ''}
     <div class="langs" role="group" aria-label="${te('mo.lang')}"${fixe ? ` title="${te('mo.locked')}"` : ''}>${LANGS.map(([k, n]) => `<button data-lg="${k}" class="${k === p.l ? 'on' : ''}" aria-pressed="${k === p.l}"${(fixe && k !== p.l) || !L.includes(k) ? ' disabled' : ''}>${n}</button>`).join('')}</div>`;
 }
 // p : partie à montrer, celle du jour par défaut (une partie finie après minuit garde l'affichage de son mot)
@@ -260,13 +263,13 @@ function dire(k) {
   clearTimeout(W.dit); W.dit = setTimeout(() => { if (W) legende(); }, 3000);
 }
 function finHTML() {
-  const { m, p, w } = W, n = p.g.length, o = MODES.find(k => k !== m);
+  const { m, p, w } = W, n = p.g.length, o = modes().find(k => k !== m);
   return `<div class="mo-end"><p class="mo-res"><b>${te(p.f === 1 ? 'mo.w' + n : 'mo.lost')}</b>${p.f === 1 ? `<span>${esc(trouve(n))}</span>` : ''}</p>
     <div class="mo-sol">${LANGS.filter(([k]) => w[k]).map(([k, l]) => `<span class="${k === p.l ? 'on' : ''}"><small>${l}</small><b>${esc(w[k])}</b>${k === 'zh' ? `<em>${esc(w.py)}</em>` : ''}</span>`).join('')}</div>
     ${ancien ? '' : `<section class="mo-cl" aria-labelledby="mo-rt"><div><div class="mo-rh"><h4 id="mo-rt">${te('mo.rk', { m: t('mo.m.' + m) })}</h4><div class="langs" role="group" aria-label="${te('mo.rk.per')}">${PERIODES.map(k => `<button data-c="${k}">${te('mo.rk.' + k)}</button>`).join('')}</div></div><div class="mo-rb"></div></div></section>`}
     <div class="mo-st">${statsHTML()}</div>
     <p class="mo-nx"></p>
-    <div class="macts"><button class="btn ghost" data-a="copier">${SV.copy}${te('mo.copy')}</button>${isMock() ? `<button class="btn ghost" data-a="autre">${te('mo.again')}</button>` : ''}${partie(o).f ? '' : `<button class="btn brass" data-m="${o}">${te('mo.other', { m: t('mo.m.' + o) })}</button>`}</div></div>`;
+    <div class="macts"><button class="btn ghost" data-a="copier">${SV.copy}${te('mo.copy')}</button>${isMock() ? `<button class="btn ghost" data-a="autre">${te('mo.again')}</button>` : ''}${!o || partie(o).f ? '' : `<button class="btn brass" data-m="${o}">${te('mo.other', { m: t('mo.m.' + o) })}</button>`}</div></div>`;
 }
 function statsHTML() {
   const { m, p } = W, e = etat(), s = stats(e, m), n = p.g.length, max = Math.max(1, ...s.h);

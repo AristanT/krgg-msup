@@ -14,6 +14,8 @@ import * as EV from './events.js';
 import * as AR from './arbre.js';
 import * as ER from './engine.js';
 import * as MO from './mot.js';
+import * as GD from './guilde.js';
+import { GAMES, GI, gname, ghref, gadmin, gslug, has, adminOf, adminGames, withGames } from './jeux.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -21,17 +23,19 @@ const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'admin', 'engine-room': 'engine' };
-const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', admin: 'admin', engine: 'engine-room', estats: 'engine-room/statistiques' };
-const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', stock: 'nav.stock', order: 'nav.facOrders', admin: 'nav.admin', engine: 'nav.engine', estats: 'nav.estats' };
-const PAGES = ['home', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin', 'engine', 'estats'];
-// Stockpile all : ouvert à tous les membres validés (comme STOCK_ROLES dans Code.gs)
-const stockOn = () => !!S.user && ['admin', 'member'].includes(S.user.role);
+const ROUTES = { accueil: 'home', foxhole: 'fox', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'site', 'engine-room': 'engine' };
+const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', engine: 'engine-room', estats: 'engine-room/statistiques' };
+const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', order: 'nav.facOrders', site: 'ad.siteT', engine: 'nav.engine', estats: 'nav.estats' };
+// home : accueil de la guilde ; fox : accueil de Foxhole ; game : accueil d'un autre jeu (S.game) ; site, admin, gadmin : admin du site, de Foxhole, d'un autre jeu
+const PAGES = ['home', 'fox', 'game', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'site', 'admin', 'gadmin', 'engine', 'estats'];
+// pages de Foxhole (menu déplié, recherche, carte de la guerre) : un grade sur Discord et la validation d'un admin de Foxhole
+const FOX = new Set(['fox', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin', 'engine', 'estats']);
+const foxOn = () => has(S.user, 'foxhole');
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
   meta: null, user: null, war: { n: 0, active: false, start: 0 }, structures: [], recent: [], hist: null, users: null,
-  offset: 0, lastSync: 0, act: Date.now(), sync: 'busy', page: 'home', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
+  offset: 0, lastSync: 0, act: Date.now(), sync: 'busy', page: 'home', game: '', query: {}, rail: localStorage.getItem('krgg.rail') !== '0',
   hide: load('krgg.hide', { types: [], statuses: [] }), view: null, sel: new Set(), moveIds: null, mode: null, map: null, mlayer: null,
   markers: new Map(), ghost: null, timers: [], tiles: null,
   points: [], marks: new Map(), marksSig: '', rmarkers: new Map(), card: null, circle: null, tip: null, rlayer: null, apiLayer: null,
@@ -39,6 +43,8 @@ const S = {
   bk: null, stock: { view: '', hex: '', town: '' }, navHex: '',
   // menu : groupe ouvert (un seul à la fois, gardé dans le navigateur ; Logistique la 1re fois), route déjà marquée
   navG: localStorage.getItem('krgg.navg') ?? 'logi', navR: '', lgDoc: false,
+  // outils de Foxhole dans le menu : ouverts sur ses pages ; ailleurs comme la personne les a laissés (fermés la 1re fois)
+  navF: localStorage.getItem('krgg.navf') === '1', navFo: false,
   // menu Logistique rangé par chacun : réglage (krgg.navlogi), rangement en cours (engrenage), « Voir plus » ouvert, glisser en cours
   navPref: load('krgg.navlogi', {}), navEdit: false, navMore: false, navDrag: null, navLater: false, navNoClick: 0,
   // listV : version de la liste reçue (le script répond « same » si rien n'a changé) ; apiV : 2 = script avec cache ;
@@ -49,7 +55,7 @@ S.hide = Object.assign({ types: [], statuses: [], api: [] }, S.hide);
 
 // wiki de la guilde (nouvel onglet), en bas du menu
 const WIKI = 'https://krgg.wiki/';
-// menu : catégorie du jeu de chaque page (Accueil et Admin : hors groupe)
+// menu Foxhole : catégorie de chaque page (son accueil et son admin : hors groupe)
 const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', order: 'fac', map: 'build', stats: 'build', bunker: 'build', engine: 'build', estats: 'build' };
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
@@ -264,12 +270,15 @@ async function boot() {
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
   EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
+  GD.init({ toast, ask, errText, demoBar, avatarHTML, rankHTML, rcol, ago, me: () => S.user, setUser, redraw: homeDraw, moi: () => call('me').then(setUser).catch(() => {}),
+    onAsk: d => { if (d && !foxOn()) S.offset = d.now - Date.now(); askBadge(); }, done: () => call('users').then(u => { S.users = u; if (S.page === 'admin') renderAdmin(); }).catch(() => {}) });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
   // carte Engine Room (js/engine.js) : outils de l'app ; la mise en page et les fiches sont celles de la carte MSUP
   ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
     I, cardHead, okBtn, closeBtn, demoBar, bindTips, teamName, warLabel, warDay, rail: () => S.rail, page: () => S.page, pend, idle, goldNew,
-    apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => { if (S.page === 'home') pageHome(); } });
-  MO.init({ toast, now, me: () => S.user && S.user.pseudo, refresh: () => { if ($('.wrap.home')) pageHome(); } });
+    apiItems: () => S.api.items, loadApi: () => Promise.resolve(loadApi()), homeRefresh: () => homeDraw('fox') });
+  // mots du jour : Normal pour tous, celui de Foxhole en plus pour ses membres (en premier sur l'accueil de Foxhole)
+  MO.init({ toast, now, me: () => S.user && S.user.pseudo, modes: () => !foxOn() ? ['normal'] : S.page === 'fox' ? ['foxhole', 'normal'] : ['normal', 'foxhole'], refresh: () => { homeDraw('home'); homeDraw('fox'); } });
   window.addEventListener('hashchange', () => { if ($('.shell')) route(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && S.page === 'engine' && !$('.modal') && !e.target.closest('#search')) { ER.escape(); return; }
@@ -282,7 +291,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (techPage()) techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); if (S.page === 'events') EV.refresh(); meCheck(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'events') EV.refresh(); if (!foxOn()) return meCheck(); if (techPage()) techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -319,21 +328,34 @@ function swSetup() {
 }
 // ouverture instantanée : dernières données gardées dans le navigateur affichées tout de suite, boot en arrière-plan
 async function start() {
-  const sn = snap.get('list'), ok = sn && sn.u && ['admin', 'member'].includes(sn.u.role);
-  if (ok) { S.user = sn.u; S.apiV = sn.api || 1; S.offset = sn.off || 0; S.primed = { ...sn.d, cached: sn.at }; enter(); }
+  const sn = snap.get('list'), mo = snap.get('moi'), u = withGames((mo && mo.d) || (sn && sn.u)), ok = !!u && u.role !== 'blocked';
+  if (ok) {
+    S.user = u;
+    if (sn && foxOn()) { S.apiV = sn.api || 1; S.offset = sn.off || 0; S.primed = { ...sn.d, cached: sn.at }; }
+    enter();
+  }
   try {
-    const d = await call('boot');
-    const role = S.user && S.user.role;
-    S.user = d.user; S.apiV = d.api || 1;
-    if (!ok || !$('.shell') || d.user.role !== role) { S.primed = d.list || null; enter(); }
+    const d = await call('boot'), was = access(S.user);
+    S.user = withGames(d.user); S.apiV = d.api || 1; snap.set('moi', d.user);
+    if (!ok || !$('.shell') || access(S.user) !== was) { S.primed = d.list || null; if (ok) again(); else enter(); }
     else if (d.list) gotList(d.list); else sync();
-    snapUser();
     setTimeout(() => meCheck(true), 3000);   // profil Discord et « vu le », en arrière-plan
   } catch (x) {
     if (ok && x.code === 'network' && $('.shell')) { S.sync = 'err'; syncLabel(); return; }   // hors ligne : on garde ce qui est affiché, la synchro réessaie
     if (x.code !== 'forbidden' && x.code !== 'unknown_action') return lost(x);
-    try { S.user = await call('me'); S.meAt = Date.now(); enter(); } catch (y) { lost(y); }
+    try { S.user = withGames(await call('me')); S.meAt = Date.now(); enter(); } catch (y) { lost(y); }
   }
+}
+// ce que la personne peut ouvrir : s'il change, menu et données sont refaits (again) ; sinon (rôle demandé…) seules les lignes des jeux
+const access = u => u ? JSON.stringify([u.role, !!u.site, GAMES.map(g => has(u, g) ? u.games[g] : '')]) : '';
+function again() { EV.reset(); GD.reset(); MO.relire(); enter(); }
+function setUser(u) {
+  const was = S.user;
+  S.user = withGames(u); snap.set('moi', u);
+  if (access(was) !== access(S.user)) return again();
+  if (JSON.stringify(was.games) === JSON.stringify(S.user.games)) return;
+  const n = $('#ngames'); if (n) { n.innerHTML = GD.menu(); markNav(); }
+  homeDraw();
 }
 // profil Discord relu en arrière-plan, au plus toutes les 30 min (grade, photo ; accès retiré si la personne a quitté le serveur)
 function meCheck(force) {
@@ -341,14 +363,12 @@ function meCheck(force) {
   S.meBusy = true;
   call('me').then(u => {
     S.meAt = Date.now();
-    const role = S.user && S.user.role;
-    S.user = u; snapUser();
-    if (u.role !== role) enter();   // rôle changé : menu refait (ou page d'attente)
+    setUser(u);
   }).catch(x => { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x, t('err.auth')); })
     .finally(() => { S.meBusy = false; });
 }
-// session refusée : bloqué, plus sur le serveur Discord, plus de grade, ou expirée
-const OUT = ['auth', 'not_member', 'no_role'];
+// session refusée : bloqué, plus sur le serveur Discord, ou expirée
+const OUT = ['auth', 'not_member'];
 function lost(x, msg) {
   S.listV = ''; snap.clear();
   if (x.code === 'blocked') return blocked();
@@ -359,22 +379,26 @@ const loginErr = x => (x.code === 'auth' ? t('login.fail') : errText(x));
 
 function enter() {
   stopTimers();
-  if (S.user.role === 'pending') return pending();
   if (S.user.role === 'blocked') return blocked();
+  const fx = foxOn();
   shell();
   $('#view').innerHTML = '<p class="loading">…</p>';
   const first = S.primed; S.primed = null;
-  (first ? Promise.resolve().then(() => gotList(first)) : sync()).then(route);
-  // stockpiles et todolists : derniers gardés dans le navigateur affichés tout de suite, puis ceux du script
-  if (stockOn()) { SK.prime().then(ok => { if (ok) stockData(); }); SK.load().then(stockData).catch(() => {}); }
-  techPrime();
-  TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
-  // commandes Facilities : chargées au démarrage pour les admins (pastille du menu), sinon à l'ouverture de leur page
-  if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
-  // évènements : gardés dans le navigateur affichés tout de suite (accueil : ceux des 48 h), puis ceux du script
+  const ready = first ? Promise.resolve().then(() => gotList(first)) : sync();
+  // Foxhole : stockpiles et todolists, derniers gardés dans le navigateur affichés tout de suite, puis ceux du script
+  if (fx) {
+    SK.prime().then(ok => { if (ok) stockData(); }); SK.load().then(stockData).catch(() => {});
+    techPrime();
+    TD.prime().then(ok => { if (ok) todoNav(); }); TD.load().then(todoNav).catch(() => {});
+    // commandes Facilities : chargées au démarrage pour les admins (pastille du menu), sinon à l'ouverture de leur page
+    if (isAdmin()) { CM.prime().then(ok => { if (ok) orderNav(); }); CM.load().then(orderNav).catch(() => {}); }
+    // carte Engine Room : gardée dans le navigateur affichée tout de suite (accueil de Foxhole), puis celle du Worker
+    ER.prime();
+  }
+  // évènements, annonces : gardés dans le navigateur affichés tout de suite, puis ceux du script
   EV.prime().then(ok => { if (ok) eventsData(); }); EV.load().then(eventsData).catch(() => {});
-  // carte Engine Room : gardée dans le navigateur affichée tout de suite (accueil), puis celle du Worker
-  ER.prime();
+  GD.prime(); if (fx) guilde();
+  if (fx && FOX.has(where().page)) ready.then(route); else route();   // seules les pages de Foxhole attendent sa liste
   // carte : toutes les 30 s (script avec cache), sinon toutes les minutes ; le reste toutes les minutes ;
   // todolists : toutes les minutes sur leur page, sinon toutes les 3 min pour le nombre affiché dans le menu
   // onglet caché : rien ; personne ne touche à la page depuis 10 min : une synchro toutes les 2 min au lieu de 30 s
@@ -383,12 +407,15 @@ function enter() {
     if (document.visibilityState !== 'visible') return;
     if (idle() && Date.now() - S.lastSync < IDLE_SYNC) return;
     n++;
-    if (S.apiV >= 2 || n % 2 === 0) sync();
+    if (fx && (S.apiV >= 2 || n % 2 === 0)) sync();
     if (n % 2) return;
-    if (techPage()) techLogLoad(true).catch(() => {});
-    if (S.page === 'stock') SK.refresh(); else if (stockOn() && SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
-    if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
-    if (S.page === 'order') CM.refresh(); else if (isAdmin() && CM.age() > 18e4) CM.load(true).then(orderNav).catch(() => {});
+    guilde();
+    if (fx) {
+      if (techPage()) techLogLoad(true).catch(() => {});
+      if (S.page === 'stock') SK.refresh(); else if (SK.age() > 18e4) SK.load(true).then(stockData).catch(() => {});
+      if (S.page === 'todo') TD.refresh(); else if (TD.age() > 18e4) TD.load(true).then(todoNav).catch(() => {});
+      if (S.page === 'order') CM.refresh(); else if (isAdmin() && CM.age() > 18e4) CM.load(true).then(orderNav).catch(() => {});
+    }
     if (S.page === 'events') EV.refresh(); else if (EV.age() > 18e4) EV.load(true).then(eventsData).catch(() => {});
     meCheck();
   }, 30000), setInterval(tick, 30000),
@@ -420,7 +447,7 @@ async function discordBack(qs) {
   if (e) return e !== 'access_denied' && o.p === 'none' ? discordGo('consent') : gate(t('login.cancel'));
   if (!o.s || o.s !== qs.get('state')) return gate(t('login.state'));
   gate('', true);
-  try { const d = await call('login', { code: qs.get('code') }); session.set(d.session); S.user = d.user; S.meAt = Date.now(); enter(); }
+  try { const d = await call('login', { code: qs.get('code'), uri: CONFIG.REDIRECT }); session.set(d.session); S.user = withGames(d.user); snap.set('moi', d.user); S.meAt = Date.now(); enter(); }
   catch (x) { if (x.code === 'blocked') blocked(); else gate(loginErr(x)); }
 }
 
@@ -432,6 +459,7 @@ async function gate(msg = '', wait = false) {
     <p class="gate-cta">${te('login.cta')}</p>
     <div class="gbtn">${isMock() ? `<button class="btn brass" id="demo">${te('login.demo')}</button>` : wait ? `<p class="gate-wait" role="status">${te('login.wait')}</p>` : `<button class="btn dsc" id="dlogin">${I.login}<span>${te('login.discord')}</span></button>`}</div>
     <p class="gate-err" id="gerr" role="alert">${esc(msg)}</p>
+    <a class="link gate-dc" href="${GD.DISCORD}" target="_blank" rel="noopener noreferrer">${te('login.join')}</a>
     ${langsHTML()}<a class="link gate-privacy" href="confidentialite.html">${te('privacy')}</a></div></div>`;
   bindLangs(document, () => gate(msg, wait));
   if (isMock()) { $('#demo').addEventListener('click', () => start()); return; }
@@ -456,23 +484,6 @@ function since(ms) {
   return m ? t('since.and', { a: ys(y), b: ms_(m) }) : ys(y);
 }
 
-function pending() {
-  stopTimers();
-  const u = S.user;
-  document.getElementById('app').innerHTML = `<div class="gate"><div class="gate-in">${EMBLEM}
-    <h1 class="gate-title sm">${te('pending.title')}</h1>
-    <p class="gate-lead">${te('pending.text')}</p>
-    <div class="pcard">${avatarHTML(u, 'lg')}<span><b>${esc(u.pseudo || '?')}</b>${rankHTML(u.rank)}</span></div>
-    <div class="gate-row">${langsHTML()}<button class="link" id="out">${te('logout')}</button></div></div></div>`;
-  bindLangs(document, pending);
-  $('#out').addEventListener('click', logout);
-  S.timers.push(setInterval(async () => {
-    if (document.visibilityState !== 'visible') return;
-    try { const v = await call('me'); if (v.role !== 'pending') { S.user = v; enter(); } }
-    catch (x) { if (x.code === 'blocked' || OUT.includes(x.code)) lost(x); }
-  }, 30000));
-}
-
 function blocked() {
   stopTimers();
   document.getElementById('app').innerHTML = `<div class="gate"><div class="gate-in">${EMBLEM}
@@ -485,7 +496,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.navEdit = false; S.navMore = false; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset();
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.navEdit = false; S.navMore = false; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset(); GD.reset(); MO.relire(); S.users = null;
   gate();
 }
 
@@ -495,23 +506,35 @@ const navLink = (p, k, r = p, cls = '') => `<a href="#/${r === p ? SLUG[p] : r}"
 // catégorie du menu : titre qui ouvre ou ferme le groupe (fermé : total des pastilles de ses outils) ; sans outil : pas affichée ;
 // set : bouton posé sur la ligne du titre, visible groupe ouvert (engrenage de Logistique)
 const navGrp = (g, body, set = '') => body ? `<div class="grp${S.navG === g ? '' : ' closed'}${set ? ' hs' : ''}${set && S.navEdit ? ' ed' : ''}" data-g="${g}"><button class="gh" data-g="${g}" aria-expanded="${S.navG === g}">${I['g' + g]}<span>${te('nav.g.' + g)}</span><em class="ncount gbad" hidden></em><i class="gchev">${I.chev}</i></button>${set}<div class="gb">${body}</div></div>` : '';
-// outil pas encore créé : grisé, « Bientôt » sous son nom, sans lien
-const navSoon = (ic, k) => `<a class="soon" aria-disabled="true" title="${te('nav.soonT', { t: t(k) })}">${I[ic]}<span class="sn">${te(k)}<small>${te('nav.soon')}</small></span></a>`;
-function shell() {
-  if (phone()) S.rail = false;
-  const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
-  // menu rangé par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
-  // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
-  // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques),
-  // Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker ;
-  // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
-  const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events')
+// outils de Foxhole, rangés par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
+// Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
+// Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques),
+// Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker. Le nom du jeu ouvre son accueil, le chevron montre ou cache les outils.
+function foxNav() {
+  return `<div class="nfox${S.navFo ? '' : ' closed'}" id="nfox"><div class="nrow"><a href="${ghref('foxhole')}" data-p="fox" data-r="fox" class="g-foxhole" title="Foxhole">${GI.foxhole}<span>Foxhole</span><em class="ncount" id="nfoxn" hidden></em></a>`
+    + `<button type="button" class="ntog" id="nfoxt" aria-expanded="${S.navFo}" aria-controls="nfoxb" aria-label="${te('nav.foxTools')}" title="${te('nav.foxTools')}">${I.chev}</button></div><div class="nfb" id="nfoxb">`
     + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
     + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
-      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
+      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker')) + '</div></div>';
+}
+// outils de Foxhole ouverts ou fermés ; keep : choix de la personne, gardé dans le navigateur
+function navFox(on, keep) {
+  S.navFo = on; const f = $('#nfox'); if (!f) return;
+  if (keep) { S.navF = on; try { localStorage.setItem('krgg.navf', on ? '1' : '0'); } catch (e) { /* stockage refusé : seulement pour cette visite */ } }
+  if (!on) navEditSet(false);
+  f.classList.toggle('closed', !on); $('#nfoxt').setAttribute('aria-expanded', on);
+  grpBadges();
+}
+function shell() {
+  if (phone()) S.rail = false;
+  const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
+  // Accueil et Évènements (toute la guilde), puis les jeux : Foxhole avec ses outils (foxNav), les autres, fermés avec un cadenas (GD.menu) ;
+  // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion (le site, ou le premier jeu dont on est admin)
+  const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events') + `<p class="nlab">${te('nav.games')}</p>` + (foxOn() ? foxNav() : '') + `<div class="ngames" id="ngames">${GD.menu()}</div>`
     + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
+  const adm = S.user.site ? '#/admin' : adminGames(S.user).map(gadmin)[0];
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
   document.getElementById('app').innerHTML = `<button type="button" class="evb" id="evb" aria-haspopup="dialog" hidden></button><div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail" aria-label="${te('menu.nav')}">
@@ -520,11 +543,11 @@ function shell() {
       <nav class="nav">${nav}</nav>
       <div class="rail-foot">
         <div class="warcard" id="warcard"></div>
-        <div class="who">${avatarHTML(S.user)}<span class="wn"><b>${esc(name)}</b>${S.user.rank ? rankHTML(S.user.rank) : `<small>${te('role.' + S.user.role)}</small>`}</span>
+        <div class="who">${avatarHTML(S.user)}<span class="wn"><b>${esc(name)}</b>${S.user.rank ? rankHTML(S.user.rank) : `<small>${te(S.user.site || isAdmin() ? 'role.admin' : 'role.member')}</small>`}</span>
           <div class="fbtns">
             <div class="lgsel"><button class="fbtn lgcur" id="lgbtn" aria-haspopup="true" aria-expanded="false" aria-controls="lgpop" title="${te('menu.lang')}">${esc(cur)}</button>
               <div class="lgpop" id="lgpop" role="group" aria-label="${te('menu.lang')}" hidden>${LANGS.map(([k, l]) => `<button data-l="${k}" class="${k === lang() ? 'on' : ''}" aria-pressed="${k === lang()}">${l}</button>`).join('')}</div></div>
-            ${isAdmin() ? `<a class="fbtn" href="#/admin" data-p="admin" data-r="admin" title="${te('nav.admin')}" aria-label="${te('nav.admin')}">${I.admin}</a>` : ''}
+            ${adm ? `<a class="fbtn" href="${adm}" data-p="admin" data-r="admin" title="${te('nav.admin')}" aria-label="${te('nav.admin')}">${I.admin}<em class="ncount" id="nadm" hidden></em></a>` : ''}
             <button class="fbtn" id="out" title="${te('logout')}" aria-label="${te('logout')}">${I.logout}</button>
           </div></div>
       </div>
@@ -533,9 +556,11 @@ function shell() {
     <main class="main">
       <header class="topbar">
         <button class="icon-btn tb-burger" id="burger2" aria-label="${te('menu.open')}">${I.burger}</button>
+        <a class="tb-home" href="#/accueil" aria-label="KRGG HOME"><img src="img/krgg-logo-256.webp" alt="" width="34" height="34"></a>
         <h1 id="ptitle"></h1><span class="tbeta" id="pbeta" hidden>${te('it.alpha')}</span><span class="war-chip" id="warchip"></span>
         ${searchHTML()}
         <span class="tbacts" id="tbacts"></span>
+        <a class="tb-wiki" href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}" aria-label="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span></a>
         <span class="sync" id="sync"></span>
       </header>
       <div class="view" id="view"></div>
@@ -544,7 +569,7 @@ function shell() {
   $('#burger2').addEventListener('click', () => toggleRail(true));
   $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
-  $('.nav').addEventListener('click', e => { const h = e.target.closest('.gh'); if (h) setGrp(S.navG === h.dataset.g ? '' : h.dataset.g); });
+  $('.nav').addEventListener('click', e => { const h = e.target.closest('.gh'); if (h) setGrp(S.navG === h.dataset.g ? '' : h.dataset.g); if (e.target.closest('#nfoxt')) navFox(!S.navFo, true); });
   $('#lgbtn').addEventListener('click', e => { e.stopPropagation(); langPop(); });
   if (!S.lgDoc) {   // une seule fois : un clic ailleurs ou Échap ferme le choix de la langue
     S.lgDoc = true;
@@ -552,15 +577,17 @@ function shell() {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { langPop(false); if (S.navEdit) navEditSet(false); } });   // Échap : aussi fin du rangement du menu
   }
   // Logistique : engrenage (rangement), villes d'un hexagone, « Voir plus », cases à cocher, glisser (souris : toute la ligne ; doigt : la poignée)
-  $('#nset').addEventListener('click', () => navEditSet(!S.navEdit));
-  $('.grp[data-g="logi"] .gb').addEventListener('click', navClick);
+  if (foxOn()) {
+    $('#nset').addEventListener('click', () => navEditSet(!S.navEdit));
+    $('.grp[data-g="logi"] .gb').addEventListener('click', navClick);
+  }
   const nv = $('.nav');
   nv.addEventListener('pointerdown', navDown);
   nv.addEventListener('dragstart', e => { if (S.navEdit) e.preventDefault(); });   // pas de glisser natif des liens pendant le rangement
   nv.addEventListener('keydown', navKey);
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
-  warChip(); syncLabel(); stockNav(); todoNav(); orderNav(); EV.bar();
+  warChip(); syncLabel(); stockNav(); todoNav(); orderNav(); askBadge(); EV.bar();
 }
 /* ---------- menu Logistique rangé par chacun (engrenage sur la ligne Logistique, groupe ouvert) ----------
    Chaque ligne (Todolist, Coûts de production, Scanner tech, Liste, Statistiques, hexagones) va où on veut : dans le groupe
@@ -583,7 +610,7 @@ function navKeep(p) {
 // ordre affiché : top (groupe) et sk (sous-menu Stockpile all) ; hx : hexagones par clé « h:<slug> ». Lignes disparues ignorées ;
 // ligne nouvelle (nouvel hexagone…) : juste après sa voisine de l'ordre par défaut, là où cette voisine est rangée
 function logiOrder() {
-  const st = stockOn(), rank = r => ROLE_RANK[r] ?? 4;
+  const st = foxOn(), rank = r => ROLE_RANK[r] ?? 4;
   const hs = st ? SK.tree().map((h, i) => ({ h, i })).sort((a, b) => rank(a.h.role) - rank(b.h.role) || a.i - b.i).map(x => x.h) : [];
   const hx = new Map(hs.map(h => ['h:' + h.slug, h]));
   const dTop = ['todo', ...(st ? ['stock'] : []), 'costs', 'tech'], dSk = st ? ['liste', 'stats', ...hx.keys()] : [];
@@ -819,13 +846,14 @@ function refreshNav() {
   grpBadges();
 }
 function markNav() {
-  const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page;
+  const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page === 'game' ? S.game : ['site', 'gadmin'].includes(S.page) ? 'admin' : S.page;
   $$('.rail a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
   $$('.nav .ngrp').forEach(g => g.classList.toggle('in', $$('a.on', g).some(a => !a.closest('.nit[data-k="todo"], .nit[data-k="costs"], .nit[data-k="tech"]'))));
   // catégorie de la page ouverte : titre en couleur, groupe ouvert à chaque changement de page
   const pg = PGRP[S.page] || '';
   $$('.nav .grp').forEach(g => g.classList.toggle('in', g.dataset.g === pg));
-  if (r !== S.navR) { S.navR = r; if (pg && pg !== S.navG) setGrp(pg); }
+  const nf = $('#nfox'); if (nf) nf.classList.toggle('in', FOX.has(S.page));
+  if (r !== S.navR) { S.navR = r; if (pg && pg !== S.navG) setGrp(pg); navFox(FOX.has(S.page) || S.navF); }
   grpBadges();
 }
 // groupe ouvert du menu ('' : tous fermés), gardé dans le navigateur
@@ -844,6 +872,16 @@ function grpBadges() {
     b.hidden = !n || !g.classList.contains('closed'); b.textContent = n;
     b.classList.toggle('urg', cs.some(c => c.classList.contains('urg')));
   });
+  // outils de Foxhole cachés : le total sur la ligne du jeu
+  const f = $('#nfoxn'); if (!f) return;
+  const all = $$('#nfoxb .gb .ncount').filter(c => !c.hidden), k = all.reduce((a, c) => a + (+c.textContent || 0), 0);
+  f.hidden = !k || S.navFo; f.textContent = k; f.classList.toggle('urg', all.some(c => c.classList.contains('urg')));
+}
+// demandes à traiter (rôles demandés, grades à valider) dans les jeux dont on est admin : pastille du bouton Admin
+function askBadge() {
+  const el = $('#nadm'); if (!el) return;
+  const n = GD.asks();
+  el.hidden = !n; el.textContent = n; el.setAttribute('aria-label', t('nav.asks', { n }));
 }
 // choix de la langue en bas du menu : ouvre ou ferme la liste (v : true, false, sinon l'inverse)
 function langPop(v) {
@@ -854,8 +892,7 @@ function langPop(v) {
 }
 // nombre de todolists en cours dans le menu (rouge s'il y a de l'urgent)
 function todoNav() {
-  todoBadge();
-  if (S.page === 'home' && $('#view .home')) pageHome();
+  todoBadge(); homeDraw('fox');
 }
 function todoBadge() {
   const el = $('#ntodo'); if (!el) return;
@@ -872,15 +909,14 @@ function orderNav() {
   el.setAttribute('aria-label', t('fo.nOpen', { n }));
   grpBadges();
 }
-// évènements chargés ou modifiés : barre du haut (Discord, 24 h), accueil (évènements des 48 h)
+// évènements chargés ou modifiés : barre du haut (Discord, 24 h), accueils, bouton « Ajouter » (selon les jeux de la personne)
 function eventsData() {
-  EV.bar();
-  if (S.page === 'home' && $('#view .home')) pageHome();
+  EV.bar(); homeDraw();
+  if (S.page === 'events' && !!$('#evnew') !== EV.canAdd()) renderActs();
 }
 // données des stockpiles chargées ou modifiées : menu et titre
 function stockData() {
-  stockNav();
-  if (S.page === 'home' && $('#view .home')) pageHome();
+  stockNav(); homeDraw('fox');
   if (S.page === 'stock' && $('#ptitle')) { $('#ptitle').textContent = SK.title(S.stock); document.title = SK.title(S.stock) + ' · KRGG HOME'; }
   if (S.page === 'stock' && !!SK.frontHere(S.stock) !== !!S.skFront) renderActs();   // hexagone Front connu : ovale flatbed / train
 }
@@ -896,15 +932,17 @@ function toggleRail(v) {
   if (S.map) setTimeout(() => S.map && S.map.invalidateSize(), 220);
   ER.resize();
 }
+// pages de Foxhole : guerre en cours (barre du haut et carte en bas du menu) ; ailleurs : le Discord de la guilde
 function warChip() {
   const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); }
   const w = $('#warcard'); if (!w) return;
-  w.classList.toggle('off', !S.war.active);
-  w.innerHTML = S.war.active
+  const fx = FOX.has(S.page) && foxOn();
+  w.classList.toggle('off', fx && !S.war.active);
+  w.innerHTML = !fx ? GD.discordCard() : S.war.active
     ? `<div class="wk"><img src="img/supplies.png" alt="">${te('war.current')}</div><b>${te('war.n', { n: S.war.n })}</b>
       <p>${te('war.day', { d: warDay(), date: fday(S.war.start) })}</p><a href="#/statistiques">${te('war.stats')}<span>${I.arrow}</span></a>`
     : `<div class="wk">${te('war.none')}</div><b>${S.war.n ? te('war.n', { n: S.war.n }) : 'KRGG'}</b><p>${te('war.ended')}</p>
-      ${isAdmin() ? `<a href="#/admin">${te('war.startIt')}<span>${I.arrow}</span></a>` : ''}`;
+      ${isAdmin() ? `<a href="${gadmin('foxhole')}">${te('war.startIt')}<span>${I.arrow}</span></a>` : ''}`;
 }
 const warDay = () => S.war.start ? Math.max(1, Math.floor((now() - S.war.start) / 864e5) + 1) : 1;
 function syncLabel() {
@@ -913,39 +951,61 @@ function syncLabel() {
   el.textContent = S.pend ? t('sync.saving') : S.sync === 'err' ? t('sync.err') : S.sync === 'busy' && !S.lastSync ? t('sync.busy') : t('sync.ok', { t: ago(S.lastSync + S.offset) });
   el.title = el.textContent;
 }
+// page d'une adresse : #/foxhole, #/stock/liste, #/wow (g : le jeu), #/admin, #/admin/wow…
+function where() {
+  const [path, q = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const seg = path.split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+  let page = ROUTES[seg[0]] || 'home', g = '';
+  if (page === 'home') { g = gslug(seg[0]); if (g) page = 'game'; }
+  if (page === 'engine' && seg[1] === 'statistiques') page = 'estats';   // statistiques de la carte Engine Room
+  if (page === 'site' && seg[1]) { g = gslug(seg[1]); page = g === 'foxhole' ? 'admin' : g ? 'gadmin' : 'site'; }
+  return { page, g, seg, q };
+}
+// adresse à ouvrir à la place : ancienne adresse, ou page que la personne n'a pas ('' : aucune)
+function detour({ page, g, seg, q }) {
+  if (page === 'stock' && seg[1] === 'todo') return '#/todo';
+  if (page === 'site' && /^(tk|bf)=/.test(q)) return gadmin('foxhole') + '?' + q;   // admin de Foxhole avant le 31/12/2026
+  if (page === 'site' && !S.user.site) return adminGames(S.user).map(gadmin)[0] || '#/accueil';
+  if ((page === 'admin' && !isAdmin()) || (page === 'gadmin' && !adminOf(S.user, g))) return '#/admin';
+  if ((page !== 'fox' && FOX.has(page) && !foxOn()) || (page === 'intel' && !IN.on())) return ghref('foxhole');
+  return '';
+}
 function route() {
   if (!$('.shell')) return;
-  const [path, q] = location.hash.replace(/^#\/?/, '').split('?');
-  const seg = path.split('/').map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
-  let page = ROUTES[seg[0]] || 'home';
-  if (page === 'engine' && seg[1] === 'statistiques') page = 'estats';   // statistiques de la carte Engine Room
-  if (page === 'stock' && seg[1] === 'todo') { location.hash = '#/todo'; return; }   // ancienne adresse de la todolist
-  if ((page === 'admin' && !isAdmin()) || (page === 'stock' && !stockOn()) || (page === 'intel' && !IN.on())) { location.hash = '#/accueil'; return; }
+  const w = where(), { page, seg } = w, to = detour(w);
+  if (to) { location.hash = to; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount();
-  S.page = page; S.query = Object.fromEntries(new URLSearchParams(q || ''));
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount(); GD.unmount();
+  // page de Foxhole ouverte depuis l'accueil de la guilde avant l'arrivée de sa liste : elle l'attend
+  if (FOX.has(page) && foxOn() && !S.lastSync && syncing) { $('#view').innerHTML = '<p class="loading">…</p>'; syncing.then(route); return; }
+  S.page = page; S.game = w.g; S.query = Object.fromEntries(new URLSearchParams(w.q));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   if (navHidden(S.stock.hex) && !S.navMore && !S.navEdit) { S.navMore = true; stockNav(); }   // hexagone décoché : « Voir plus » ouvert
   // carte Engine Room : mise en page de la carte MSUP (classes p-map et v-map)
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page || (p === 'map' && page === 'engine')));
+  sh.classList.toggle('fox', FOX.has(page) && foxOn());
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
-  renderActs();
-  markNav();
-  const title = page === 'stock' ? SK.title(S.stock) : t(TITLE[page]);
+  renderActs(); markNav(); warChip();
+  const title = page === 'stock' ? SK.title(S.stock) : page === 'fox' || page === 'game' ? gname(w.g || 'foxhole') : page === 'admin' || page === 'gadmin' ? t('ad.of', { g: gname(w.g) }) : t(TITLE[page]);
   $('#ptitle').textContent = title;
   $('#pbeta').hidden = page !== 'intel';   // pastille Alpha d'Intel (Todolist, Stockpile all et Commande Facilities : sortis de bêta le 18/12/2026)
   $('#pbeta').textContent = t('it.alpha');
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page + (page === 'engine' ? ' v-map' : page === 'estats' ? ' v-stats' : ''); v.scrollTop = 0;
-  ({ home: pageHome, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin,
+  ({ ...HOMES, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin,
+    site: () => GD.site($('#view')), gadmin: () => GD.gameAdmin($('#view'), S.game),
     engine: () => ER.mount($('#view'), S.query), estats: () => ER.mountStats($('#view')) })[page]();
   if (phone() && S.rail) toggleRail(false);
 }
+// accueils : la guilde (js/guilde.js), Foxhole (ses outils ; sans l'accès : page fermée où demander le grade), les autres jeux (js/guilde.js)
+const HOMES = { home: () => GD.home($('#view')), fox: () => foxOn() ? pageFox() : GD.fermee($('#view'), 'foxhole'), game: () => GD.game($('#view'), S.game) };
+// accueil affiché redessiné : données reçues, comptes à rebours ; only : seulement si c'est celui-là
+function homeDraw(only) { if (HOMES[S.page] && (!only || only === S.page) && $('#view .home')) HOMES[S.page](); }
 const demoBar = () => isMock() ? `<p class="demo">${te('demo')}</p>` : '';
 // coûts de production : toute la page est dans js/couts.js
-function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S.query, stock: stockOn() }); }
+function pageCosts() { CO.mount($('#view'), { demoBar, toast, bindTips, query: S.query, stock: foxOn() }); }
 // Stockpile all, hexagone ou ville : toute la page est dans js/stock.js
 function pageStock() { newsSig = newsKey(techNews()); SK.mount($('#view'), { ...S.stock, pile: S.query.p || '' }); techWarm(); }
 // todolists (tous les membres) : toute la page est dans js/todo.js
@@ -960,6 +1020,7 @@ function pageEvents() { EV.mount($('#view'), S.query); }
 /* ---------- synchronisation ---------- */
 let syncing = null;
 function sync() {
+  if (!foxOn()) return guilde();   // sans Foxhole : pas de liste, seulement l'accueil de la guilde
   if (syncing) { S.again = true; return syncing; }
   const gen = S.wgen;
   S.sync = 'busy'; syncLabel();
@@ -969,13 +1030,19 @@ function sync() {
     gotList(d);
   }).catch(x => {
     if (x.code === 'blocked' || OUT.includes(x.code)) { lost(x, t('err.auth')); return; }
-    if (x.code === 'forbidden') { call('me').then(u => { S.user = u; enter(); }).catch(() => {}); return; }
     S.sync = 'err';
+    if (x.code === 'forbidden') call('me').then(setUser).catch(() => {});   // accès à Foxhole retiré : menu et pages refaits
   }).finally(() => {
     syncing = null; syncLabel();
     if (S.again && !S.pend && S.user) { S.again = false; sync(); }
   });
   return syncing;
+}
+// annonces et demandes à traiter, relues toutes les 5 min (GD.load) ; sans Foxhole, c'est la synchro affichée en haut
+function guilde() {
+  return GD.load().then(() => { if (!foxOn()) { S.lastSync = GD.loadedAt(); S.sync = 'ok'; } homeDraw(); }).catch(x => {
+    if (x.code === 'blocked' || OUT.includes(x.code)) lost(x, t('err.auth')); else if (!foxOn()) S.sync = 'err';
+  }).finally(syncLabel);
 }
 // liste reçue (synchro ou démarrage) ; same : rien n'a changé depuis la version qu'on a
 function gotList(d) {
@@ -988,12 +1055,11 @@ function gotList(d) {
   onData(); goldCheck();
   if (!d.cached) snapList();
 }
-// garde la liste et l'utilisateur pour la prochaine ouverture (pas pendant une saisie : la liste locale peut contenir une saisie pas encore confirmée)
+// garde la liste pour la prochaine ouverture (pas pendant une saisie : la liste locale peut contenir une saisie pas encore confirmée)
 function snapList() {
-  if (!S.user || S.pend || !['admin', 'member'].includes(S.user.role)) return;
-  snap.set('list', { now: Date.now() + S.offset, war: S.war, v: S.listV, api: S.apiV, structures: S.structures.filter(s => !isTmp(s.id)), recent: S.recent, points: S.points }, { u: S.user, api: S.apiV, off: S.offset });
+  if (S.pend || !foxOn()) return;
+  snap.set('list', { now: Date.now() + S.offset, war: S.war, v: S.listV, api: S.apiV, structures: S.structures.filter(s => !isTmp(s.id)), recent: S.recent, points: S.points }, { api: S.apiV, off: S.offset });
 }
-function snapUser() { const o = snap.get('list'); if (o && S.user) snap.set('list', o.d, { u: S.user, api: S.apiV, off: S.offset }); }
 const isTmp = id => String(id).startsWith('tmp');
 // écriture (saisie, déplacement…) : comptée pour la synchro et le libellé « Enregistrement… »
 async function write(a, p) {
@@ -1004,7 +1070,7 @@ function pend(k) { S.pend = Math.max(0, S.pend + k); syncLabel(); }
 function onData() {
   warChip();
   if (!$('#view') || !$('#view').firstElementChild || $('#view .loading')) return;
-  if (S.page === 'home') pageHome();
+  if (S.page === 'fox') homeDraw();
   else if (S.page === 'map') {
     updateMarkers(); updateReserves(); renderReserveList();
     const sig = S.points.filter(p => p.kind === 'api').map(p => p.apiKey + p.color + p.reserve).sort().join();
@@ -1022,7 +1088,7 @@ function onData() {
 }
 function tick() {
   syncLabel();
-  if (S.page === 'home') pageHome();
+  if (HOMES[S.page]) homeDraw();
   else if (S.page === 'map') { updateMarkers(); refreshCard(); apiState(); }
   else if (S.page === 'stock') { SK.tick(); stockNews(); }
   else if (S.page === 'todo') TD.tick();
@@ -1038,7 +1104,7 @@ function tick() {
   EV.bar();      // barre des évènements Discord : compte à rebours, début, fin
 }
 
-/* ---------- accueil ---------- */
+/* ---------- accueil de Foxhole (#/foxhole) ; celui de la guilde est dans js/guilde.js ---------- */
 function feedText(r) {
   const v = { who: r[1] || '?', s: r[3] };
   if (r[4] === 'stock') v.v = nf(r[6]);
@@ -1052,7 +1118,7 @@ function homeData() {
   const list = S.structures.map(s => ({ s, h: hoursLeft(s), st: statusOf(s) }));
   const counts = Object.fromEntries(STATUSES.map(k => [k, 0]));
   list.forEach(x => counts[x.st]++);
-  const rf = stockOn() ? SK.refreshWatch() : null, td = TD.watch();
+  const rf = foxOn() ? SK.refreshWatch() : null, td = TD.watch();
   // rfHot : stockpiles réservés à refresh dans les 24 h (ou expirés)
   return { list, sorted: [...list].sort((a, b) => a.h - b.h), urgent: counts.red + counts.empty, ok: counts.gold + counts.dark + counts.green, rf, td,
     rfHot: rf ? rf.list.filter(x => x.k !== 'ok') : [] };
@@ -1078,30 +1144,30 @@ function majBox() {
     <p class="hmaj-k">${te('home.majTitle')}</p><h3>${esc(x.t)}</h3><ul>${x.p.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`;
 }
 const actRow = r => { const [k, c] = ACT_TAG(r); return `<div class="fcard"><p>${esc(feedText(r))}</p><div><time datetime="${new Date(r[0]).toISOString()}">${esc(ago(r[0]))}</time><span class="ftag" style="--fc:${c}"><i></i>${te(k)}</span></div></div>`; };
-function pageHome() {
+function pageFox() {
   const D = homeData(), { list, sorted, urgent, ok } = D;
   const name = S.user.pseudo || '?';
   const head = urgent ? t(urgent > 1 ? 'home.urgentN' : 'home.urgent1', { n: urgent }) : t(list.length ? 'home.calm' : 'home.none');
   const okbar = list.length ? `<div class="okbar"><i><b style="width:${(ok / list.length * 100).toFixed(1)}%"></b></i>${te('home.okbar', { a: ok, b: list.length })}</div>` : '';
   const recent = S.recent.length ? S.recent.slice(0, 4).map(actRow).join('') : `<p class="empty">${te('home.noRecent')}</p>`;
   const rfHead = D.rf ? `<a class="link" href="#/stock/liste">${te('home.rfAll')}</a>` : '';
-  // bandeau : titre MSUP et dernière mise à jour ; mot du jour (js/mot.js) ; évènements des 48 h (s'il y en a) ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité
+  // bandeau : titre MSUP et dernière mise à jour ; mot du jour (js/mot.js) ; évènements des 48 h (s'il y en a) ; puis 4 blocs : priorité MSUP, stockpiles à refresh, todolists, activité ; mot d'accueil, liens et annonces choisis dans l'admin de Foxhole
   $('#view').innerHTML = `<div class="wrap home">${demoBar()}
     <section class="hero hhero"><div class="hero-txt"><p class="hero-hello">${te('home.hello', { name })}</p>
       <h2 class="hero-title${urgent ? '' : ' calm'}">${esc(head)}</h2>
       <a class="btn brass" href="#/carte${sorted[0] ? '?focus=' + encodeURIComponent(sorted[0].s.id) : ''}">${te('home.openMap')}<span class="ok">${I.arrow}</span></a></div>
       ${majBox()}</section>
     ${MO.homeHTML()}
-    ${EV.homeStrip()}
+    ${EV.homeStrip('foxhole')}
     <div class="hgrid">
       <section class="box hbox"><div class="shead"><div><p>${esc(warLabel())}</p><h2>${te('home.priority')}</h2></div>${okbar}</div>${sorted.length ? sorted.slice(0, 5).map(prioRow).join('') : `<p class="empty">${te('home.none')}</p>`}</section>
       ${ER.homeHTML()}
-      ${stockOn() ? `<section class="box hbox"><div class="shead"><div><p>${te('home.rfSub', { h: D.rf ? nf(D.rf.expire) : 50 })}</p><h2>${te('home.rfTitle')}</h2></div>${rfHead}</div>${rfBlock(D, 5)}</section>` : ''}
+      ${foxOn() ? `<section class="box hbox"><div class="shead"><div><p>${te('home.rfSub', { h: D.rf ? nf(D.rf.expire) : 50 })}</p><h2>${te('home.rfTitle')}</h2></div>${rfHead}</div>${rfBlock(D, 5)}</section>` : ''}
       <section class="box hbox"><div class="shead"><div><p>${te('home.tdSub')}</p><h2>${te('nav.todo')}</h2></div><a class="link" href="#/todo">${te('home.tdAll')}</a></div>${tdBlock(D, 4)}</section>
       <section class="box hbox hact"><div class="shead"><h2>${te('home.activity')}</h2></div>${recent}</section>
-    </div></div>`;
+    </div>${GD.foxExtras()}</div>`;
   ER.homeBind($('#view'));
-  MO.homeBind($('#view'));
+  MO.homeBind($('#view')); MO.relance();
   $$('[data-go]').forEach(el => {
     const go = () => { location.hash = '#/carte?focus=' + encodeURIComponent(el.dataset.go); };
     el.addEventListener('click', go);
@@ -1174,7 +1240,7 @@ function renderActs() {
     : S.page === 'intel' ? b('itnew', I.image, 'it.import', 'brass') + b('itnoteb', I.info, 'it.noteBtn')
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
-    : S.page === 'events' ? b('evnew', I.plus, 'ev.newShort', 'brass')
+    : S.page === 'events' ? (EV.canAdd() ? b('evnew', I.plus, 'ev.newShort', 'brass') : '')
     : S.page === 'engine' ? b('eradd', I.plus, 'er.addShort', 'brass') + (isAdmin() ? `<button class="btn" id="erdep" title="${te('er.dep.add')}" aria-label="${te('er.dep.add')}"><img src="img/fuel.png" alt=""><span>${te('er.dep.addShort')}</span></button>` : '')
     : '';
   if ($('#skadd')) $('#skadd').addEventListener('click', () => SK.openAdd());
@@ -2453,7 +2519,7 @@ function techChartHTML(rows, sel) {
 function techTrackHTML() {
   const L = S.techLog, rows = L.rows, sel = L.tree;
   const filt = `<div class="sk-fbar tfilt" role="group" aria-label="${te('tech.tree')}">${['', ...TREES].map(k => `<button type="button" data-tree="${k}" class="${k === sel ? 'on' : ''}" aria-pressed="${k === sel}">${k ? `<img src="${TREE_IMG[k]}" alt="">` : ''}${te(k ? 'tech.tr.' + k : 'tech.both')}</button>`).join('')}</div>`;
-  const adm = L.tiers && isAdmin() ? ` <a href="#/admin?tk=1">${te('ar.admLink')}</a>` : '';   // admins : tout l'arbre de la guerre (page Admin)
+  const adm = L.tiers && isAdmin() ? ` <a href="#/admin/foxhole?tk=1">${te('ar.admLink')}</a>` : '';   // admins : tout l'arbre de la guerre (page Admin)
   return `<h3>${te('tech.track')}</h3><p class="note">${te('tech.trackNote')}${adm}</p>${L.tiers ? '' : `<p class="note tk-old">${te('ar.oldScript')}</p>`}
     <div class="ttrees">${TREES.map(k => treeCard(AR.treeState(rows, k), k)).join('')}</div>
     <div class="tevo"><div class="tevo-h"><div><h4>${te('tech.evo')}</h4><p class="note">${te('tech.evoNote')}</p></div>${filt}</div>${techChartHTML(rows, sel)}</div>`;
@@ -3120,17 +3186,19 @@ async function bkImage() {
   toast(t('bk.imgDone'));
 }
 
-/* ---------- admin ---------- */
+/* ---------- admin de Foxhole (#/admin/foxhole) ---------- */
 async function pageAdmin() {
-  $('#view').innerHTML = '<div class="wrap admin" id="adm"></div>';
+  // onglets des pages admin, grades demandés et page d'accueil du jeu : js/guilde.js (à part de #adm, redessiné à chaque synchro)
+  $('#view').innerHTML = `<div class="wrap ad" id="adg">${demoBar()}${GD.tabs('foxhole')}<div id="adask"></div><div class="admin" id="adm"></div><div id="adpage"></div></div>`;
+  GD.foxAdmin($('#adg'));
   bindTips($('#adm'));   // techs de l'arbre de la guerre : nom au survol
   renderAdmin();
-  // arbre de la guerre : catalogue des techs et relevés ; #/admin?tk=1 descend jusqu'à lui (lien du Scanner tech)
+  // arbre de la guerre : catalogue des techs et relevés ; #/admin/foxhole?tk=1 descend jusqu'à lui (lien du Scanner tech)
   const tkGo = () => { if (S.page !== 'admin' || !S.query.tk) return; const b = $('#tkbox'); if (b) b.scrollIntoView({ block: 'start' }); };
   AR.load().then(() => techLogLoad()).then(() => { tkDraw(); requestAnimationFrame(tkGo); }).catch(() => tkDraw());
   requestAnimationFrame(tkGo);
   if (!S.war.active) W.warNumber().then(n => { S.apiWar = n; const i = $('#warform input[name=n]'); if (i && !i.dataset.touched) i.value = n; }).catch(() => {});
-  // lien « Modifier la liste » des statistiques des stockpiles : #/admin?bf=1 descend jusqu'aux objets mis en avant (encore après la liste des membres)
+  // lien « Modifier la liste » des statistiques des stockpiles : #/admin/foxhole?bf=1 descend jusqu'aux objets mis en avant (encore après la liste des membres)
   const bfGo = () => { if (S.page !== 'admin' || !S.query.bf) return; const b = $('#bfbox'); if (b) b.scrollIntoView({ block: 'start' }); };
   bfLoad();
   requestAnimationFrame(bfGo);
@@ -3141,12 +3209,12 @@ async function pageAdmin() {
 const facSel = id => `<label class="field"><span>${te('admin.faction')}</span><select name="faction"${id ? ` id="${id}"` : ''}>${['W', 'C'].map(f => `<option value="${f}"${(S.war.faction || 'W') === f ? ' selected' : ''}>${te('fac.' + f)}</option>`).join('')}</select></label>`;
 function renderAdmin() {
   const box = $('#adm'); if (!box) return;
-  const users = S.users || [], order = { admin: 0, member: 1, blocked: 2 };
-  const pend = users.filter(u => u.role === 'pending');
-  const others = users.filter(u => u.role !== 'pending').sort((a, b) => b.owner - a.owner || order[a.role] - order[b.role] || (a.pseudo || '').localeCompare(b.pseudo || ''));
+  // refused : demande refusée ou accès retiré (Foxhole seulement) ; blocked : compte fermé sur tout le site, par un admin du site
+  const users = S.users || [], order = { admin: 0, member: 1, refused: 2, blocked: 3 }, st = u => u.refused ? 'refused' : u.role;
+  const pend = users.filter(u => st(u) === 'pending');
+  const others = users.filter(u => st(u) !== 'pending').sort((a, b) => b.owner - a.owner || order[st(a)] - order[st(b)] || (a.pseudo || '').localeCompare(b.pseudo || ''));
   const list = [...S.structures].sort((a, b) => hoursLeft(a) - hoursLeft(b));
-  box.innerHTML = `${demoBar()}
-    <section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
+  box.innerHTML = `<section class="plate"><div class="in"><h3>${te('admin.war')}</h3>
       ${S.war.active ? `<p>${te('admin.warOn', { n: S.war.n, d: S.war.start ? fday(S.war.start) : '?' })}</p><div class="inline">${facSel('facsel')}<button class="btn danger" id="warend">${te('admin.warEnd')}</button></div>`
       : `<p>${te('admin.warOff')}</p><form class="inline" id="warform"><label class="field"><span>${te('admin.warNum')}</span><input name="n" inputmode="numeric" required value="${esc(S.apiWar || (S.war.n ? S.war.n + 1 : ''))}"></label>${facSel('')}<button class="btn brass">${te('admin.warStart')}</button></form>`}
     </div></section>
@@ -3154,14 +3222,14 @@ function renderAdmin() {
       ${S.users === null ? '<p class="empty">…</p>' : pend.length ? pend.map(u => `<div class="req"><div class="rq-id">${avatarHTML(u, 'lg')}<div><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : ''}${rankHTML(u.rank)}</div></div>
         <dl class="rq-facts"><div><dt>${te('admin.onServer')}</dt><dd>${u.joined ? `${esc(since(u.joined))} <small>${esc(fday(u.joined))}</small>` : '-'}</dd></div><div><dt>${te('admin.dAccount')}</dt><dd>${u.dcreated ? `${esc(since(u.dcreated))} <small>${esc(fday(u.dcreated))}</small>` : '-'}</dd></div><div><dt>${te('admin.asked2')}</dt><dd>${esc(fdate(u.createdAt))}</dd></div></dl>
         ${u.roles && u.roles.length ? `<div class="rq-roles" aria-label="${te('admin.roles')}">${u.roles.map(r => `<span class="rchip"><i style="background:${rcol(r.c)}"></i>${esc(r.n)}</span>`).join('')}</div>` : ''}
-        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(ukey(u))}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="blocked">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
+        <div class="acts"><button class="btn brass" data-e="${esc(ukey(u))}" data-r="member">${te('admin.approve')}</button><button class="btn ghost" data-e="${esc(ukey(u))}" data-r="admin">${te('admin.approveAdmin')}</button><button class="btn danger" data-e="${esc(ukey(u))}" data-r="refused">${te('admin.refuse')}</button></div></div>`).join('') : `<p class="empty">${te('admin.noRequests')}</p>`}
     </div></section>
     <section class="plate wide"><div class="in"><h3>${te('admin.members')}</h3>
       <table class="ledger"><thead><tr><th>${te('admin.pseudo')}</th><th>${te('admin.role')}</th><th>${te('admin.seen')}</th></tr></thead><tbody>
       ${others.map(u => { const self = !!u.self, lock = self || u.owner;
-        // admin d'office par un rôle Discord (admin, modo, GM, officier) : se change sur Discord ; sinon admin, membre ou bloqué au choix
+        // admin d'office par un rôle Discord (admin, modo, GM, officier) : se change sur Discord ; sinon admin, membre ou accès retiré, au choix
         const role = u.auto ? `<span class="tag" title="${te('admin.adminAuto')}">${te('role.admin')}</span>`
-          : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['admin', 'member', 'blocked'].map(r => `<option value="${r}"${u.role === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
+          : `<select data-role="${esc(ukey(u))}" ${lock ? 'disabled' : ''} aria-label="${te('admin.role')}">${['admin', 'member', 'refused', ...(u.role === 'blocked' ? ['blocked'] : [])].map(r => `<option value="${r}"${st(u) === r ? ' selected' : ''}>${te('role.' + r)}</option>`).join('')}</select>`;
         return `<tr><td><div class="mrow">${avatarHTML(u)}<span><b>${esc(u.pseudo || t('admin.noPseudo'))}</b>${u.owner ? ` <span class="tag">${te('admin.owner')}</span>` : ''}${u.gm ? ` <span class="tag">${te('admin.gm')}</span>` : ''}${self ? ` <small>(${te('admin.you')})</small>` : ''}${u.discord === false ? ` <span class="tag old">${te('admin.oldGoogle')}</span>` : ''}${rankHTML(u.rank)}</span></div></td>
         <td>${role}</td><td class="mute">${u.lastSeen ? esc(ago(u.lastSeen)) : '-'}</td></tr>`; }).join('')}
       </tbody></table></div></section>
@@ -3368,7 +3436,7 @@ const uref = u => (u.id ? { id: u.id } : { email: u.email });
 function replaceUser(old, u) { const i = S.users.indexOf(old); if (i >= 0) S.users[i] = u; }
 async function setRole(key, role) {
   const u = S.users.find(x => ukey(x) === key); if (!u) return;
-  try { replaceUser(u, await call('setRole', { ...uref(u), role })); toast(t('admin.saved')); renderAdmin(); }
+  try { replaceUser(u, await call('setRole', { ...uref(u), role })); toast(t('admin.saved')); if (u.role === 'pending' && !u.refused) GD.traite('foxhole'); renderAdmin(); }
   catch (x) { toast(errText(x), 'err'); renderAdmin(); }
 }
 

@@ -1,9 +1,12 @@
 // Évènements : calendrier de la guilde. Évènements de l'onglet Événements du Discord KRGG (lus par le bot du script Google, toutes les 10 min)
-// et évènements ajoutés sur le site par les membres validés (chacun modifie ou supprime les siens, un admin tous ; ceux de Discord se modifient
-// sur Discord). Données : onglet Evenements du Sheet principal. L'accueil montre ceux des prochaines 48 h (homeStrip), la barre violette en haut
-// du site ceux de Discord en cours ou dans les 24 h (bar).
+// et évènements ajoutés sur le site (chacun pour les jeux dont il a le rôle ; il modifie ou supprime les siens, un admin du jeu tous ceux du jeu ;
+// ceux de Discord se modifient sur Discord). Chaque évènement a son jeu, ou toute la guilde (couleur), et son type (icône). Le script ne donne à
+// chacun que ceux qu'il peut voir sur Discord. Données : onglet Evenements du Sheet principal. Accueil de la guilde : le mois (homeCal) et les
+// prochains (homeNext) ; accueil d'un jeu : les siens (gameRows, homeStrip pour Foxhole) ; barre violette en haut du site : ceux de Discord en
+// cours ou dans les 24 h (bar).
 import { t, locale, dur } from './i18n.js';
 import { call, snap } from './api.js';
+import { GAMES, GI, ghref, gid, gname, gshort } from './jeux.js';
 
 export const KINDS = ['op', 'logi', 'build', 'train', 'meet', 'other'];
 const LEN0 = 2 * 36e5;           // sans heure de fin : affiché « en cours » pendant 2 h
@@ -42,7 +45,8 @@ let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoB
 let ui = null;               // page affichée : { el, q }
 let DATA = null, DP = null;  // évènements, chargement en cours
 let WG = 0, PW = 0;          // saisies affichées avant la réponse du script : un rechargement parti avant est ignoré
-const V = { m: null, sel: '' };   // mois affiché (1er du mois, heure locale), jour choisi (AAAA-MM-JJ)
+const V = { m: null, sel: '', g: '' };   // page : mois affiché (1er du mois, heure locale), jour choisi (AAAA-MM-JJ), jeu choisi ('' : tous)
+const H = { m: null, sel: '', g: '' };   // accueil de la guilde : son mois à lui
 const begin = () => { WG++; PW++; }, end = () => { PW = Math.max(0, PW - 1); };
 const isTmp = id => String(id).startsWith('tmp');
 
@@ -76,6 +80,9 @@ function relDay(ms, long = true) {
   return long ? fDay(ms) : fDayShort(ms);
 }
 const kindOf = e => (KINDS.includes(e.kind) ? e.kind : 'other');
+// jeu d'un évènement : sa couleur (classe g-…) partout ; script d'avant le 30/12/2026, sans jeu : Foxhole
+const gameOf = e => gid(e.game === undefined ? 'foxhole' : e.game);
+const month1 = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); };
 const finish = o => (o.x > o.s ? o.x : o.s + LEN0);
 // état d'une date d'évènement : à venir, en cours, terminé, annulé
 function stateOf(o) {
@@ -131,15 +138,17 @@ export function occ(e, a, b) {
   } else add(e.start);
   return out;
 }
-// toutes les dates d'évènements entre a et b, dans l'ordre
-function occs(a, b) {
+// toutes les dates d'évènements entre a et b, dans l'ordre ; g : un seul jeu
+function occs(a, b, g = '') {
   if (!DATA) return [];
-  return DATA.events.flatMap(e => occ(e, a, b)).sort((x, y) => x.s - y.s || String(x.e.title).localeCompare(String(y.e.title)));
+  return DATA.events.filter(e => !g || gameOf(e) === g).flatMap(e => occ(e, a, b)).sort((x, y) => x.s - y.s || String(x.e.title).localeCompare(String(y.e.title)));
 }
 
 /* ---------- données ---------- */
 export function init(c) { ctx = c; }
-const shape = (d, off) => ({ t: Date.now(), off: off ?? (Number(d.now) || Date.now()) - Date.now(), admin: !!d.admin, sync: d.sync || {}, events: Array.isArray(d.events) ? d.events : [], err: '' });
+// can : jeux où la personne peut ajouter un évènement ; site : admin du site (change le jeu d'un évènement Discord) ; resync : peut relire Discord
+const shape = (d, off) => ({ t: Date.now(), off: off ?? (Number(d.now) || Date.now()) - Date.now(), can: Array.isArray(d.can) ? d.can : ['foxhole'], site: !!d.site, resync: !!(d.resync ?? d.admin),
+  sync: d.sync || {}, events: Array.isArray(d.events) ? d.events : [], err: '' });
 export function load(force = false) {
   if (DATA && !DATA.err && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
@@ -166,7 +175,9 @@ export function prime() {
   return Promise.resolve(true);
 }
 export const age = () => DATA ? Date.now() - DATA.t : Infinity;
-export function reset() { DATA = null; DP = null; V.m = null; V.sel = ''; }
+export function reset() { DATA = null; DP = null; V.m = H.m = null; V.sel = V.g = ''; }
+// bouton « Ajouter » : la personne a le jeu g, ou au moins un
+export const canAdd = g => !!DATA && (g ? DATA.can.includes(g) : DATA.can.length > 0);
 const find = id => DATA && DATA.events.find(e => e.id === id);
 function upsert(e) {
   if (!e || !e.id) return;
@@ -174,17 +185,48 @@ function upsert(e) {
   if (i >= 0) DATA.events[i] = e; else DATA.events.push(e);
 }
 const changed = () => { render(); if (ctx.onData) ctx.onData(); };
-// accueil : évènements en cours ou qui commencent dans les h prochaines heures (pas les annulés)
-export function soon(h = 48) {
+// évènements en cours ou qui commencent dans les h prochaines heures (pas les annulés) ; g : un seul jeu
+export function soon(h = 48, g = '') {
   if (!DATA || DATA.err) return null;
   const n = now();
-  return occs(n - 7 * 864e5, n + h * 36e5).filter(o => ['soon', 'live'].includes(stateOf(o)));
+  return occs(n - 7 * 864e5, n + h * 36e5, g).filter(o => ['soon', 'live'].includes(stateOf(o)));
 }
-// accueil : bandeau des évènements en cours ou des 48 prochaines heures (rien s'il n'y en a pas : l'accueil ne montre que l'urgent)
-export function homeStrip() {
-  const L = soon(48);
+/* ---------- accueils ---------- */
+// accueil de la guilde : le mois, avec la couleur de chaque jeu ; un clic sur un évènement ouvre sa fiche, sur un jour chargé la page Évènements
+export function homeCal() {
+  if (!H.m) H.m = month1(now());
+  if (!DATA || DATA.err) return `<section class="box ev-cal"><h3>${te('nav.events')}</h3><p class="empty">${DATA ? esc(errText({ code: DATA.err })) : '…'}</p></section>`;
+  return calBox(H, true);
+}
+// les n prochains, une ligne chacun : icône et nom du jeu
+export function homeNext(n = 3) {
+  const L = soon(AHEAD / 36e5);
+  return `<section class="box hbox"><div class="shead"><h2>${te('ev.upcoming')}</h2><a class="link" href="#/evenements">${te('ev.homeAll')}</a></div>${!L ? '<p class="empty">…</p>' : L.length ? L.slice(0, n).map(o => nextRow(o, true)).join('') : `<p class="empty">${te('ev.noneUp')}</p>`}</section>`;
+}
+function nextRow(o, game) {
+  const e = o.e, g = gameOf(e), live = stateOf(o) === 'live';
+  return `<button type="button" class="mq-r g-${g}" data-ev="${esc(e.id)}" data-s="${o.s}"><span class="mq-ri">${game ? GI[g] : KI[kindOf(e)]}</span><span class="mq-rn"><b>${esc(e.title)}</b><small>${esc([live ? t('ev.st.live') : relDay(o.s, false), fTime(o.s), game ? '' : e.place].filter(Boolean).join(' · '))}</small></span>${game ? `<em>${esc(gshort(g))}</em>` : cdPill(o)}</button>`;
+}
+// accueil d'un jeu : ses prochains évènements ; null : pas encore reçus
+export function gameRows(g, n = 6) {
+  const L = soon(AHEAD / 36e5, g);
+  return L && L.map(o => nextRow(o, false)).slice(0, n);
+}
+// clics d'un accueil (évènement, mois, jour) ; redraw : redessine l'accueil
+export function homeBind(root, redraw) {
+  root.addEventListener('click', c => {
+    const ev = c.target.closest('[data-ev]'), mv = c.target.closest('[data-mv]'), day = c.target.closest('[data-day]');
+    if (ev) return detail(ev.dataset.ev, +ev.dataset.s);
+    if (mv) { const d = new Date(H.m || now()); H.m = mv.dataset.mv === '0' ? month1(now()) : new Date(d.getFullYear(), d.getMonth() + Number(mv.dataset.mv), 1).getTime(); return redraw(); }
+    if (day && day.classList.contains('has')) location.hash = '#/evenements?jour=' + day.dataset.day;
+  });
+  root.addEventListener('keydown', k => { const d = k.target.closest && k.target.closest('.ev-d.has[data-day]'); if (d && k.target === d && (k.key === 'Enter' || k.key === ' ')) { k.preventDefault(); d.click(); } });
+}
+// accueil de Foxhole : ses évènements en cours ou des 48 prochaines heures, couleur du type (rien s'il n'y en a pas : cet accueil ne montre que l'urgent)
+export function homeStrip(g = '') {
+  const L = soon(48, g);
   if (!L || !L.length) return '';
-  return `<section class="box hbox hev"><div class="shead hev-h"><div><p>${te('ev.h48Sub')}</p><h2>${te('ev.h48')}</h2></div><a class="link" href="#/evenements">${te('ev.homeAll')}</a></div>
+  return `<section class="box hbox hev"><div class="shead hev-h"><div><p>${te('ev.h48Sub')}</p><h2>${te('ev.h48')}</h2></div><a class="link" href="#/evenements${g ? '?jeu=' + g : ''}">${te('ev.homeAll')}</a></div>
     <div class="hev-g">${L.slice(0, 3).map(o => {
       const e = o.e, k = kindOf(e);
       return `<a class="hev-t k-${k}" href="#/evenements?ev=${encodeURIComponent(e.id)}&s=${o.s}"><span class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span>${cdPill(o, 'on-card')}</span>
@@ -202,7 +244,7 @@ function barHTML(L) {
   const [o, n] = L, e = o.e, live = stateOf(o) === 'live', t0 = now();
   const when = !live ? relDay(o.s, false) + ' · ' + timeRange(o) : o.x > t0 ? t('ev.bar.until', { t: dayTime(o.x) }) : o.s <= t0 ? t('ev.bar.since', { t: dayTime(o.s) }) : '';
   return `<em class="evb-st${live ? ' live' : ''}">${live ? '<i class="pk-dot"></i>' + te('ev.st.live') : te('ev.inCap', { t: dur((o.s - t0) / 36e5) })}</em>
-    <span class="evb-t">${KI[kindOf(e)]}<b>${esc(e.title)}</b></span>${when ? `<span class="evb-w">${SV.clock}${esc(when)}</span>` : ''}${e.place ? `<span class="evb-p">${e.voice ? SV.voice : SV.pin}<span>${esc(e.place)}</span></span>` : ''}
+    <span class="evb-t">${GI[gameOf(e)]}<b>${esc(e.title)}</b></span>${when ? `<span class="evb-w">${SV.clock}${esc(when)}</span>` : ''}${e.place ? `<span class="evb-p">${e.voice ? SV.voice : SV.pin}<span>${esc(e.place)}</span></span>` : ''}
     <span class="evb-r">${n ? `<span class="evb-nx"><small>${stateOf(n) === 'live' ? te('ev.st.live') : esc(t('ev.bar.next') + ' · ' + dayTime(n.s))}</small><b>${esc(n.e.title)}</b></span><em class="evb-n${L.length > 2 ? '' : ' one'}"><i>+${L.length - 1}</i><i>+${L.length - 2}</i></em>` : ''}<span class="evb-go"><span>${te('ev.bar.more')}</span>${SV.next}</span></span>`;
 }
 export function bar() {
@@ -215,9 +257,12 @@ export function bar() {
 }
 
 /* ---------- page ---------- */
+// #/evenements?jeu=ID : un seul jeu ; ?jour=AAAA-MM-JJ : jour choisi ; ?ev=ID&s=DATE : fiche ouverte
 export function mount(el, q = {}) {
   ui = { el, q };
-  if (!V.m) { const d = new Date(now()); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
+  if (!V.m) V.m = month1(now());
+  V.g = q.jeu && gid(q.jeu) === q.jeu ? q.jeu : '';
+  if (/^\d{4}-\d\d-\d\d$/.test(q.jour || '')) { V.sel = q.jour; V.m = month1(new Date(q.jour + 'T12:00').getTime()); }
   el.innerHTML = `<div class="wrap ev" id="ev">${DATA ? '' : '<p class="loading">…</p>'}</div>`;
   if (!el.dataset.evb) { el.dataset.evb = '1'; el.addEventListener('click', onClick); el.addEventListener('keydown', onKey); }
   if (DATA) { render(); openFromQuery(); }
@@ -234,7 +279,7 @@ function openFromQuery() {
   const e = find(ui.q.ev); if (!e) return;
   ui.opened = true;
   const s = Number(ui.q.s) || e.start;
-  const d = new Date(s); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); V.sel = dkey(s);
+  V.m = month1(s); V.sel = dkey(s);
   render();
   detail(e.id, s);
 }
@@ -258,17 +303,17 @@ function render(err) {
     return;
   }
   const n = now();
-  const up = occs(n - 7 * 864e5, n + AHEAD).filter(o => ['soon', 'live'].includes(stateOf(o)) || (o.e.status === 'cancelled' && o.s > n));
-  // le mois (heure et titre dans chaque case ; téléphone : des points), les prochains évènements à côté (ou ceux du jour choisi), les types dessous
+  const up = occs(n - 7 * 864e5, n + AHEAD, V.g).filter(o => ['soon', 'live'].includes(stateOf(o)) || (o.e.status === 'cancelled' && o.s > n));
+  // le mois (heure et titre dans chaque case ; téléphone : des points), les prochains évènements à côté (ou ceux du jour choisi), les jeux et les types dessous
   box.innerHTML = `${ctx.demoBar()}${syncNote()}<div class="ev-cols">
-    <div class="ev-main">${calBox()}</div>
+    <div class="ev-main">${calBox(V)}</div>
     <aside class="ev-side"><section class="box ev-list">${listHead()}${dayList(up)}</section>${legend()}</aside></div>`;
   if (ctx.bindTips) ctx.bindTips(box);
 }
 
 // état de la lecture de Discord : admins (problème à régler, bouton pour relire), membres (une ligne grise)
 function syncNote() {
-  const s = DATA.sync || {}, adm = DATA.admin;
+  const s = DATA.sync || {}, adm = DATA.resync;
   const when = s.at ? t('ev.sync.ok', { t: agoText(s.at) }) : t('ev.sync.never');
   if (adm && s.on === false) return `<section class="ev-warn"><i>${SV.info}</i><p>${te('ev.sync.no_bot')}</p></section>`;
   if (adm && s.on && !s.ok && s.err) return `<section class="ev-warn bad"><i>${SV.warn}</i><p><b>${te('ev.sync.err.' + (['blocked', 'auth', 'down', 'relay_key'].includes(s.err) ? s.err : 'down'))}</b><span>${esc(when)}</span></p><button type="button" class="btn sm" data-sync>${SV.rfr}<span>${te('ev.sync.btn')}</span></button></section>`;
@@ -282,32 +327,37 @@ function agoText(ms) {
   if (a < 86400) return r.format(Math.round(sec / 3600), 'hour');
   return r.format(Math.round(sec / 86400), 'day');
 }
-const legend = () => `<section class="box ev-leg"><h3>${te('ev.legend')}</h3><ul>${KINDS.map(k => `<li class="k-${k}"><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</li>`).join('')}</ul>
-  <p class="note">${te('ev.legendT')}</p></section>`;
+// jeux à montrer : toute la guilde, ceux de la personne et ceux qui ont un évènement
+const shown = () => { const L = new Set(DATA.can); DATA.events.forEach(e => L.add(gameOf(e))); return ['guilde', ...GAMES.filter(g => L.has(g))]; };
+// couleurs : un clic garde un seul jeu ; types : leurs icônes
+const legend = () => `<section class="box ev-leg"><h3>${te('ev.legend')}</h3><div class="ev-gl" role="group" aria-label="${te('ev.legend')}">${shown().map(g => `<button type="button" class="g-${g}${V.g === g ? ' on' : ''}" data-g="${g}" aria-pressed="${V.g === g}"><i></i>${esc(gname(g))}</button>`).join('')}</div>
+  <p class="note">${te(V.g ? 'ev.legendOn' : 'ev.legendT')}</p>
+  <h3 class="ev-lk">${te('ev.legendK')}</h3><ul>${KINDS.map(k => `<li><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</li>`).join('')}</ul></section>`;
 
-// mois : grille du lundi au dimanche (6 semaines) ; dans chaque case l'heure puis le titre (2 au plus, sinon 1 et « +N ») ;
-// téléphone : des points de la couleur du type sous le numéro du jour
-function calBox() {
-  const m = new Date(V.m), first = new Date(m.getFullYear(), m.getMonth(), 1), off = (first.getDay() + 6) % 7;
-  const a = addDays(first.getTime(), -off), b = addDays(a, 42), today = dkey(now()), mon = m.getMonth();
-  const all = occs(a, b), by = {};
+// mois : grille du lundi au dimanche ; dans chaque case l'heure puis le titre (2 au plus, sinon 1 et « +N ») ;
+// téléphone : des points de la couleur du jeu sous le numéro du jour. st : V (page, 6 semaines) ou H (accueil, home : les semaines du mois, jeux dessous)
+function calBox(st, home = false) {
+  const m = new Date(st.m), first = new Date(m.getFullYear(), m.getMonth(), 1), off = (first.getDay() + 6) % 7;
+  const nb = home ? Math.ceil((off + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()) / 7) * 7 : 42;
+  const a = addDays(first.getTime(), -off), b = addDays(a, nb) - 1, today = dkey(now()), mon = m.getMonth();
+  const all = occs(a, b, st.g), by = {};
   all.forEach(o => { const k = dkey(o.s); (by[k] = by[k] || []).push(o); });
   const wd = [...Array(7)].map((_, i) => F({ weekday: 'short' }).format(addDays(a, i)));
-  const cells = [...Array(42)].map((_, i) => {
+  const cells = [...Array(nb)].map((_, i) => {
     const ms = addDays(a, i), k = dkey(ms), d = new Date(ms), list = by[k] || [];
-    const cls = [d.getMonth() !== mon ? 'out' : '', k === today ? 'today' : '', k < today ? 'past' : '', k === V.sel ? 'sel' : '', list.length ? 'has' : ''].filter(Boolean).join(' ');
-    const max = 2, chips = list.slice(0, list.length > max ? max - 1 : max).map(o => `<button type="button" class="ev-chip k-${kindOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}${stateOf(o) === 'done' ? ' dn' : ''}" data-ev="${esc(o.e.id)}" data-s="${o.s}" title="${esc(fTime(o.s) + ' · ' + o.e.title)}"><i></i><time>${esc(fTime(o.s))}</time><span>${esc(o.e.title)}</span></button>`).join('')
+    const cls = [d.getMonth() !== mon ? 'out' : '', k === today ? 'today' : '', k < today ? 'past' : '', k === st.sel ? 'sel' : '', list.length ? 'has' : ''].filter(Boolean).join(' ');
+    const max = 2, chips = list.slice(0, list.length > max ? max - 1 : max).map(o => `<button type="button" class="ev-chip g-${gameOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}${stateOf(o) === 'done' ? ' dn' : ''}" data-ev="${esc(o.e.id)}" data-s="${o.s}" title="${esc(fTime(o.s) + ' · ' + o.e.title + ' · ' + gname(gameOf(o.e)))}"><i></i><time>${esc(fTime(o.s))}</time><span>${esc(o.e.title)}</span></button>`).join('')
       + (list.length > max ? `<button type="button" class="ev-more" data-day="${k}">${te('ev.more', { n: list.length - max + 1 })}</button>` : '');
-    const dots = list.length ? `<span class="ev-dots">${list.slice(0, 4).map(o => `<i class="k-${kindOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}"></i>`).join('')}</span>` : '';
+    const dots = list.length ? `<span class="ev-dots">${list.slice(0, 4).map(o => `<i class="g-${gameOf(o.e)}${o.e.status === 'cancelled' ? ' cx' : ''}"></i>`).join('')}</span>` : '';
     const lbl = F({ weekday: 'long', day: 'numeric', month: 'long' }).format(ms) + (list.length ? ', ' + t('ev.nDay', { n: list.length }) : '');
-    return `<div class="ev-d ${cls}" data-day="${k}" role="gridcell" tabindex="0" aria-label="${esc(lbl)}"${k === V.sel ? ' aria-selected="true"' : ''}><b>${d.getDate()}</b><div class="ev-cs">${chips}</div>${dots}</div>`;
+    return `<div class="ev-d ${cls}" data-day="${k}" role="gridcell"${home && !list.length ? '' : ' tabindex="0"'} aria-label="${esc(lbl)}"${k === st.sel ? ' aria-selected="true"' : ''}><b>${d.getDate()}</b><div class="ev-cs">${chips}</div>${dots}</div>`;
   }).join('');
   return `<section class="box ev-cal"><div class="ev-mnav">
       <button type="button" class="icon-btn" data-mv="-1" aria-label="${te('ev.prev')}" title="${te('ev.prev')}">${SV.prev}</button>
-      <h2><span class="ml">${esc(fMonth(V.m))}</span><span class="ms">${esc(F({ month: 'short', year: 'numeric' }).format(V.m))}</span></h2>
+      <h2><span class="ml">${esc(fMonth(st.m))}</span><span class="ms">${esc(F({ month: 'short', year: 'numeric' }).format(st.m))}</span></h2>
       <button type="button" class="icon-btn" data-mv="1" aria-label="${te('ev.next')}" title="${te('ev.next')}">${SV.next}</button>
       <button type="button" class="btn sm ghost" data-mv="0">${te('ev.today')}</button></div>
-    <div class="ev-grid" role="grid" aria-label="${esc(fMonth(V.m))}">${wd.map(x => `<span class="ev-wd" aria-hidden="true">${esc(x)}</span>`).join('')}${cells}</div></section>`;
+    <div class="ev-grid" role="grid" aria-label="${esc(fMonth(st.m))}">${wd.map(x => `<span class="ev-wd" aria-hidden="true">${esc(x)}</span>`).join('')}${cells}</div>${home ? `<p class="mq-leg">${shown().map(g => `<span class="g-${g}"><i></i>${esc(gname(g))}</span>`).join('')}</p>` : ''}</section>`;
 }
 
 // liste à côté du mois : le jour choisi, sinon les prochains évènements
@@ -317,18 +367,18 @@ function listHead() {
 }
 function dayList(up) {
   let list = up;
-  if (V.sel) { const a = new Date(V.sel + 'T00:00').getTime(); list = occs(a, addDays(a, 1) - 1).filter(o => dkey(o.s) === V.sel); }
+  if (V.sel) { const a = new Date(V.sel + 'T00:00').getTime(); list = occs(a, addDays(a, 1) - 1, V.g).filter(o => dkey(o.s) === V.sel); }
   else list = up.slice(0, 8);
-  if (!list.length) return `<p class="empty">${te(V.sel ? 'ev.noneDay' : 'ev.noneUp')}</p>${V.sel ? '' : addCta()}`;
+  if (!list.length) return `<p class="empty">${te(V.sel ? 'ev.noneDay' : 'ev.noneUp')}</p>${V.sel || !canAdd(V.g) ? '' : addCta()}`;
   return `<div class="ev-rows">${list.map(o => row(o)).join('')}</div>`;
 }
 const addCta = () => `<button type="button" class="btn brass ev-cta" data-new>${SV.plus}<span>${te('ev.new')}</span></button>`;
-// une ligne : type dans une case, titre, jour et heure, lieu, intéressés ; compte à rebours à droite
+// une ligne : type dans une case à la couleur du jeu, titre, jour et heure, lieu, jeu, intéressés ; compte à rebours à droite
 function row(o, day = !V.sel) {
-  const e = o.e, k = kindOf(e), sub = [day ? relDay(o.s, false) + ' · ' + fTime(o.s) : timeRange(o), e.place].filter(Boolean).join(' · ');
-  return `<button type="button" class="ev-row k-${k}${e.status === 'cancelled' ? ' cx' : ''}${isTmp(e.id) ? ' tmp' : ''}" data-ev="${esc(e.id)}" data-s="${o.s}">
+  const e = o.e, k = kindOf(e), g = gameOf(e), sub = [day ? relDay(o.s, false) + ' · ' + fTime(o.s) : timeRange(o), e.place].filter(Boolean).join(' · ');
+  return `<button type="button" class="ev-row g-${g}${e.status === 'cancelled' ? ' cx' : ''}${isTmp(e.id) ? ' tmp' : ''}" data-ev="${esc(e.id)}" data-s="${o.s}">
     <span class="ev-ic">${KI[k]}</span><span class="ev-rn"><b>${esc(e.title)}</b><small>${esc(sub)}</small>
-    <small class="ev-rm">${e.src === 'discord' ? `<em class="ev-src">${SV.chat}Discord</em>` : `<em class="ev-src site">${te('ev.src.site')}</em>`}${e.count ? `<em>${SV.people}${esc(String(e.count))}</em>` : ''}${o.rep || e.rec ? `<em>${SV.rep}${te('ev.repShort')}</em>` : ''}</small></span>
+    <small class="ev-rm"><em class="ev-gm"><i></i>${esc(gshort(g))}</em>${e.src === 'discord' ? `<em class="ev-src">${SV.chat}Discord</em>` : `<em class="ev-src site">${te('ev.src.site')}</em>`}${e.count ? `<em>${SV.people}${esc(String(e.count))}</em>` : ''}${o.rep || e.rec ? `<em>${SV.rep}${te('ev.repShort')}</em>` : ''}</small></span>
     ${cdPill(o)}</button>`;
 }
 
@@ -346,6 +396,8 @@ function onClick(e) {
     render(); return;
   }
   if (t0.closest('[data-unsel]')) { V.sel = ''; render(); return; }
+  const gb = t0.closest('[data-g]');
+  if (gb) { V.g = V.g === gb.dataset.g ? '' : gb.dataset.g; render(); const x = $(`[data-g="${gb.dataset.g}"]`, ui.el); if (x) x.focus({ preventScroll: true }); return; }
   if (t0.closest('[data-new]')) { create(); return; }
   if (t0.closest('[data-sync]')) { syncNow(); return; }
   const day = t0.closest('[data-day]');
@@ -361,7 +413,7 @@ function onKey(e) {
 function pickDay(k) {
   V.sel = V.sel === k ? '' : k;
   const d = new Date(k + 'T12:00');
-  if (d.getMonth() !== new Date(V.m).getMonth()) V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  if (d.getMonth() !== new Date(V.m).getMonth()) V.m = month1(d.getTime());
   render();
   const L = $('.ev-list', ui.el);
   if (L && window.innerWidth <= 1100) L.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -378,7 +430,7 @@ async function syncNow() {
 }
 
 /* ---------- fenêtres ---------- */
-function modal(html, cls = '', sticky = false) {
+export function modal(html, cls = '', sticky = false) {
   const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
   const w = document.createElement('div');
   w.className = 'modal';
@@ -392,31 +444,31 @@ function modal(html, cls = '', sticky = false) {
   w.addEventListener('click', e => { if ((e.target === w && !sticky) || e.target.closest('[data-close]')) api.close(); });
   return api;
 }
-const mhead = (title, attr = 'data-close') => `<div class="sk-mh"><h3>${title}</h3><button type="button" class="icon-btn" ${attr} aria-label="${te('sk.close')}">${SV.close}</button></div>`;
+export const mhead = (title, attr = 'data-close') => `<div class="sk-mh"><h3>${title}</h3><button type="button" class="icon-btn" ${attr} aria-label="${te('sk.close')}">${SV.close}</button></div>`;
 // description : texte, liens https cliquables, **gras**, dates Discord <t:…> dans le fuseau de la personne
-function richText(s) {
+export function richText(s) {
   return esc(s).replace(/&lt;t:(\d+)(?::(\w))?&gt;/g, (m, n, f) => { const ms = +n * 1000; return `<time>${esc(f === 'R' ? agoText(ms) : f === 't' || f === 'T' ? fTime(ms) : fDay(ms) + ' · ' + fTime(ms))}</time>`; })
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/https:\/\/[^\s<>"']+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 }
 // description en texte simple (fichier .ics) : dates Discord lisibles, sans **
 const plain = s => String(s || '').replace(/<t:(\d+)(?::\w)?>/g, (m, n) => fDayShort(+n * 1000) + ' ' + fTime(+n * 1000)).replace(/\*\*([^*]+)\*\*/g, '$1');
-const canEdit = e => e.src === 'site' && !isTmp(e.id) && (e.mine || (ctx.isAdmin && ctx.isAdmin()));
+const canEdit = e => e.src === 'site' && !isTmp(e.id) && (e.edit ?? (e.mine || ctx.isAdmin()));   // edit : calculé par le script (auteur, admin du jeu ou du site)
 const repText = R => { const f = Number(R.f), i = Math.max(1, Number(R.i) || 1); return f === 2 && i > 1 ? t('ev.rep.w2', { n: i }) : t('ev.rep.' + (['y', 'm', 'w', 'd'][f] || 'w')); };
 
 // fiche d'un évènement (une de ses dates s'il se répète)
 function detail(id, s, fromBar = false) {
   const e = find(id); if (!e) { ctx.toast(t('ev.notFound'), 'err'); return; }
-  const o = { e, s: s || e.start, x: e.end > e.start ? (s || e.start) + (e.end - e.start) : 0, rep: !!s && s !== e.start }, k = kindOf(e);
-  const z = zone(), st = stateOf(o);
+  const o = { e, s: s || e.start, x: e.end > e.start ? (s || e.start) + (e.end - e.start) : 0, rep: !!s && s !== e.start }, k = kindOf(e), g = gameOf(e);
+  const z = zone(), st = stateOf(o), pick = e.src === 'discord' && DATA.site;
   const by = e.src === 'discord' ? (e.by ? t('ev.byDiscord', { who: e.by }) : t('ev.byDiscord0')) : t('ev.bySite', { who: e.by || '?' });
   const also = fromBar ? barList().filter(a => a.e.id !== id || a.s !== o.s) : [];
   const acts = [];
   if (st !== 'cancelled') acts.push(`<button type="button" class="btn ghost" data-ics>${SV.cal}<span>${te('ev.ics')}</span></button>`);
   if (e.url) acts.push(`<a class="btn ${e.src === 'discord' ? 'dsc' : 'ghost'}" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${SV.ext}<span>${te(e.src === 'discord' ? 'ev.openDiscord' : 'ev.openLink')}</span></a>`);
   if (canEdit(e)) { acts.push(`<button type="button" class="btn ghost" data-del>${SV.trash}<span>${te('ev.del')}</span></button>`); acts.push(`<button type="button" class="btn brass" data-edit>${SV.pencil}<span>${te('ev.edit')}</span></button>`); }
-  const m = modal(`<div class="ev-mh k-${k}${e.status === 'cancelled' ? ' cx' : ''}">
-      <div class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span><span class="td-ty ev-dsc">${e.src === 'discord' ? SV.chat + 'Discord' : te('ev.src.site')}</span>${cdPill(o, 'on-card')}
+  const m = modal(`<div class="ev-mh g-${g}${e.status === 'cancelled' ? ' cx' : ''}">
+      <div class="ev-ct"><span class="td-ty">${GI[g]}${esc(gname(g))}</span><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span><span class="td-ty ev-dsc">${e.src === 'discord' ? SV.chat + 'Discord' : te('ev.src.site')}</span>${cdPill(o, 'on-card')}
         <button type="button" class="icon-btn ev-x" data-close aria-label="${te('sk.close')}">${SV.close}</button></div>
       <h3>${esc(e.title)}</h3>
       <p class="ev-cl">${SV.clock}<span><b>${esc(relDay(o.s))}</b> · ${esc(timeRange(o))}${z ? ` <small>· ${esc(t('ev.tz', { z }))}</small>` : ''}</span></p></div>
@@ -425,7 +477,8 @@ function detail(id, s, fromBar = false) {
       ${e.place ? `<li>${e.voice ? SV.voice : SV.pin}<span>${e.voice && e.chanUrl ? `<a href="${esc(e.chanUrl)}" target="_blank" rel="noopener noreferrer">${esc(e.place)}</a> <small>${te('ev.voice')}</small>` : esc(e.place)}</span></li>` : ''}
       ${e.src === 'discord' ? `<li title="${te('ev.interestedT')}">${SV.people}<span>${esc(countText(e.count || 0))} <small>${te('ev.onDiscord')}</small></span></li>` : ''}
       ${e.rec ? `<li>${SV.rep}<span>${esc(repText(e.rec))} <small>${te('ev.repT')}</small></span></li>` : ''}
-      <li>${SV.user}<span>${esc(by)}</span></li></ul>
+      <li>${SV.user}<span>${esc(by)}</span></li>
+      ${pick ? `<li class="ev-pg">${GI[g]}<label><span>${te('ev.gamePick')}</span><select data-game>${gameOpts(g)}</select></label></li>` : ''}</ul>
     ${e.desc ? `<div class="ev-desc">${richText(e.desc)}</div>` : ''}
     ${acts.length ? `<div class="macts ev-acts">${acts.join('')}</div>` : ''}
     ${also.length ? `<div class="ev-also"><h4>${te('ev.also')}</h4><div class="ev-rows">${also.map(a => row(a, true)).join('')}</div></div>` : ''}`, 'ev-m');
@@ -436,7 +489,14 @@ function detail(id, s, fromBar = false) {
     else if (ev.target.closest('[data-edit]')) { m.close(); form(e); }
     else if (ev.target.closest('[data-del]')) { m.close(); remove(e.id); }
   });
+  if (pick) $('[data-game]', m.w).addEventListener('change', async c => {
+    const v = c.target.value; c.target.disabled = true;
+    try { upsert(await call('eventGame', { id: e.id, game: v })); m.close(); ctx.toast(t('ev.ok.game', { g: gname(v) })); changed(); detail(e.id, o.s, fromBar); }
+    catch (x) { c.target.disabled = false; c.target.value = g; ctx.toast(errText(x), 'err'); }
+  });
 }
+// choix du jeu : toute la guilde, puis les jeux (L : seulement ceux-là)
+const gameOpts = (g, L = ['guilde', ...GAMES]) => L.map(x => `<option value="${x}"${x === g ? ' selected' : ''}>${esc(gname(x))}</option>`).join('');
 
 // fichier .ics : Google Agenda, Outlook, calendrier du téléphone
 function ics(o) {
@@ -459,22 +519,26 @@ function ics(o) {
 }
 
 /* ---------- ajouter ou modifier un évènement du site ---------- */
-export function create(day) {
+export function create(day, game) {
   const base = day ? new Date(day + 'T21:00').getTime() : 0;
   const n = now(), d = new Date(n); d.setHours(21, 0, 0, 0);
   let s = base || d.getTime();
   if (s < n + 30 * 6e4) s = addDays(s, 1);
-  form(null, s);
+  form(null, s, game || V.g);
 }
-function form(e, s0) {
+function form(e, s0, g0) {
   if (!DATA) return;
-  const st = e ? { id: e.id, title: e.title, kind: kindOf(e), start: e.start, end: e.end, place: e.place, link: e.url || '', desc: e.desc }
-    : { id: '', title: '', kind: 'op', start: s0, end: 0, place: '', link: '', desc: '' };
+  // jeux proposés : ceux où la personne peut ajouter (toute la guilde : admins du site) ; un évènement garde toujours le sien
+  const can = ['guilde', ...GAMES].filter(g => DATA.can.includes(g) || (e && gameOf(e) === g));
+  if (!can.length) return;
+  const st = e ? { id: e.id, title: e.title, kind: kindOf(e), game: gameOf(e), start: e.start, end: e.end, place: e.place, link: e.url || '', desc: e.desc }
+    : { id: '', title: '', kind: g0 && g0 !== 'foxhole' ? 'other' : 'op', game: can.includes(g0) ? g0 : can.includes('foxhole') ? 'foxhole' : can[0], start: s0, end: 0, place: '', link: '', desc: '' };
   let dirty = false;
   const z = zone();
   const m = modal(`${mhead(te(st.id ? 'ev.editT' : 'ev.newT'), 'data-fx')}
     <form class="ev-f" id="evf" autocomplete="off" novalidate>
-      <label class="field ev-wide"><span>${te('ev.titleL')}</span><input name="title" maxlength="100" required value="${esc(st.title)}" placeholder="${te('ev.titleP')}"></label>
+      <label class="field${can.length > 1 ? '' : ' ev-wide'}"><span>${te('ev.titleL')}</span><input name="title" maxlength="100" required value="${esc(st.title)}" placeholder="${te('ev.titleP')}"></label>
+      ${can.length > 1 ? `<label class="field"><span>${te('ev.gameL')}</span><select name="game">${gameOpts(st.game, can)}</select></label>` : ''}
       <div class="field ev-wide"><span>${te('ev.kindL')}</span><div class="ev-kinds" role="radiogroup" aria-label="${te('ev.kindL')}">${KINDS.map(k => `<button type="button" role="radio" class="k-${k}${k === st.kind ? ' on' : ''}" aria-checked="${k === st.kind}" data-k="${k}"><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</button>`).join('')}</div></div>
       <label class="field"><span>${te('ev.startL')}</span><input type="datetime-local" name="start" required step="300"><small class="fo-hint" id="evsh" aria-live="polite"></small></label>
       <label class="field"><span>${te('ev.endL')}</span><input type="datetime-local" name="end" step="300"><small class="fo-hint">${te('ev.endT')}</small></label>
@@ -506,7 +570,7 @@ function form(e, s0) {
     }
   });
   $('#evsave', m.w).addEventListener('click', () => {
-    const v = { id: st.id, title: f.title.value.trim(), kind: st.kind, start: fromLocal(f.start.value), end: f.end.value ? fromLocal(f.end.value) : 0, place: f.place.value.trim(), link: f.link.value.trim(), desc: f.desc.value.trim() };
+    const v = { id: st.id, title: f.title.value.trim(), kind: st.kind, game: f.game ? f.game.value : st.game, start: fromLocal(f.start.value), end: f.end.value ? fromLocal(f.end.value) : 0, place: f.place.value.trim(), link: f.link.value.trim(), desc: f.desc.value.trim() };
     const bad = (msg, el) => { ctx.toast(msg, 'err'); if (el) el.focus(); };
     if (v.title.length < 2) return bad(t('ev.needTitle'), f.title);
     if (!Number.isFinite(v.start)) return bad(t('ev.needStart'), f.start);
@@ -520,22 +584,22 @@ function form(e, s0) {
 // envoi : l'évènement s'affiche tout de suite (identifiant provisoire « tmp… »), puis la réponse du script le remplace ;
 // s'il refuse, il est retiré (ou remis comme avant) et la fenêtre se rouvre avec ce qui avait été saisi
 async function send(v) {
-  const payload = { id: v.id || undefined, title: v.title, kind: v.kind, start: v.start, end: v.end, place: v.place, link: v.link, desc: v.desc };
+  const payload = { id: v.id || undefined, title: v.title, kind: v.kind, game: v.game, start: v.start, end: v.end, place: v.place, link: v.link, desc: v.desc };
   const at = now(), cur = v.id ? find(v.id) : null;
-  const next = cur ? { ...cur, title: v.title, kind: v.kind, start: v.start, end: v.end, place: v.place, url: v.link, desc: v.desc, updatedAt: at }
-    : { id: 'tmp' + at.toString(36), src: 'site', title: v.title, desc: v.desc, kind: v.kind, start: v.start, end: v.end, place: v.place, voice: false, status: 'scheduled', count: null, img: '', rec: null, url: v.link, chanUrl: '', by: (ctx.me && ctx.me()) || '?', mine: true, createdAt: at, updatedAt: at };
+  const next = cur ? { ...cur, title: v.title, kind: v.kind, game: v.game, start: v.start, end: v.end, place: v.place, url: v.link, desc: v.desc, updatedAt: at }
+    : { id: 'tmp' + at.toString(36), src: 'site', title: v.title, desc: v.desc, kind: v.kind, game: v.game, start: v.start, end: v.end, place: v.place, voice: false, status: 'scheduled', count: null, img: '', rec: null, url: v.link, chanUrl: '', by: (ctx.me && ctx.me()) || '?', mine: true, createdAt: at, updatedAt: at };
   upsert(next); begin();
-  const d = new Date(v.start); V.m = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  V.m = month1(v.start); if (V.g && V.g !== v.game) V.g = '';
   ctx.toast(t(cur ? 'ev.ok.saved' : 'ev.ok.added'));
-  if (ui) changed(); else { if (ctx.onData) ctx.onData(); location.hash = '#/evenements'; }
+  if (ui || cur || location.hash === ghref(v.game)) changed(); else { if (ctx.onData) ctx.onData(); location.hash = '#/evenements'; }   // modifié depuis un accueil, ou ajouté depuis celui de son jeu : on y reste
   try {
     const r = await call('eventSave', payload);
     if (find(next.id) === next) { if (!cur) DATA.events = DATA.events.filter(a => a.id !== next.id); upsert(r); }
   } catch (x) {
     if (find(next.id) === next) { if (cur) upsert(cur); else DATA.events = DATA.events.filter(a => a.id !== next.id); }
     ctx.toast(errText(x), 'err');
-    form(cur || null, v.start);
-    const f = $('#evf'); if (f) { f.title.value = v.title; f.place.value = v.place; f.link.value = v.link; f.desc.value = v.desc; if (v.end) f.end.value = toLocal(v.end); f.start.value = toLocal(v.start); }
+    form(cur || null, v.start, v.game);
+    const f = $('#evf'); if (f) { if (f.game) f.game.value = v.game; f.title.value = v.title; f.place.value = v.place; f.link.value = v.link; f.desc.value = v.desc; if (v.end) f.end.value = toLocal(v.end); f.start.value = toLocal(v.start); }
   } finally { end(); changed(); }
 }
 async function remove(id) {
