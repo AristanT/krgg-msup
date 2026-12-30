@@ -29,7 +29,7 @@ const AILLEURS = [['chat', 'Discord', DISCORD], ['book', 'Wiki', 'https://krgg.w
   ['cam', 'Instagram', 'https://www.instagram.com/joinkrggcom/'], ['note', 'TikTok', 'https://www.tiktok.com/@joinkrgg.com']];
 const MEMBRES_DC = 2100;       // membres du serveur Discord (2 173 le 30/12/2026), arrondi en dessous
 const NEUF = 5 * 60e3;         // réponse du script gardée 5 min avant d'être relue
-const MB_N = 24;               // membres d'un jeu affichés avant « Voir les N membres »
+const MB_N = 12;               // membres d'un jeu affichés avant « Voir les N membres »
 
 // fonctions de l'app : toast, ask, errText, demoBar, avatarHTML, rankHTML, rcol, ago, me ; setUser : compte relu ; redraw : accueil affiché redessiné ;
 // moi : relit mon compte ; onAsk : annonces ou demandes reçues ; done : demande de grade Foxhole traitée
@@ -59,7 +59,7 @@ export function prime() { const o = snap.get('guilde'); if (o && !D.g) D.g = o.d
 export function load(force) {
   if (D.q) return D.q;
   if (!force && Date.now() - D.at < NEUF) return Promise.resolve(D.g);
-  D.q = call('guilde').then(d => { D.g = d; D.at = Date.now(); snap.set('guilde', d); ctx.onAsk(d); return d; }).finally(() => { D.q = null; });
+  D.q = call('guilde').then(d => { D.g = d; D.at = Date.now(); snap.set('guilde', d); ctx.onAsk(d); onglets(); return d; }).finally(() => { D.q = null; });
   return D.q;
 }
 export const loadedAt = () => D.at;
@@ -68,9 +68,9 @@ export const asks = g => { const a = (D.g && D.g.ask) || {}; return g ? a[g] || 
 // nombres reçus par une page admin : les mêmes dans le menu et les onglets
 function ask(a) {
   if (!a) return;
-  D.g = { ...(D.g || { ann: null }), ask: a }; ctx.onAsk();
-  const el = $('.ad-tabs'); if (el && P) el.outerHTML = tabs(P.k === 'site' ? '' : P.g);
+  D.g = { ...(D.g || { ann: null }), ask: a }; ctx.onAsk(); onglets();
 }
+function onglets() { const el = $('.ad-tabs'); if (el && P) el.outerHTML = tabs(P.k === 'site' ? '' : P.g); }
 // demande traitée : une de moins
 export function traite(g) { const a = { ...((D.g && D.g.ask) || {}) }; if (a[g]) a[g]--; ask(a); }
 function loadJeu(g) {

@@ -2921,9 +2921,11 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .nfox.in>.nrow>a{color:var(--text)}
 .nfox.in>.nrow>a>svg{color:var(--accent)}
 .nfox:not(.closed)>.nrow .ntog svg{transform:rotate(180deg)}
-.nfb{display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 12px}
+.nfb{display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 10px}
 .nfox.closed>.nfb{display:none}
 .nfb .gh{height:36px;font-size:13.5px}
+.nfb .gb a.nchild{padding-left:38px}   /* tout est décalé de 10 px sous Foxhole : les noms d'hexagones et de villes gardent leur largeur */
+.nfb .gb a.nchild2{padding-left:54px}
 .fbtn{position:relative}
 .fbtn .ncount{position:absolute;top:-3px;right:-3px;min-width:16px;padding:0 4px;background:var(--accent);color:var(--ink);font-size:10px;line-height:16px}
 .shell:not(.open) :is(.nlab,.nlk){display:none}
