@@ -116,7 +116,7 @@ const engine = async (name, level) => (await as('/logi', 'erCreate', { name, fue
 
 const CAS = {
   async 'onglet oublié en arrière-plan'(N) {
-    const a = await tunnel('Tunnel nord', 600), b = await tunnel('Tunnel sud', 900), vieux = await N.tab('#/');
+    const a = await tunnel('Tunnel nord', 600), b = await tunnel('Tunnel sud', 900), vieux = await N.tab('#/foxhole');
     await N.fetes('première visite, un tunnel déjà en or', 0);
     await N.voir(vieux, false);
     await N.tab('#/carte');
@@ -124,11 +124,11 @@ const CAS = {
     await N.run(7);
     await N.fetes('2 tunnels passent en or, 7 min', 1);
     await N.voir(vieux, true); await N.run(2);
-    await N.tab('#/'); await N.run(1);
+    await N.tab('#/foxhole'); await N.run(1);
     await N.fetes("retour sur l'onglet oublié, puis un onglet de plus", 0);
   },
   async 'deux fenêtres côte à côte, dont une hors ligne'(N) {
-    const a = await tunnel('Tunnel est', 600), b = await tunnel('Tunnel ouest', 600), p = await N.tab('#/');
+    const a = await tunnel('Tunnel est', 600), b = await tunnel('Tunnel ouest', 600), p = await N.tab('#/foxhole');
     await N.run(0.25);
     await N.tab('#/carte');
     await msup(a, 9600);
@@ -141,7 +141,7 @@ const CAS = {
   },
   async 'faute de frappe'(N) {
     const a = await tunnel('Tunnel du pont', 600);
-    await N.tab('#/');
+    await N.tab('#/foxhole');
     await msup(a, 9600); await N.run(1);
     await N.fetes('tunnel en or', 1);
     await msup(a, 96); await N.run(3);
@@ -152,7 +152,7 @@ const CAS = {
     await N.fetes('repassé sous les 10 jours pendant 7 min', 1);
   },
   async 'onglet caché au bon moment'(N) {
-    const a = await tunnel('Tunnel du lac', 600), p = await N.tab('#/');
+    const a = await tunnel('Tunnel du lac', 600), p = await N.tab('#/foxhole');
     await N.voir(p, false);
     await msup(a, 9600); await N.run(6);
     await N.fetes("tunnel en or pendant qu'aucun onglet n'est à l'écran", 0);

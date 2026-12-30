@@ -1,5 +1,5 @@
 // Jeux de la guilde : ordre, noms, couleur (css/app.css, .g-<id>), icône et adresse de la page. Une seule liste pour l'accueil, le menu,
-// les évènements et les pages admin. Mêmes identifiants et même ordre que JEUX dans Code.gs ; images : img/jeux/<id>.jpg (bannières du wiki).
+// les évènements et les pages admin. Mêmes identifiants et même ordre que JEUX dans Code.gs ; images : img/jeux/<id>.webp (bannières du wiki ; image changée : nouveau nom de cache JEUX dans sw.js).
 import { t } from './i18n.js';
 
 const sv = d => `<svg viewBox="0 0 24 24">${d}</svg>`;
@@ -32,7 +32,7 @@ export const gid = g => (G[g] ? g : 'guilde');
 export const gname = g => (G[g] ? G[g].n : t('jx.guilde'));
 export const gshort = g => (G[g] ? G[g].k || G[g].n : t('jx.guildeS'));
 export const gsub = g => (g === 'foxhole' ? t('jx.foxSub') : (G[g] && G[g].s) || '');
-export const gimg = g => `img/jeux/${g}.jpg`;
+export const gimg = g => `img/jeux/${g}.webp`;
 export const ghref = g => '#/' + G[g].u;
 export const gadmin = g => '#/admin/' + G[g].u;
 // jeu d'une adresse (#/wow, #/star-citizen…)

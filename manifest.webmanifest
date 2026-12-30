@@ -1,7 +1,7 @@
 {
   "name": "KRGG HOME",
   "short_name": "KRGG HOME",
-  "description": "Suivi des MSUP du régiment KRGG sur la carte de Foxhole.",
+  "description": "Le site de la guilde KRGG : tous nos jeux, les évènements, les annonces et le mot du jour.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

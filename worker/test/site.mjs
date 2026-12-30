@@ -120,7 +120,7 @@ await both('mira', 'orderSave', { lines: [{ key: 'Shovel:c', n: 3 }], due: T0 + 
 
 /* ---------- pages comparées ---------- */
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-const PAGES = ['#/stock', '#/stock/liste', '#/stock/stats', '#/stock/deadlands', '#/todo', '#/commandes', '#/'];
+const PAGES = ['#/stock', '#/stock/liste', '#/stock/stats', '#/stock/deadlands', '#/todo', '#/commandes', '#/foxhole'];
 async function visit(port, user, lang, vp, tag, act, pages = PAGES) {
   const ctx = await browser.newContext({ viewport: vp, serviceWorkers: 'block', locale: 'fr-FR', timezoneId: 'Europe/Paris' });
   await ctx.addInitScript(([s, l]) => { localStorage.setItem('krgg.session', s); localStorage.setItem('krgg.lang', l); }, [USERS[user][0], lang]);
@@ -310,7 +310,7 @@ evSet([]);
 /* ---------- page Admin : étiquettes Propriétaire et GAME MASTER à côté du nom ---------- */
 for (const [lang, vp, name, own] of [['fr', { width: 1440, height: 900 }, 'FR PC', 'Propriétaire'], ['en', { width: 390, height: 844 }, 'EN téléphone', 'Owner'], ['zh', { width: 390, height: 844 }, '中文 téléphone', '所有者']]) {
   await visit(p3, 'mira', lang, vp, 'admin-' + lang, async (page, calls, errors) => {
-    await page.goto(`http://127.0.0.1:${p3}/#/admin`);
+    await page.goto(`http://127.0.0.1:${p3}/#/admin/foxhole`);
     const rows = page.locator('#adm .ledger tr:has(.mrow)');
     await rows.first().waitFor({ timeout: 5000 });
     await page.waitForLoadState('networkidle');

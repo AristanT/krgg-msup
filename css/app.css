@@ -118,7 +118,7 @@ a.fbtn.on{background:var(--panel3);color:var(--accent)}
 .lgpop button:not(.on):hover{color:var(--accent-hi)}
 .avatar{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:999px;background:var(--panel3);color:var(--accent);font:700 15px var(--f-body)}
 .langs{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--panel)}
-.langs button{flex:1;height:30px;min-width:40px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--text2);cursor:pointer;font:600 12px var(--f-body)}
+.langs button{flex:1;height:30px;min-width:40px;padding:0 10px;border:0;border-radius:999px;background:none;color:var(--text2);cursor:pointer;font:600 12px var(--f-body);white-space:nowrap}
 .langs button.on{background:var(--panel3);color:var(--text)}
 .langs button:not(.on):hover{color:var(--accent-hi)}
 .shell:not(.open) .rail{margin:16px 0 16px 16px;width:70px;padding:12px 0;align-items:center;border:1px solid var(--line);border-radius:22px;background:var(--glass);box-shadow:var(--shadow);backdrop-filter:blur(12px)}
@@ -2948,7 +2948,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 /* bas du menu, hors de Foxhole : le Discord de la guilde */
 .warcard .wc-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
 .warcard .wc-h svg{width:20px;height:20px}
-.warcard b.mq-dn{font-size:25px;line-height:1.1}
+.warcard b.mq-dn{font-size:23px;line-height:1.15}
 
 /* ---------- accueil de la guilde et accueil de chaque jeu (js/guilde.js) ; data-p : morceau redessiné seul, sans boîte à lui ---------- */
 .mq{display:grid;gap:18px;align-content:start}
