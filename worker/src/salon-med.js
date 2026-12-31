@@ -13,8 +13,9 @@
 // Annonce : message simple d'abord (les mentions préviennent les joueurs et la notification du téléphone n'est pas vide, voir
 // salon-order.js), transformé juste après en message en boîte avec les icônes. Rien n'est écrit sur les fiches si Discord refuse le premier
 // message ; la suite d'une longue annonce est terminée par le Cron si Discord ralentit.
-// Table meta : med:voix (présents, 20 s), med:v:<jeton> (choix en cours de /setmédailles vocal), med:salons (salons où le bot peut écrire),
-// med:salon (dernier salon choisi), med:job (annonce à finir), med:lock, med:gate (dernier essai de la gateway, visible dans /ping).
+// Table meta : med:voix (présents, 20 s) et med:v:<jeton> (choix en cours de /setmédailles vocal, 30 min), effacés ensuite par le Cron ;
+// med:salons (salons où le bot peut écrire), med:salon (dernier salon choisi), med:job (annonce à finir), med:lock, med:gate (dernier essai
+// de la gateway, visible dans /ping).
 
 import MED from '../../data/medailles.json' with { type: 'json' };
 import { LI, NO_RANK, MAX_REASON, MAX_TO, MAX_MSG, ANN, clean, own, short, canGive, annName, annLines } from '../../js/medcalc.js';
@@ -443,6 +444,8 @@ export async function medCron(env, now, run) {
   if (!actif(env)) return false;
   await schemaMed(env);
   const m = await metaGet(env, ['med:job', 'med:gate']);
+  // présents d'un salon vocal et choix en cours : effacés dès qu'ils ne servent plus
+  await db(env).prepare("DELETE FROM meta WHERE (k = 'med:voix' AND at < ?1) OR (k LIKE 'med:v:%' AND at < ?2)").bind(now - VOIX_MS, now - CHOIX_MS).run();
   if (m['med:job']) {
     const tok = await lock(env, now, 'med:lock');
     if (!tok) return false;
