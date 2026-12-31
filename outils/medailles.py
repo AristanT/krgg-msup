@@ -3,11 +3,11 @@
 
 Liste des médailles : data/medailles.json (k : 0 carte, 1 étoile ; x : place dans la planche). Pour en ajouter une : déposer son icône,
 ajouter sa ligne à la fin (x : place suivante de sa planche), relancer ce script, puis augmenter V ici et TUILES dans
-worker/src/medailles.js (les images de /médailles sont gardées pour toujours par Discord sous leur adresse).
+worker/src/med-image.js (les images de /médailles sont gardées pour toujours par Discord sous leur adresse).
 
   img/medailles/cartes.webp, etoiles.webp   planches du site (cases de 100 x 150 et 150 x 150)
   img/bot/med-<id>.png                      emojis du bot (96 x 96), créés sur Discord par krgg-api ; pas pour les médailles de service
-  img/medailles/tuiles.bin                  morceaux JPEG de l'image de /médailles, assemblés par krgg-api (worker/src/medailles.js)
+  img/medailles/tuiles.bin                  morceaux JPEG de l'image de /médailles, assemblés par krgg-api (worker/src/med-image.js)
 
 L'image de /médailles change avec chaque joueur, et l'offre gratuite de Cloudflare laisse 10 ms de calcul : krgg-api ne dessine donc rien.
 Chaque médaille est encodée ici en JPEG avec une marque de reprise (RST) tous les PAS blocs : après une marque, l'encodage repart de zéro,
