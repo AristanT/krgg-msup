@@ -443,7 +443,7 @@ export async function annoncer(env, who, p, now) {
 export async function medCron(env, now, run) {
   if (!actif(env)) return false;
   await schemaMed(env);
-  const m = await metaGet(env, ['med:job', 'med:gate']);
+  const m = await metaGet(env, ['med:job', 'med:gate', 'med:sync']);
   // présents d'un salon vocal et choix en cours : effacés dès qu'ils ne servent plus
   await db(env).prepare("DELETE FROM meta WHERE (k = 'med:voix' AND at < ?1) OR (k LIKE 'med:v:%' AND at < ?2)").bind(now - VOIX_MS, now - CHOIX_MS).run();
   if (m['med:job']) {
@@ -452,7 +452,8 @@ export async function medCron(env, now, run) {
     try { await finir(env, run, JSON.parse(m['med:job'].v), now); } finally { await unlock(env, 'med:lock', tok).catch(() => null); }
     return true;
   }
-  if (Math.floor(now / 3e5) % 2) return false;                                   // un passage sur deux : les salons ne prennent pas de retard
+  // un passage sur deux : les salons ne prennent pas de retard ; la toute première lecture des membres, elle, se fait d'une traite
+  if (obj((m['med:sync'] || {}).v).at && Math.floor(now / 3e5) % 2) return false;
   const g = m['med:gate'];
   // liste des salons vocaux : essayée une fois pour rien, pour savoir qu'elle marche avant le premier /setmédailles vocal
   if (!g || (!obj(g.v).ok && now - g.at > GATE_MS)) { await presents(env, run, now).catch(e => console.error('salons vocaux : ' + e)); return true; }
