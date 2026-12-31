@@ -1,4 +1,4 @@
-// KRGG HOME - relais Discord et commandes /stock, /tech, /home et /wiki (Cloudflare Worker « krgg-relais », offre gratuite).
+// KRGG HOME - relais Discord et commandes /stock, /tech, /home, /wiki, /médailles et /setmédailles (Cloudflare Worker « krgg-relais », offre gratuite).
 //
 // 1. Relais du script Google (adresse du Worker + ?p=…) : Discord refuse parfois le bot appelé depuis Apps Script (403, code 40333).
 //    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles, emojis), clé X-KRGG-Key obligatoire.
@@ -23,6 +23,10 @@
 //    Même chose pour les salons des Engine Rooms (skr:er:…) et des todolists (skr:td:…, sku:td:…). Todolists, fenêtres de saisie
 //    (custom_id skm:…, relais 4) : le bouton demande la fenêtre à krgg-api et la renvoie telle quelle à Discord (réponse type 9,
 //    sous 3 s) ; la saisie envoyée (type 5) est transmise comme un clic (« réfléchit… » privé, puis réponse de krgg-api).
+// 5. Médailles Foxhole (relais 5, 31/12/2026) : /médailles (tout le serveur) et /setmédailles (officiers) sont tenues par krgg-api
+//    (worker/src/salon-med.js) : commande, suggestions pendant la frappe et boutons lui sont transmis comme les clics du point 4.
+//    Commandes ajoutées sur le serveur : ouvrir une fois l'adresse du Worker suivie de /interactions après avoir déployé ce fichier (elle
+//    enregistre celles qui manquent et dit ce qui reste à faire), sans relancer botSetup().
 //
 // Installation du relais (déjà faite le 14/12/2026) : Workers & Pages > krgg-relais > Modifier le code > tout remplacer par ce fichier > Déployer.
 // Variables et secrets du Worker (Paramètres > Variables et secrets ; « Secret » pour les valeurs secrètes) :
@@ -33,7 +37,7 @@
 //    CF_API_TOKEN       (secret)    jeton Cloudflare avec la permission « Browser Rendering - Edit » (pour l'image du stock)
 // Liaison (Paramètres > Liaisons > Ajouter > Liaison de service) : LOGI -> krgg-api, pour les clics du salon des stockpiles (point 4).
 // Puis portail Discord > KRGG HOME > General Information > Interactions Endpoint URL : https://krgg-relais.<compte>.workers.dev/interactions
-// Puis Apps Script : lancer botSetup() (enregistre /stock, /tech, /home et /wiki, vérifie le tout ; journal ligne par ligne).
+// Puis Apps Script : lancer botSetup() (enregistre toutes les commandes, vérifie le tout ; journal ligne par ligne).
 // Offre gratuite : 10 ms de calcul par requête (l'attente du réseau ne compte pas), Browser Run 10 min par jour et 1 image toutes les 10 s.
 
 const GUILD = '815567975603109909';                        // serveur Discord KRGG
@@ -46,10 +50,12 @@ const UA = 'DiscordBot (https://aristant.github.io/krgg-msup, 1.1)';
 const CHANNELS = { '1261954853014601730': 'en', '1261954878620696626': 'fr' }; // salons des officiers (et leurs fils) : /stock et /tech visibles par tous, dans leur langue
 const CH = Object.keys(CHANNELS);
 const RANKS = ['1447590671874658365', '816614320217260072', '1063679626884436050', '1447590668083003493']; // Foxhole GM, Officer FOX, admin, modo
+const LOWER = ['880522838237384744', '880533926651789362', '880533926538510366', '815568617718415412', '880533927314456607', '880541370920620112', '844969020418687017'];   // grades Foxhole sous les officiers
 const LANG_CH = { '1447588400797323427': 'fr', '1447588504791154782': 'en' };  // salons FR et EN (et leurs fils) : tout dans leur langue, quels que soient les rôles
 const ROLE_FR = ['956853549038444594', '956854351467524096', '884815982663704696'];                          // rôles FR
 const ROLE_EN = ['884815999273164840', '884984044520112169', '956854355926081546', '956853752109891675'];   // rôles EN
 const OPEN = new Set(['home', 'wiki']);   // tout le serveur, pas de salon ni de rang vérifié : qui les voit se règle dans Intégrations
+const LOGI_CMD = new Set(['médailles', 'setmédailles']);   // commandes tenues par krgg-api, qui vérifie tout (signature, serveur, rôles)
 const WIKI = 'https://krgg.wiki/index.php?title=';
 const WIKI_HOME = { fr: 'Main_Page', en: 'Main_Page_en', de: 'Main_Page_de' };
 const WIKI_DOC = { fr: 'Documentation_%26_formation', en: 'Documentation_and_training' };
@@ -148,6 +154,9 @@ function langFor(i) {
 }
 
 /* ---------- commandes enregistrées sur le serveur (botSetup) ; masquées par défaut, ouvertes aux rangs dans Paramètres du serveur > Intégrations ---------- */
+const tr = (en, zh) => ({ 'en-US': en, 'en-GB': en, 'zh-CN': zh });
+const MEDAL = { type: 3, name: 'médaille', name_localizations: tr('medal', '勋章'), required: true, autocomplete: true, description: 'Nom de la médaille', description_localizations: tr('Name of the medal', '勋章名称') };
+const REASON = { type: 3, name: 'raison', name_localizations: tr('reason', '理由'), required: false, max_length: 200, description: 'Pourquoi, facultatif', description_localizations: tr('Why, optional', '原因（可选）') };
 const COMMANDS = [
   { name: 'stock', type: 1, default_member_permissions: '0',
     description: 'État des stocks : image, objectifs atteints et objets mis en avant',
@@ -170,7 +179,17 @@ const COMMANDS = [
     description_localizations: { 'en-US': 'KRGG HOME: overview and direct access to the tools', 'en-GB': 'KRGG HOME: overview and direct access to the tools', 'zh-CN': 'KRGG HOME：介绍并直接打开各个工具' } },
   { name: 'wiki', type: 1, default_member_permissions: '0',
     description: 'KRGG.WIKI : présentation et liens dans ta langue',
-    description_localizations: { 'en-US': 'KRGG.WIKI: overview and links in your language', 'en-GB': 'KRGG.WIKI: overview and links in your language', 'zh-CN': 'KRGG.WIKI：介绍及你的语言的链接' } }
+    description_localizations: { 'en-US': 'KRGG.WIKI: overview and links in your language', 'en-GB': 'KRGG.WIKI: overview and links in your language', 'zh-CN': 'KRGG.WIKI：介绍及你的语言的链接' } },
+  // tout le serveur ; réponse visible seulement par la personne
+  { name: 'médailles', type: 1, name_localizations: tr('medals', '勋章'),
+    description: 'Voir tes médailles Foxhole', description_localizations: tr('See your Foxhole medals', '查看你的 Foxhole 勋章') },
+  // officiers : droit Discord calculé à l'enregistrement (officerPerm), et rôles vérifiés par krgg-api
+  { name: 'setmédailles', type: 1, name_localizations: tr('setmedals', '提名勋章'), default_member_permissions: '0',
+    description: 'Proposer une médaille, pour un joueur ou tout ton salon vocal', description_localizations: tr('Propose a medal, for one player or your whole voice channel', '为一名玩家或整个语音频道提名勋章'),
+    options: [
+      { type: 1, name: 'joueur', name_localizations: tr('player', '玩家'), description: 'Pour un joueur', description_localizations: tr('For one player', '为一名玩家'), options: [
+        { type: 6, name: 'joueur', name_localizations: tr('player', '玩家'), required: true, description: 'Qui la mérite', description_localizations: tr('Who deserves it', '谁应获得') }, MEDAL, REASON] },
+      { type: 1, name: 'vocal', name_localizations: tr('voice', '语音'), description: 'Pour tous ceux de ton salon vocal', description_localizations: tr('For everyone in your voice channel', '为你所在语音频道的所有人'), options: [MEDAL, REASON] }] }
 ];
 
 const json = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -206,8 +225,8 @@ async function relay(req, env) {
 /* ---------- 2. commandes Discord ---------- */
 // à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026) ; 3 : bouton « Publier dans le
 // salon », /stock compact, icône de /tech en taille moyenne (19 décembre 2026) ; 4 : fenêtres de saisie du salon des todolists
-// (skm:, 19 décembre 2026)
-const RELAY_REV = 4;
+// (skm:, 19 décembre 2026) ; 5 : /médailles et /setmédailles, commandes manquantes enregistrées en ouvrant /interactions (31 décembre 2026)
+const RELAY_REV = 5;
 let PUB = null;
 async function verify(env, sig, stamp, body) {
   const hex = String(env.DISCORD_PUBLIC_KEY || '').trim();
@@ -231,7 +250,8 @@ function denied(i) {
 }
 
 async function interactions(req, env, ctx) {
-  if (req.method !== 'POST') return text('KRGG HOME (relais ' + RELAY_REV + ')');   // numéro du relais collé dans Cloudflare, visible d'un simple GET
+  // simple GET : numéro du relais collé dans Cloudflare, et commandes du serveur (celles qui manquent sont ajoutées)
+  if (req.method !== 'POST') return text(['KRGG HOME (relais ' + RELAY_REV + ')', ...(req.method === 'GET' ? await ensure(env).catch(e => ['PROBLEME - ' + e.message]) : [])].join('\n'));
   const body = await req.text();
   const stamp = req.headers.get('X-Signature-Timestamp');
   if (!await verify(env, req.headers.get('X-Signature-Ed25519'), stamp, body)) return text('invalid request signature', 401);
@@ -246,6 +266,11 @@ async function interactions(req, env, ctx) {
   if (/^sk[rum]:/.test(cid)) {
     ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
     return json(cid.startsWith('sku:') ? { type: 6 } : { type: 5, data: { flags: 64 } });   // menu, bouton, saisie : « réfléchit… » privé ; Annuler : mise à jour
+  }
+  if ((i.type === 2 || i.type === 4) && LOGI_CMD.has(String((i.data || {}).name).normalize('NFC'))) {
+    if (i.type === 4) return json(await ask(req, env, body, 8) || { type: 8, data: { choices: [] } });   // suggestions pendant la frappe
+    ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
+    return json({ type: 5, data: { flags: 64 } });
   }
   const L = langFor(i), t = T[L], name = i.type === 3 ? String((i.data || {}).custom_id || '').split(':')[0] : (i.data || {}).name;
   const open = OPEN.has(name), why = open ? (i.guild_id !== GUILD || !i.member ? 'guild' : '') : denied(i);
@@ -264,26 +289,31 @@ async function interactions(req, env, ctx) {
 async function salon(req, env, body, i) {
   let ok = false;
   try {
-    const q = new Request(LOGI + '/discord', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': UA,
-      'X-Signature-Ed25519': req.headers.get('X-Signature-Ed25519') || '', 'X-Signature-Timestamp': req.headers.get('X-Signature-Timestamp') || '' } });
-    const r = await (env.LOGI && env.LOGI.fetch ? env.LOGI.fetch(q) : fetch(q));
+    const r = await logi(req, env, body);
     ok = r.ok;
     if (!ok) console.error('krgg-api /discord ' + r.status + (env.LOGI ? '' : ' (liaison de service LOGI absente)'), (await r.text()).slice(0, 200));
   } catch (e) { console.error('krgg-api /discord', e && e.message); }
   if (!ok) await new Reply(i, true).send(errMsg(langFor(i), 'other'));   // menu : à la place de « réfléchit… » ; Annuler : à la place de la réponse
 }
+function logi(req, env, body) {
+  const q = new Request(LOGI + '/discord', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': UA,
+    'X-Signature-Ed25519': req.headers.get('X-Signature-Ed25519') || '', 'X-Signature-Timestamp': req.headers.get('X-Signature-Timestamp') || '' } });
+  return env.LOGI && env.LOGI.fetch ? env.LOGI.fetch(q) : fetch(q);
+}
+// réponse que krgg-api donne tout de suite (fenêtre, suggestions), d'un des types demandés ; null : muet ou trop lent
+async function ask(req, env, body, ...types) {
+  try {
+    const r = await Promise.race([logi(req, env, body), new Promise(ok => setTimeout(() => ok(null), 2500))]);
+    if (r && r.ok) { const j = await r.json(); if (j && types.includes(j.type)) return j; }
+    else console.error('krgg-api /discord (réponse directe) ' + (r ? r.status : 'trop lent'));
+  } catch (e) { console.error('krgg-api /discord (réponse directe)', e && e.message); }
+  return null;
+}
 
 // fenêtre de saisie (bouton skm: du salon des todolists) : demandée à krgg-api et renvoyée telle quelle (Discord attend 3 s au plus) ;
 // krgg-api muet ou trop lent : message d'erreur privé
 async function windowOf(req, env, body, i) {
-  try {
-    const q = new Request(LOGI + '/discord', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': UA,
-      'X-Signature-Ed25519': req.headers.get('X-Signature-Ed25519') || '', 'X-Signature-Timestamp': req.headers.get('X-Signature-Timestamp') || '' } });
-    const r = await Promise.race([env.LOGI && env.LOGI.fetch ? env.LOGI.fetch(q) : fetch(q), new Promise(ok => setTimeout(() => ok(null), 2500))]);
-    if (r && r.ok) { const j = await r.json(); if (j && (j.type === 9 || j.type === 4)) return j; }
-    else console.error('krgg-api /discord (fenêtre) ' + (r ? r.status : 'trop lent'));
-  } catch (e) { console.error('krgg-api /discord (fenêtre)', e && e.message); }
-  return { type: 4, data: { flags: 64, content: T[langFor(i)].err.other, allowed_mentions: { parse: [] } } };
+  return await ask(req, env, body, 9, 4) || { type: 4, data: { flags: 64, content: T[langFor(i)].err.other, allowed_mentions: { parse: [] } } };
 }
 
 const opt = (i, name) => { const o = ((i.data && i.data.options) || []).find(x => x.name === name); return o ? String(o.value ?? '') : ''; };
@@ -614,11 +644,45 @@ async function msupEmojis(env) {
   }
   return { ok, err };
 }
+// droit Discord que les 4 rôles d'officier ont tous, et aucun autre grade Foxhole : /setmédailles ne s'affiche que chez ceux qui l'ont ;
+// aucun droit de ce genre : '0', commande masquée, à ouvrir dans Paramètres du serveur > Intégrations
+async function officerPerm(env) {
+  const r = await dc(env, 'GET', `/guilds/${GUILD}/roles`);
+  if (!r.ok) return '0';
+  const all = await r.json(), p = id => BigInt((all.find(x => x.id === id) || {}).permissions || 0);
+  const has = RANKS.map(p).map(v => (v & 8n ? (1n << 53n) - 1n : v)).reduce((a, b) => a & b), other = [GUILD, ...LOWER].map(p).reduce((a, b) => a | b, 0n);   // 8 : administrateur, tous les droits
+  for (const b of [13n, 40n, 17n, 7n, 5n, 28n, 4n, 1n, 2n, 27n, 22n, 23n, 24n, 34n, 33n]) if (has >> b & 1n && !(other >> b & 1n)) return String(1n << b);   // gérer les messages, exclure temporairement…
+  return '0';
+}
+const withPerm = async (env, list) => { const p = list.some(c => c.name === 'setmédailles') ? await officerPerm(env) : '0'; return list.map(c => (c.name === 'setmédailles' ? { ...c, default_member_permissions: p } : c)); };
+// commandes qui manquent sur le serveur, ajoutées sans toucher aux autres ni à leurs réglages d'Intégrations ; rend les lignes affichées par
+// un simple GET de /interactions (résultat gardé 10 min)
+let CMDS = null;
+async function ensure(env) {
+  if (!env.DISCORD_BOT_TOKEN) return [];
+  if (CMDS && Date.now() - CMDS.at < 6e5) return CMDS.lines;
+  const base = `/applications/${APP}/guilds/${GUILD}/commands`, r = await dc(env, 'GET', base), have = r.ok ? await r.json() : null, lines = [];
+  if (!Array.isArray(have)) return ['PROBLEME - liste des commandes refusee par Discord (' + r.status + ')'];
+  const miss = COMMANDS.filter(c => !have.some(h => String(h.name).normalize('NFC') === c.name));
+  for (const c of await withPerm(env, miss)) {
+    const p = await dc(env, 'POST', base, c);
+    if (p.ok) have.push(await p.json());
+    else lines.push(`PROBLEME - /${c.name} refusee par Discord (${p.status}) : ${(await p.text()).slice(0, 200)}`);
+  }
+  if (!lines.length) lines.push('OK - commandes sur le serveur : ' + have.map(c => '/' + c.name).join(', '));
+  const m = have.find(c => String(c.name).normalize('NFC') === 'setmédailles');
+  if (m && m.default_member_permissions === '0') {
+    const q = await dc(env, 'GET', `${base}/${m.id}/permissions`), o = q.ok ? (await q.json()).permissions || [] : [];   // déjà ouverte à un rôle dans Intégrations ?
+    if (!o.some(x => x.permission)) lines.push('A FAIRE - Discord : Parametres du serveur > Integrations > KRGG HOME > /setmédailles : ajouter les roles des officiers');
+  }
+  CMDS = { at: Date.now(), lines };
+  return lines;
+}
 async function setup(req, env) {
   if (req.method !== 'POST' || !env.RELAY_KEY || req.headers.get('X-KRGG-Key') !== env.RELAY_KEY) return json('{"message":"relay_key"}', 401);
   const lines = [], say = (ok, s) => lines.push((ok ? 'OK - ' : 'PROBLEME - ') + s);
   say(/^[0-9a-f]{64}$/i.test(String(env.DISCORD_PUBLIC_KEY || '').trim()), 'cle publique Discord (variable DISCORD_PUBLIC_KEY du Worker)');
-  const r = await dc(env, 'PUT', `/applications/${APP}/guilds/${GUILD}/commands`, COMMANDS);
+  const r = await dc(env, 'PUT', `/applications/${APP}/guilds/${GUILD}/commands`, await withPerm(env, COMMANDS));
   if (r.ok) say(true, 'commandes enregistrees sur le serveur : ' + (await r.json()).map(c => '/' + c.name).join(', '));
   else say(false, `commandes refusees par Discord (${r.status}) : ${(await r.text()).slice(0, 200)}` + (r.status === 403 || r.status === 401 ? `\n   -> ouvrir ${INVITE} , autoriser KRGG HOME sur le serveur KRGG, puis relancer botSetup` : ''));
   try { const d = await gas(env, 'ping'); say(true, 'script Google joint par le relais (guerre ' + d.war + ')'); }

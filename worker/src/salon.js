@@ -476,6 +476,14 @@ export async function answer(env, run, i, kids) {
   }
   return r.ok;
 }
+// message public envoyé à la suite d'un clic sur une réponse privée (« Montrer dans le salon », salon-med.js)
+export async function publier(env, run, i, kids) {
+  spend(run);
+  const r = await fetch(`${api(env)}/webhooks/${i.application_id}/${i.token}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
+    body: JSON.stringify({ flags: V2, components: [{ type: 17, components: kids }], allowed_mentions: { parse: [] } }) });
+  if (!r.ok) console.warn('message public ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  return r.ok;
+}
 export const note = s => [{ type: 10, content: s }];
 const names = (ps, t) => ps.slice(0, 3).map(p => md(`${p.town || p.hex} ${p.name}`)).join(', ') + (ps.length > 3 ? t.more(ps.length - 3) : '');
 const sortPiles = ps => ps.sort((a, b) => byName(a.town || a.hex, b.town || b.hex) || byName(a.name, b.name));
@@ -536,6 +544,8 @@ async function handle(env, run, i, now) {
 // extra : autres salons [{ re, handle(env, run, i, now), sync(env, now, opt), modal? }] (Engine Rooms : custom_id skr:er:… et sku:er:… ;
 // todolists : skr:td:…, sku:td:… et skm:td:…). Bouton skm: (type 3) : fenêtre de saisie rendue tout de suite par modal(env, i, now),
 // que le relais renvoie telle quelle à Discord (réponse type 9) ; saisie envoyée (type 5, même custom_id) : comme un clic.
+// Commandes Discord tenues ici (cmd : /médailles et /setmédailles, salon-med.js) : type 2 comme un clic ; suggestions pendant la frappe
+// (type 4) rendues tout de suite par suggest(env, i, now), renvoyées aussi telles quelles par le relais.
 export async function discordRoute(env, request, ctx, extra = []) {
   const body = await request.text(), now = Date.now();
   const sig = request.headers.get('X-Signature-Ed25519'), stamp = request.headers.get('X-Signature-Timestamp');
@@ -543,9 +553,15 @@ export async function discordRoute(env, request, ctx, extra = []) {
   if (!(Math.abs(now - Number(stamp) * 1000) < 5 * 6e4)) return new Response('stale', { status: 401 });   // clic rejoué plus tard
   let i;
   try { i = JSON.parse(body); } catch (e) { return new Response('bad request', { status: 400 }); }
-  const cid = String((i.data || {}).custom_id || ''), x = extra.find(h => h.re.test(cid));
-  const kind = (i.type === 3 && /^sk[rum]:/.test(cid)) || (i.type === 5 && /^skm:/.test(cid));
+  const cmd = i.type === 2 || i.type === 4, nom = String((i.data || {}).name || '');
+  const cid = cmd ? '' : String((i.data || {}).custom_id || ''), x = extra.find(h => cmd ? (h.cmd || []).includes(nom) : h.re.test(cid));
+  const kind = cmd ? !!x : (i.type === 3 && /^sk[rum]:/.test(cid)) || (i.type === 5 && /^skm:/.test(cid));
   if (!kind || i.guild_id !== GUILD || i.application_id !== APP || (cid.startsWith('skm:') && !(x && x.modal))) return new Response('ignored', { status: 400 });
+  if (i.type === 4) {
+    let l = [];
+    try { l = await x.suggest(env, i, now); } catch (err) { console.error('suggestions : ' + (err && err.stack || err)); }
+    return new Response(JSON.stringify({ type: 8, data: { choices: l } }), { headers: { 'Content-Type': 'application/json' } });
+  }
   if (i.type === 3 && cid.startsWith('skm:')) {
     let m;
     try { m = await x.modal(env, i, now); }

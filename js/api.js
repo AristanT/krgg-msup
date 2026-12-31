@@ -28,8 +28,8 @@ export const snap = {
 };
 
 // actions de la logistique : Worker Cloudflare si CONFIG.LOGI_API est rempli, sinon script Google (mêmes réponses) ;
-// carte Engine Room (er…) : seulement sur le Worker
-const LOGI = /^(stock|todo|order|er[A-Z])/;
+// carte Engine Room (er…) et médailles (med…) : seulement sur le Worker
+const LOGI = /^(stock|todo|order|er[A-Z]|med[A-Z])/;
 export async function call(action, p = {}) {
   if (CONFIG.MOCK) return mock(action, p);
   const url = CONFIG.LOGI_API && LOGI.test(action) ? CONFIG.LOGI_API : CONFIG.API_URL;

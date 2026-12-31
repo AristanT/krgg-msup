@@ -7,7 +7,8 @@
 //   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
 //                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs) ;
 //                 stockSalon, erSalon et todoSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js) ;
-//                 guildRead : membres du serveur Discord et leurs rôles, compte propriétaire seulement (membres.js)
+//                 guildRead : membres du serveur Discord et leurs rôles, compte propriétaire seulement (membres.js) ;
+//                 med* : médailles Foxhole, officiers seulement, sauf medMine (medailles.js ; Discord : salon-med.js)
 //   POST /google  appels du script Google, clé LOGI_KEY :
 //                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
 //                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
@@ -15,11 +16,15 @@
 //                 { read: 'discord', path } membres du serveur ou annonces d'un salon, pour l'accueil et les pages des jeux (membres.js)
 //   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler), des Engine Rooms (menu
 //                 « Noter un plein », bouton Annuler) et des todolists (Valider, fenêtres de saisie, Annuler), transmis par le relais
-//                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js)
+//                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js) ; et commandes /médailles et
+//                 /setmédailles (salon-med.js)
+//   GET  /med/<médailles>.jpg  image de la commande /médailles (med-image.js)
+//   POST /medailles  reprise des médaillés du wiki, une seule fois, signée (repriseWiki de medailles.js)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
 // sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js). Avant eux, une fois par jour à
 // midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js) ; et les annonces de commandes
-// Facilities qui n'ont pas pu partir juste après la commande (orderCron de salon-order.js).
+// Facilities qui n'ont pas pu partir juste après la commande (orderCron de salon-order.js). Médailles (medCron de salon-med.js) : pseudos,
+// grades et dates d'arrivée des membres relus toutes les 6 h, suite d'une longue annonce, icônes du bot.
 // Secret du Worker (Paramètres > Variables et secrets, type Secret) : LOGI_KEY, la même que la propriété LOGI_KEY du script (fonction logiCle()).
 // Salon Discord des stockpiles (type Secret aussi) : DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, STOCK_CHANNEL (voir salon.js) ;
 // salon des Engine Rooms : ENGINE_CHANNEL en plus, un autre salon (voir salon-er.js) ; salon des todolists : TODO_CHANNEL (variable
@@ -41,6 +46,9 @@ import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from 
 import { motCron, motInfo } from './salon-mot.js';
 import { annonce, orderCron, orderInfo } from './salon-order.js';
 import { guildRead, scriptRead } from './membres.js';
+import { medailles, medInfo, repriseWiki } from './medailles.js';
+import { salons, voix, annoncer, medCron, medEmojis, medSalonInfo, MED_CLICKS } from './salon-med.js';
+import { image } from './med-image.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
@@ -56,8 +64,9 @@ export const V = 'etape-2';
 // 11 : membres du serveur Discord et leurs rôles, lus par le bot (guildRead, membres.js, 23 décembre 2026) ; 12 : pour le compte AristanT_ ;
 // 13 : farming d'urgence dans les todolists et leur salon Discord (27 décembre 2026) ;
 // 14 : nouvelle commande Facilities annoncée dans le salon « facilities » (salon-order.js, 29 décembre 2026) ;
-// 15 : membres du serveur et annonces d'un salon lus pour le script Google (scriptRead, membres.js, 30 décembre 2026)
-export const REV = 15;
+// 15 : membres du serveur et annonces d'un salon lus pour le script Google (scriptRead, membres.js, 30 décembre 2026) ;
+// 16 : médailles Foxhole, page officiers, /médailles, /setmédailles et annonce de fin de guerre (medailles.js, salon-med.js, 31 décembre 2026)
+export const REV = 16;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -96,6 +105,7 @@ export async function route(env, req, now, ip, ctx) {
     return x;
   }
   if (/^er[A-Z]/.test(a)) return engine(env, c, a, req, now);      // carte Engine Room : tout membre pose et saisit, dépôts : admins
+  if (/^med[A-Z]/.test(a)) return medailles(env, c, a, req, now, { salons, voix, annoncer });   // médailles : officiers, sa propre fiche pour tous
   throw new Error(c.u.role !== 'admin' ? 'forbidden' : 'unknown_action');
 }
 
@@ -118,7 +128,7 @@ async function salonInfo(env) {
   return { ready: ready(env), token: has('DISCORD_BOT_TOKEN'), pub: has('DISCORD_PUBLIC_KEY'), channel: has('STOCK_CHANNEL'), last: env.DB ? await lastSync(env) : null,
     engine: { ready: erReady(env), channel: has('ENGINE_CHANNEL'), last: env.DB ? await lastEngineSync(env) : null },
     todo: { ready: todoReady(env), channel: has('TODO_CHANNEL'), last: env.DB ? await lastTodoSync(env) : null },
-    mot: await motInfo(env), order: await orderInfo(env) };
+    mot: await motInfo(env), order: await orderInfo(env), med: env.DB ? { ...await medInfo(env), ...await medSalonInfo(env) } : null };
 }
 
 export default {
@@ -127,9 +137,10 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     if (path === '/ping') return send(JSON.stringify({ ok: true, data: { name: 'krgg-api', v: V, rev: REV, db: !!env.DB, key: !!String(env.LOGI_KEY || '').trim(), salon: await salonInfo(env) } }));
     if (path === '/discord' && request.method === 'POST') {
-      try { await schema(env); return await discordRoute(env, request, ctx, [ER_CLICKS, TODO_CLICKS]); }
+      try { await schema(env); return await discordRoute(env, request, ctx, [ER_CLICKS, TODO_CLICKS, MED_CLICKS]); }
       catch (err) { console.error('krgg-api /discord : ' + (err && err.stack || err)); return new Response('error', { status: 500 }); }
     }
+    if (path.startsWith('/med/') && request.method === 'GET') return await image(env, path).catch(() => null) || new Response('introuvable', { status: 404 });
     if (request.method !== 'POST') return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     const now = Date.now();
     let out;
@@ -138,6 +149,7 @@ export default {
       const req = await body(request);
       if (!req || typeof req !== 'object') throw new Error('invalid_text');
       if (path === '/google') out = { ok: true, data: await fromGoogle(env, req, now) };
+      else if (path === '/medailles') out = { ok: true, data: await repriseWiki(env, req, now) };
       else if (path === '/' || path === '/api') out = { ok: true, data: await route(env, req, now, request.headers.get('CF-Connecting-IP'), ctx) };
       else return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     } catch (err) {
@@ -150,16 +162,20 @@ export default {
   // Cron (toutes les 5 min) : salons Discord des stockpiles, des Engine Rooms et des todolists, CALLS appels réseau pour les trois
   // (offre gratuite : 50 par appel du Worker) ; chacun passe en premier un coup sur trois, pour qu'un gros envoi de l'un ne bloque
   // pas les autres ; todolists : seulement s'il y a quelque chose à faire (todoCron). Mot du jour annoncé : les salons attendent le
-  // passage suivant, 5 min après (chacun garde ses 10 ms de calcul). Commandes Facilities : annonces en attente seulement (orderCron)
+  // passage suivant, 5 min après (chacun garde ses 10 ms de calcul). Commandes Facilities : annonces en attente seulement (orderCron).
+  // Médailles (medCron) : un passage sur deux au plus, les salons attendent alors aussi le suivant
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       await schema(env);
       const run = runOf(CALLS), all = [syncChannel, syncEngineChannel, todoCron], k = Math.floor(Date.now() / 3e5) % 3;
       const mot = await motCron(env, Date.now(), { run }).catch(err => { console.error('krgg-api cron : ' + (err && err.stack || err)); return {}; });
       if (mot.envoi) return;
-      await orderCron(env, Date.now(), run).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
+      const rate = err => console.error('krgg-api cron : ' + (err && err.stack || err));
+      await orderCron(env, Date.now(), run).catch(rate);
+      if (await medCron(env, Date.now(), run).catch(rate)) return;
       const list = [...all.slice(k), ...all.slice(0, k)];
-      for (const f of list) await f(env, Date.now(), { run }).catch(err => console.error('krgg-api cron : ' + (err && err.stack || err)));
+      for (const f of list) await f(env, Date.now(), { run }).catch(rate);
+      await medEmojis(env, Date.now(), run).catch(rate);
     })().catch(err => console.error('krgg-api cron : ' + (err && err.stack || err))));
   }
 };

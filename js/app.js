@@ -15,6 +15,7 @@ import * as AR from './arbre.js';
 import * as ER from './engine.js';
 import * as MO from './mot.js';
 import * as GD from './guilde.js';
+import * as MD from './medailles.js';
 import { GAMES, GI, gname, ghref, gadmin, gslug, has, adminOf, adminGames, withGames, ouvert } from './jeux.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
@@ -23,13 +24,13 @@ const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse
 // posées à la main ; hôtels de ville, reliques et safe houses viennent de l'API Foxhole
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const STATUSES = ['gold', 'dark', 'green', 'orange', 'red', 'empty'];
-const ROUTES = { accueil: 'home', foxhole: 'fox', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', admin: 'site', 'engine-room': 'engine' };
-const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', engine: 'engine-room', estats: 'engine-room/statistiques' };
-const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', order: 'nav.facOrders', site: 'ad.siteT', engine: 'nav.engine', estats: 'nav.estats' };
+const ROUTES = { accueil: 'home', foxhole: 'fox', evenements: 'events', carte: 'map', intel: 'intel', statistiques: 'stats', tech: 'tech', bunker: 'bunker', couts: 'costs', todo: 'todo', stock: 'stock', commandes: 'order', medailles: 'medal', admin: 'site', 'engine-room': 'engine' };
+const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'intel', stats: 'statistiques', tech: 'tech', bunker: 'bunker', costs: 'couts', todo: 'todo', stock: 'stock', order: 'commandes', medal: 'medailles', engine: 'engine-room', estats: 'engine-room/statistiques' };
+const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', order: 'nav.facOrders', medal: 'nav.medals', site: 'ad.siteT', engine: 'nav.engine', estats: 'nav.estats' };
 // home : accueil de la guilde ; fox : accueil de Foxhole ; game : accueil d'un autre jeu (S.game) ; site, admin, gadmin : admin du site, de Foxhole, d'un autre jeu
-const PAGES = ['home', 'fox', 'game', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'site', 'admin', 'gadmin', 'engine', 'estats'];
+const PAGES = ['home', 'fox', 'game', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'medal', 'site', 'admin', 'gadmin', 'engine', 'estats'];
 // pages de Foxhole (son menu, recherche, carte de la guerre) : un grade sur Discord et la validation d'un admin de Foxhole
-const FOX = new Set(['fox', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin', 'engine', 'estats']);
+const FOX = new Set(['fox', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'medal', 'admin', 'engine', 'estats']);
 const foxOn = () => has(S.user, 'foxhole');
 // jeu d'une page ('' : toute la guilde) ; le calendrier ouvert depuis un jeu (?jeu=) est encore dans ce jeu
 const jeuDe = ({ page, g, q }) => { if (FOX.has(page)) return 'foxhole'; if (page !== 'events') return g; const j = new URLSearchParams(q).get('jeu'); return GAMES.includes(j) ? j : ''; };
@@ -98,6 +99,7 @@ const I = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   bunker: '<svg viewBox="0 0 24 24"><path d="M4 4h9.5L20 10.5V20H4z"/><path d="M4 12h16M12 4v16"/></svg>',
+  medal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="15.5" r="5"/><path d="M9.2 11.3 5.5 3.5h4L12 8.7l2.5-5.2h4l-3.7 7.8"/></svg>',
   costs: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
@@ -274,6 +276,7 @@ async function boot() {
   EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin, ouvert: g => ouvert(S.user, g) });
   GD.init({ toast, ask, errText, demoBar, avatarHTML, rankHTML, rcol, ago, me: () => S.user, setUser, redraw: homeDraw, moi: () => call('me').then(setUser).catch(() => {}),
     onAsk: d => { if (d && !foxOn()) S.offset = d.now - Date.now(); askBadge(); }, done: () => call('users').then(u => { S.users = u; if (S.page === 'admin') renderAdmin(); }).catch(() => {}) });
+  MD.init({ toast, ask, errText, demoBar, isAdmin, war: () => S.war, now, me: () => S.user });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
   // carte Engine Room (js/engine.js) : outils de l'app ; la mise en page et les fiches sont celles de la carte MSUP
   ER.init({ meta: () => S.meta, tiles: () => S.tiles, toast, ask, errText, phone, regionAt, isAdmin, user: () => S.user, now, nf, nf1, fdate, fday, ago,
@@ -293,7 +296,7 @@ async function boot() {
     if (!e.target.closest('#search')) closeSearch();
     if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'events') EV.refresh(); if (!foxOn()) return meCheck(); if (techPage()) techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); meCheck(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && Date.now() - S.lastSync > 30000) { sync(); if (S.page === 'events') EV.refresh(); if (!foxOn()) return meCheck(); if (techPage()) techLogLoad(true).catch(() => {}); if (S.page === 'stock') SK.refresh(); if (S.page === 'todo') TD.refresh(); if (S.page === 'order') CM.refresh(); if (S.page === 'medal') MD.refresh(); meCheck(); } });
   // scanner tech : coller une capture, ou la déposer n'importe où sur la page
   document.addEventListener('paste', e => {
     if (S.page !== 'tech' || !$('#tech')) return;
@@ -350,7 +353,7 @@ async function start() {
 }
 // ce que la personne peut ouvrir : s'il change, menu et données sont refaits (again) ; sinon (rôle demandé, état d'un jeu…) seules les lignes des jeux
 const access = u => u ? JSON.stringify([u.role, !!u.site, GAMES.map(g => has(u, g) ? u.games[g] : '')]) : '';
-function again() { EV.reset(); GD.reset(); MO.relire(); enter(); }
+function again() { EV.reset(); GD.reset(); MD.reset(); MO.relire(); enter(); }
 function setUser(u) {
   const was = S.user;
   S.user = withGames(u); snap.set('moi', u);
@@ -413,6 +416,7 @@ function enter() {
     if (idle() && Date.now() - S.lastSync < IDLE_SYNC) return;
     n++;
     if (fx && (S.apiV >= 2 || n % 2 === 0)) sync();
+    if (fx && S.page === 'medal') MD.refresh();   // médailles : à plusieurs officiers, toutes les 30 s
     if (n % 2) return;
     guilde();
     if (fx) {
@@ -501,7 +505,7 @@ function blocked() {
 async function logout() {
   stopTimers(); leaveMap();
   if (!isMock()) { try { await call('logout'); } catch (e) { /* session déjà fermée */ } }
-  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.navEdit = false; S.navMore = false; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset(); GD.reset(); MO.relire(); S.users = null;
+  session.clear(); snap.clear(); S.user = null; S.listV = ''; S.tech = null; S.navEdit = false; S.navMore = false; S.techLog = techLogEmpty(); S.bk = null; SK.reset(); TD.reset(); IN.reset(); CM.reset(); EV.reset(); GD.reset(); MD.reset(); MO.relire(); S.users = null;
   gate();
 }
 
@@ -514,13 +518,14 @@ const navGrp = (g, body, set = '') => body ? `<div class="grp${S.navG === g ? ''
 // outils de Foxhole, rangés par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
 // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
 // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques),
-// Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker.
+// Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker ; puis Médailles, hors groupe.
 function foxNav() {
   return navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
     + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
-      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'));
+      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'))
+    + navLink('medal', 'nav.medals');
 }
 // menu affiché : celui de toute la guilde (g : ''), ou seulement celui du jeu g : retour à la guilde, accueil du jeu, puis (page ouverte à la personne)
 // ses évènements et ses outils (Foxhole). En changeant de menu, le clavier passe sur la ligne de la page qui s'ouvre
@@ -991,7 +996,7 @@ function route() {
   const w = where(), { page, seg } = w, to = detour(w);
   if (to) { location.hash = to; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
-  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount(); GD.unmount();
+  leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount(); GD.unmount(); MD.unmount();
   // page de Foxhole ouverte depuis l'accueil de la guilde avant l'arrivée de sa liste : elle l'attend, le menu change tout de suite
   if (FOX.has(page) && foxOn() && !S.lastSync && syncing) { navJeu('foxhole'); warChip(); $('#view').innerHTML = '<p class="loading">…</p>'; syncing.then(route); return; }
   S.page = page; S.game = w.g; S.jeu = jeuDe(w); S.query = Object.fromEntries(new URLSearchParams(w.q));
@@ -1006,11 +1011,12 @@ function route() {
   renderActs(); markNav(); warChip();
   const title = page === 'stock' ? SK.title(S.stock) : page === 'fox' || page === 'game' ? gname(w.g || 'foxhole') : page === 'admin' || page === 'gadmin' ? t('ad.of', { g: gname(w.g) }) : t(TITLE[page]);
   $('#ptitle').textContent = title;
-  $('#pbeta').hidden = page !== 'intel';   // pastille Alpha d'Intel (Todolist, Stockpile all et Commande Facilities : sortis de bêta le 18/12/2026)
-  $('#pbeta').textContent = t('it.alpha');
+  // pastille à côté du titre : Alpha pour Intel, « Officiers seulement » pour les médailles (Todolist, Stockpile all et Commande Facilities : sortis de bêta le 18/12/2026)
+  const offi = page === 'medal' && isAdmin(), pb = $('#pbeta');
+  pb.hidden = page !== 'intel' && !offi; pb.classList.toggle('off', offi); pb.textContent = t(offi ? 'md.only' : 'it.alpha');
   document.title = title + ' · KRGG HOME';
   const v = $('#view'); v.className = 'view v-' + page + (page === 'engine' ? ' v-map' : page === 'estats' ? ' v-stats' : ''); v.scrollTop = 0;
-  ({ ...HOMES, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin,
+  ({ ...HOMES, events: pageEvents, map: pageMap, intel: pageIntel, stats: pageStats, tech: pageTech, bunker: pageBunker, costs: pageCosts, todo: pageTodo, stock: pageStock, order: pageOrder, admin: pageAdmin, medal: () => MD.mount($('#view'), seg[1], seg[2]),
     site: () => GD.site($('#view')), gadmin: () => GD.gameAdmin($('#view'), S.game),
     engine: () => ER.mount($('#view'), S.query), estats: () => ER.mountStats($('#view')) })[page]();
   if (phone() && S.rail) toggleRail(false);
@@ -1256,6 +1262,7 @@ function renderActs() {
     : S.page === 'intel' ? b('itnew', I.image, 'it.import', 'brass') + b('itnoteb', I.info, 'it.noteBtn')
     : S.page === 'todo' && isAdmin() ? b('tdnew', I.plus, 'td.new', 'brass')
     : S.page === 'order' ? b('fonew', I.plus, 'fo.newShort', 'brass')
+    : S.page === 'medal' ? (isAdmin() && !/^#\/medailles\/(proposer|annonce)/.test(location.hash) ? b('mdnew', I.plus, 'md.new', 'brass') : '')
     : S.page === 'events' ? (EV.canAdd() ? b('evnew', I.plus, 'ev.newShort', 'brass') : '')
     : S.page === 'engine' ? b('eradd', I.plus, 'er.addShort', 'brass') + (isAdmin() ? `<button class="btn" id="erdep" title="${te('er.dep.add')}" aria-label="${te('er.dep.add')}"><img src="img/fuel.png" alt=""><span>${te('er.dep.addShort')}</span></button>` : '')
     : '';
@@ -1265,6 +1272,7 @@ function renderActs() {
   if ($('#tdnew')) $('#tdnew').addEventListener('click', () => TD.create());
   if ($('#fonew')) $('#fonew').addEventListener('click', () => CM.create());
   if ($('#evnew')) $('#evnew').addEventListener('click', () => EV.create());
+  if ($('#mdnew')) $('#mdnew').addEventListener('click', () => { location.hash = '#/medailles/proposer'; });
   if ($('#eradd')) $('#eradd').addEventListener('click', () => ER.startAdd());
   if ($('#erdep')) $('#erdep').addEventListener('click', () => ER.startAddDepot());
   if ($('#addbtn')) $('#addbtn').addEventListener('click', () => startMode('add', t('map.addHint')));

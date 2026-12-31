@@ -63,6 +63,35 @@ export async function schema(env) {
   return READY;
 }
 
+// Médailles Foxhole (31 décembre 2026, medailles.js) : tables à part, créées au premier besoin (meta « med:tables » évite de les redemander à
+// chaque démarrage), et jamais vidées à la fin d'une guerre. pid : numéro d'une personne, envoyé au site à la place de son identifiant
+// Discord (did) ; who et dby : pid d'un officier ; rank : indice dans RANK_IDS (9 : aucun grade Foxhole) ; here : encore sur le serveur ;
+// src : 'wiki', 'reunion' ou 'direct' pour une médaille, 'site' ou 'discord' pour une proposition ; state : wait, yes ou no (réunion), puis
+// given ou ref (annoncée), off (retirée) ; lot : action qui a créé la ligne ; x : action qui l'a retirée ; hid : ligne du journal annulée
+const MED_V = '1', MED = [
+  `CREATE TABLE IF NOT EXISTS med_people (pid INTEGER PRIMARY KEY AUTOINCREMENT, did TEXT NOT NULL UNIQUE, name ${T}, rank INTEGER NOT NULL DEFAULT 9,
+    joined ${I}, here ${I}, seen ${I})`,
+  `CREATE TABLE IF NOT EXISTS med_given (gid INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, m ${T}, at ${I}, war ${I}, who ${I}, reason ${T}, src ${T}, lot ${T},
+    off ${I}, x ${T})`,
+  'CREATE INDEX IF NOT EXISTS med_given_pid ON med_given (pid)',
+  `CREATE TABLE IF NOT EXISTS med_props (id INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, m ${T}, reason ${T}, who ${I}, at ${I}, war ${I}, src ${T},
+    state TEXT NOT NULL DEFAULT 'wait', dby ${I}, dat ${I}, lot ${T}, x ${T})`,
+  // une seule proposition en attente par officier, joueur, médaille et guerre : la proposer encore ne change que la raison
+  "CREATE UNIQUE INDEX IF NOT EXISTS med_props_one ON med_props (pid, m, who, war) WHERE state = 'wait'",
+  'CREATE INDEX IF NOT EXISTS med_props_state ON med_props (state)',
+  `CREATE TABLE IF NOT EXISTS med_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at ${I}, who ${I}, act ${T}, pids TEXT NOT NULL DEFAULT '[]', m ${T}, reason ${T},
+    src ${T}, war ${I}, lot ${T}, hid ${I})`
+];
+let MED_READY = null;
+export async function schemaMed(env) {
+  const d = db(env);
+  if (!MED_READY) MED_READY = (async () => {
+    const r = await d.prepare("SELECT v FROM meta WHERE k = 'med:tables'").first();
+    if (!r || r.v !== MED_V) await d.batch([...MED.map(s => d.prepare(s)), metaPut(env, 'med:tables', MED_V, 0)]);
+  })().catch(e => { MED_READY = null; throw e; });
+  return MED_READY;
+}
+
 export const all = async (st) => (await st.all()).results || [];
 
 /* ---------- réglages venus de Google (table meta) : guerre, membres ---------- */

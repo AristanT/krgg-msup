@@ -81,4 +81,31 @@ r = await send(click('skm:td:n:T1:0:0'), { ...env, LOGI: { fetch: async () => ne
 assert.equal(r.j.type, 4); assert.match(r.j.data.content, /Erreur|erreur/);
 step('todolists : Valider transmis, fenêtre de krgg-api renvoyée telle quelle, saisie transmise, Annuler ; krgg-api lent ou en erreur : message privé avant 3 s');
 
+/* médailles (relais 5) : /médailles et /setmédailles transmises à krgg-api, même sans rang d'officier (krgg-api vérifie) ; suggestions rendues
+   telles quelles ; simple GET de /interactions : commandes manquantes ajoutées une fois, droit Discord des officiers */
+{
+  const cmd = (type, name, o = {}) => ({ type, id: '1', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { name, options: [], ...o }, member: { user: { id: '1001' }, roles: [] }, channel_id: '1' });
+  got = []; out.length = 0; logi.status = 200;
+  for (const n of ['médailles', 'setmédailles', 'médailles'.normalize('NFD')]) { r = await send(cmd(2, n)); assert.deepEqual(r.j, { type: 5, data: { flags: 64 } }); assert.equal(got.pop().body, r.b); } assert.equal(out.length, 0);
+  const e8 = { ...env, LOGI: { fetch: async () => new Response(JSON.stringify({ type: 8, data: { choices: [{ name: 'Tankiste', value: 'tankiste' }] } })) } };
+  assert.equal((await send(cmd(4, 'setmédailles'), e8)).j.data.choices[0].value, 'tankiste'); logi.status = 500; assert.deepEqual((await send(cmd(4, 'setmédailles'))).j, { type: 8, data: { choices: [] } }); logi.status = 200;
+  assert.equal((await send(cmd(2, 'stock'))).j.data.content, 'Commande réservée aux officiers.'); assert.equal((await send({ ...cmd(2, 'home'), guild_id: '1' })).j.type, 4);
+  step('/médailles et /setmédailles : « réfléchit… » privé puis krgg-api ; suggestions, vides si krgg-api est muet ; /stock et /home inchangées');
+  const OFF = ['1447590671874658365', '816614320217260072', '1063679626884436050', '1447590668083003493'], CAP = '880541370920620112';
+  let roles = [], cmds = [], perms = [], fait = [];
+  globalThis.fetch = async (url, init = {}) => { const u = String(url).replace('https://discord.com/api/v10', ''), m = init.method || 'GET'; fait.push(m + ' ' + u);
+    if (u === `/guilds/${GUILD}/roles`) return new Response(JSON.stringify(roles));
+    if (u.endsWith('/permissions')) return perms.length ? new Response(JSON.stringify({ permissions: perms })) : new Response('{}', { status: 404 });
+    if (u.endsWith('/commands') && m === 'GET') return new Response(JSON.stringify(cmds));
+    if (u.endsWith('/commands') && m === 'POST') { const c = JSON.parse(init.body); cmds.push({ ...c, id: String(cmds.length + 1) }); return new Response(JSON.stringify(cmds.at(-1))); } throw new Error(u); };
+  const neuf = async (q = '') => (await import('../../outils/discord-relay.js?v=' + Math.random())).default, lit = async m => { fait = []; return (await (await m.fetch(new Request('https://krgg-relais.test/interactions'), env, { waitUntil() {} })).text()).split('\n'); };
+  const role = (id, p) => ({ id, permissions: String(p) }), anciennes = () => ['stock', 'tech', 'home', 'wiki'].map((name, k) => ({ id: 'a' + k, name, default_member_permissions: '0' }));
+  cmds = anciennes(); roles = [role(GUILD, 3072), role(OFF[0], 8192n | 3072n), role(OFF[1], 8192n | 1n << 40n), role(OFF[2], 8), role(OFF[3], 8192n | 1n << 40n), role(CAP, 3072)];
+  let m = await neuf(), l = await lit(m); assert.equal(l[0], 'KRGG HOME (relais 5)'); assert.equal(l[1], 'OK - commandes sur le serveur : /stock, /tech, /home, /wiki, /médailles, /setmédailles'); assert.equal(l.length, 2);
+  assert.equal(cmds.find(c => c.name === 'setmédailles').default_member_permissions, '8192'); assert.ok(!('default_member_permissions' in cmds.find(c => c.name === 'médailles'))); assert.equal(fait.filter(x => x.startsWith('POST')).length, 2); await lit(m); assert.deepEqual(fait, []);
+  m = await neuf(); await lit(m); assert.deepEqual(fait, [`GET /applications/${APP}/guilds/${GUILD}/commands`]);
+  cmds = anciennes(); roles[5] = role(CAP, 8192); roles[1] = role(OFF[0], 8192); m = await neuf(); l = await lit(m); assert.match(l[2], /^A FAIRE .*Integrations > KRGG HOME > \/setmédailles/); assert.equal(cmds.at(-1).default_member_permissions, '0'); perms = [{ id: OFF[0], type: 1, permission: true }]; m = await neuf(); assert.equal((await lit(m)).length, 2);
+  const RE = /^[-_\p{L}\p{N}]{1,32}$/u, tout = c => [c, ...(c.options || []).flatMap(tout)]; for (const c of cmds.slice(4).flatMap(tout)) { for (const n of [c.name, ...Object.values(c.name_localizations || {})]) assert.ok(RE.test(n) && n === n.toLowerCase(), n); for (const d of [c.description, ...Object.values(c.description_localizations || {})]) assert.ok(d.length >= 1 && d.length <= 100, d); }
+  step('simple GET : les deux commandes ajoutées une fois, les autres jamais touchées ; droit commun aux officiers, sinon ce qui reste à faire ; noms acceptés par Discord');
+}
 console.log(`\n${ok} étapes, 0 échec`);
