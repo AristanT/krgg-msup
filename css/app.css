@@ -3147,7 +3147,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .ad-f .field>.note{font-size:13px}
 /* états d'un jeu : liste de la page admin */
 .ad-es{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
-.ad-e{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 14px;border:0;border-radius:16px;background:var(--panel2);color:var(--text);font:500 13px/1.4 var(--f-body);text-align:left;cursor:pointer}
+.ad-e{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;gap:8px 12px;padding:12px 14px;border:0;border-radius:16px;background:var(--panel2);color:var(--text);font:500 13px/1.4 var(--f-body);text-align:left;cursor:pointer}
 .ad-e:hover{background:var(--panel3)}
 .ad-e:hover .gtags i{background:var(--panel)}
 .ad-e em{font-style:normal;color:var(--text3)}

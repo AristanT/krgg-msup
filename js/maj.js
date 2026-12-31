@@ -7,8 +7,8 @@ export const MAJ = [
       t: 'KRGG HOME s’ouvre à toute la guilde',
       p: [
         'Nouvel accueil pour tout le Discord KRGG : jeux, calendrier, annonces et mot du jour.',
-        'Dans un jeu, le menu ne montre que ce jeu : Foxhole y garde son accueil et tous ses outils.',
-        'Un clic sur KRGG HOME, en haut, ramène à l’accueil de la guilde.',
+        'Trois jeux de plus : Guild Wars 3, Dofus et Project Zomboid. Sous chaque jeu, des étiquettes : guilde ou serveur, ouvert ou bientôt.',
+        'Dans un jeu, le menu ne montre que ce jeu : Foxhole y garde son accueil et tous ses outils. Un clic sur KRGG HOME, en haut, ramène à l’accueil de la guilde.',
         'Un jeu est fermé ? Demande son rôle d’un clic depuis l’accueil.'
       ]
     },
@@ -16,8 +16,8 @@ export const MAJ = [
       t: 'KRGG HOME opens to the whole guild',
       p: [
         'New home page for the whole KRGG Discord: games, calendar, announcements and word of the day.',
-        'Inside a game, the menu only shows that game: Foxhole keeps its home page and all its tools there.',
-        'Click KRGG HOME, at the top, to go back to the guild home page.',
+        'Three more games: Guild Wars 3, Dofus and Project Zomboid. Under each game, labels: guild or server, open or soon.',
+        'Inside a game, the menu only shows that game: Foxhole keeps its home page and all its tools there. Click KRGG HOME, at the top, to go back to the guild home page.',
         'A game is locked? Ask for its role in one click from the home page.'
       ]
     },
@@ -25,8 +25,8 @@ export const MAJ = [
       t: 'KRGG HOME 向整个公会开放',
       p: [
         '面向整个 KRGG Discord 的全新首页：游戏、日历、公告和每日一词。',
-        '进入某个游戏后，菜单只显示该游戏：Foxhole 的首页和所有工具都在那里。',
-        '点击顶部的 KRGG HOME 即可返回公会首页。',
+        '新增三款游戏：Guild Wars 3、Dofus 和 Project Zomboid。每款游戏下方有标签：公会或服务器，已开放或即将推出。',
+        '进入某个游戏后，菜单只显示该游戏：Foxhole 的首页和所有工具都在那里。点击顶部的 KRGG HOME 即可返回公会首页。',
         '某个游戏未开放？在首页一键申请对应的身份组。'
       ]
     }
