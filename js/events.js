@@ -41,7 +41,7 @@ export const KI = {
   other: '<svg viewBox="0 0 24 24"><path d="M5.5 21V4M5.5 4.5h11l-2.2 4 2.2 4h-11"/></svg>'
 };
 
-let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, onData, me, isAdmin
+let ctx = null;              // fonctions de l'app : toast, ask, bindTips, demoBar, onData, me, isAdmin, ouvert (page d'un jeu ouverte)
 let ui = null;               // page affichée : { el, q }
 let DATA = null, DP = null;  // évènements, chargement en cours
 let WG = 0, PW = 0;          // saisies affichées avant la réponse du script : un rechargement parti avant est ignoré
@@ -327,10 +327,10 @@ function agoText(ms) {
   if (a < 86400) return r.format(Math.round(sec / 3600), 'hour');
   return r.format(Math.round(sec / 86400), 'day');
 }
-// jeux à montrer : toute la guilde, ceux de la personne et ceux qui ont un évènement
-const shown = () => { const L = new Set(DATA.can); DATA.events.forEach(e => L.add(gameOf(e))); return ['guilde', ...GAMES.filter(g => L.has(g))]; };
+// jeux à montrer : toute la guilde, ceux de la personne dont la page est ouverte, ceux qui ont un évènement, et le jeu choisi (g)
+const shown = g0 => { const L = new Set([...DATA.can.filter(ctx.ouvert), g0]); DATA.events.forEach(e => L.add(gameOf(e))); return ['guilde', ...GAMES.filter(g => L.has(g))]; };
 // couleurs : un clic garde un seul jeu ; types : leurs icônes
-const legend = () => `<section class="box ev-leg"><h3>${te('ev.legend')}</h3><div class="ev-gl" role="group" aria-label="${te('ev.legend')}">${shown().map(g => `<button type="button" class="g-${g}${V.g === g ? ' on' : ''}" data-g="${g}" aria-pressed="${V.g === g}"><i></i>${esc(gname(g))}</button>`).join('')}</div>
+const legend = () => `<section class="box ev-leg"><h3>${te('ev.legend')}</h3><div class="ev-gl" role="group" aria-label="${te('ev.legend')}">${shown(V.g).map(g => `<button type="button" class="g-${g}${V.g === g ? ' on' : ''}" data-g="${g}" aria-pressed="${V.g === g}"><i></i>${esc(gname(g))}</button>`).join('')}</div>
   <p class="note">${te(V.g ? 'ev.legendOn' : 'ev.legendT')}</p>
   <h3 class="ev-lk">${te('ev.legendK')}</h3><ul>${KINDS.map(k => `<li><span class="ev-ic">${KI[k]}</span>${te('ev.k.' + k)}</li>`).join('')}</ul></section>`;
 
@@ -357,7 +357,7 @@ function calBox(st, home = false) {
       <h2><span class="ml">${esc(fMonth(st.m))}</span><span class="ms">${esc(F({ month: 'short', year: 'numeric' }).format(st.m))}</span></h2>
       <button type="button" class="icon-btn" data-mv="1" aria-label="${te('ev.next')}" title="${te('ev.next')}">${SV.next}</button>
       <button type="button" class="btn sm ghost" data-mv="0">${te('ev.today')}</button></div>
-    <div class="ev-grid" role="grid" aria-label="${esc(fMonth(st.m))}">${wd.map(x => `<span class="ev-wd" aria-hidden="true">${esc(x)}</span>`).join('')}${cells}</div>${home ? `<p class="mq-leg">${shown().map(g => `<span class="g-${g}"><i></i>${esc(gname(g))}</span>`).join('')}</p>` : ''}</section>`;
+    <div class="ev-grid" role="grid" aria-label="${esc(fMonth(st.m))}">${wd.map(x => `<span class="ev-wd" aria-hidden="true">${esc(x)}</span>`).join('')}${cells}</div>${home ? `<p class="mq-leg">${shown(st.g).map(g => `<span class="g-${g}"><i></i>${esc(gname(g))}</span>`).join('')}</p>` : ''}</section>`;
 }
 
 // liste à côté du mois : le jour choisi, sinon les prochains évènements

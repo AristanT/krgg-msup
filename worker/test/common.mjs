@@ -90,9 +90,9 @@ export function freshen(G) {
 }
 
 // réponse du nouveau script sans ce que l'ancien n'a pas : étiquette GAME MASTER de la page Admin (gm, 28/12/2026, banc admin.mjs) et site de toute
-// la guilde (30/12/2026, banc acces.mjs) : accès aux jeux et admin du site d'un compte (games, site, refused), jeu et droits d'un évènement
+// la guilde (30/12/2026, banc acces.mjs) : accès aux jeux et admin du site d'un compte (games, site, refused), type et état de chaque jeu (jeux, 31/12/2026), jeu et droits d'un évènement
 // (game, edit, can, resync)
-const NEUF = new Set(['gm', 'games', 'site', 'refused', 'game', 'edit', 'can', 'resync']);
+const NEUF = new Set(['gm', 'games', 'jeux', 'site', 'refused', 'game', 'edit', 'can', 'resync']);
 export function sansGm(r) {
   const nu = v => Array.isArray(v) ? v.map(nu) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => !NEUF.has(k)).map(([k, x]) => [k, nu(x)])) : v;
   return r && r.ok && r.data ? { ...r, data: nu(r.data) } : r;

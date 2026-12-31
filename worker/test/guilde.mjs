@@ -1,9 +1,9 @@
 // Banc du site ouvert à toute la guilde, dans Chrome sans interface (30 décembre 2026).
 // (1) Vrai site branché sur le vrai Code.gs simulé, Discord simulé (rôles, salons, membres, messages) : connexion, accueil de la guilde, tuiles selon les
-// rôles, demande d'un rôle, admin du jeu qui le donne, page qui s'ouvre, grade Foxhole validé, admin du site (jeu ouvert, salon des annonces, compte
-// bloqué), page d'un jeu modifiée, évènement d'un jeu, menu de côté qui ne montre que le jeu ouvert, « KRGG HOME » qui ramène à l'accueil. (2) Démo :
+// rôles, demande d'un rôle, admin du jeu qui le donne, page qui s'ouvre, grade Foxhole validé, admin du site (type, état et phrase d'un jeu, états créés,
+// salon des annonces, compte bloqué), page d'un jeu modifiée, évènement d'un jeu, menu de côté qui ne montre que le jeu ouvert, « KRGG HOME » qui ramène à l'accueil. (2) Démo :
 // toutes les pages, trois comptes, trois langues, ordinateur et téléphone : aucune erreur, aucun texte manquant, rien qui dépasse, le menu du bon jeu.
-// Lancer : PW=/chemin/vers/node_modules/playwright node worker/test/guilde.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
+// Lancer : PW=/chemin/vers/node_modules/playwright node worker/test/guilde.mjs   (Chrome : CHROME=/usr/bin/google-chrome ; PARTIE=1 ou 2 : une seule partie)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,6 +89,7 @@ async function onglet({ session, lang = 'fr', vp = { width: 1440, height: 900 },
   return p;
 }
 const tuiles = p => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.mq-g')].map(e => [/ g-(\w+)/.exec(' ' + e.className)[1], ['open', 'lock', 'soon'].find(k => e.classList.contains(k)) + (e.querySelector('.mq-ask') ? '+' : '')])));
+const etiquettes = p => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.mq-gg .mq-g')].map(e => [/ g-(\w+)/.exec(' ' + e.className)[1], [...e.querySelectorAll('.gtags i')].map(i => i.textContent).join(' ')])));
 // lignes du menu affichées, dans l'ordre (menu replié : pareil)
 const menu = p => p.$$eval('.nav a, .nav .gh', l => l.filter(a => a.offsetParent).map(a => a.querySelector('span').textContent));
 const GUILDE = ['Accueil', 'Évènements', 'Foxhole', 'Minecraft', 'World of Warcraft', 'Elite Dangerous', 'Dune: Awakening', 'ECO', 'Wiki'];
@@ -106,7 +107,8 @@ const arret = async e => { BAD++; J[0].push('✗ arrêt : ' + e.message.split('\
 async function vrai() {
   let noa = await connexion(3001);
   await noa.waitForSelector('.mq-g');
-  eq(await tuiles(noa), { foxhole: 'lock+', minecraft: 'lock+', wow: 'lock+', elite: 'lock+', dune: 'lock+', eco: 'lock+', arma: 'soon', sc: 'soon' }, 'connexion sans aucun rôle : accueil ouvert, jeux fermés, un bouton pour demander chaque rôle');
+  eq(await tuiles(noa), { foxhole: 'lock+', minecraft: 'lock+', wow: 'lock+', elite: 'lock+', dune: 'lock+', eco: 'lock+', arma: 'soon', sc: 'soon', gw: 'soon', dofus: 'soon', pz: 'soon' }, 'connexion sans aucun rôle : accueil ouvert, jeux fermés, un bouton pour demander chaque rôle');
+  eq(await etiquettes(noa), { foxhole: 'Guilde Ouverte', minecraft: 'Serveur Ouvert', wow: 'Guilde Ouverte', elite: 'Guilde Ouverte', dune: 'Guilde Ouverte', eco: 'Serveur Ouvert', arma: 'Guilde Bientôt', sc: 'Guilde Bientôt', gw: 'Guilde Bientôt', dofus: 'Guilde Bientôt', pz: 'Serveur Bientôt' }, 'étiquettes en bas des images : guilde ou serveur, puis l’état');
   ok(new URL(noa.url()).search === '', 'adresse propre après la connexion');
   eq(await noa.evaluate(() => [document.querySelectorAll('.mo-m').length, document.querySelectorAll('#ngames .nlock').length, !!document.querySelector('#nfox'), !!document.querySelector('#nadm'), document.querySelector('.search') && getComputedStyle(document.querySelector('.search')).display]), [1, 6, false, false, 'none'], 'un seul mode du mot du jour, six jeux fermés dans le menu, ni outils Foxhole ni admin ni recherche');
   await noa.va('#/carte'); await noa.waitForSelector('.gh-lk');
@@ -169,15 +171,35 @@ async function vrai() {
   await rec.va('#/carte'); await rec.waitForSelector('.view.v-map'); ok(rec.url().endsWith('#/carte'), 'la carte s’ouvre');
 
   await brann.va('#/admin'); await brann.waitForSelector('.ad-g');
-  ok(await brann.locator('.ad-g.g-foxhole .btn').count() === 0 && await brann.locator('.ad-g .btn').count() === 7, 'admin du site : Foxhole fixe, 7 jeux à régler');
-  await brann.click('[data-jeu=arma]'); await brann.check('#adopen'); await brann.fill('[data-pk=r] input', 'tact'); await brann.click('[data-pk=r] [data-add]'); await brann.fill('[data-pk=p] input', 'mina'); await brann.waitForTimeout(80);
+  eq(await brann.evaluate(() => [document.querySelectorAll('.ad-g [data-jeu]').length, [...document.querySelectorAll('.ad-e .gtags')].map(x => x.textContent)]), [11, ['Ouvert', 'Bientôt', 'En pause', 'Fermé', 'Masqué']], 'admin du site : onze jeux à régler, cinq états prêts');
+  await brann.click('[data-jeu=foxhole]');
+  eq(await brann.evaluate(() => [[...document.querySelectorAll('[name=ade]')].map(i => i.value), document.querySelectorAll('.ad-pk').length]), [['on', 'pause'], 0], 'Foxhole : seulement les états qui laissent entrer le régiment, grades fixes');
+  await brann.click('.modal [data-close]');
+  await brann.click('[data-jeu=arma]'); await brann.check('[name=adk][value=serveur]'); await brann.check('[name=ade][value=on]'); await brann.fill('#add', 'Opérations <b>du jeudi</b>');
+  eq(await brann.evaluate(() => { const g = document.querySelector('.modal .mq-g'); return [g.querySelector('small').textContent, [...g.querySelectorAll('.gtags i')].map(i => i.textContent), [...document.querySelectorAll('[name=ade]+span')].map(x => x.textContent)]; }), ['Opérations <b>du jeudi</b>', ['Serveur', 'Ouvert'], ['Ouvert', 'Bientôt', 'En pause', 'Fermé', 'Masqué']], 'image de l’accueil refaite à chaque choix, noms des états accordés à « serveur »');
+  await brann.fill('[data-pk=r] input', 'tact'); await brann.click('[data-pk=r] [data-add]'); await brann.fill('[data-pk=p] input', 'mina'); await brann.waitForTimeout(80);
   const gens = await brann.locator('[data-pk=p] [data-add]').count();
   await brann.click('#adsave'); await brann.waitForFunction(() => !document.querySelector('.modal'));
-  eq([gens, await brann.txt('.ad-g.g-arma .ad-st'), /Section Tactique/.test(await brann.txt('.ad-g.g-arma'))], [0, 'Ouvert', true], 'Arma III ouvert avec son rôle ; une personne jamais connectée n’est pas proposée');
+  eq([gens, await brann.txt('.ad-g.g-arma .gtags'), /Section Tactique/.test(await brann.txt('.ad-g.g-arma'))], [0, 'Serveur Ouvert', true], 'Arma III ouvert avec son rôle ; une personne jamais connectée n’est pas proposée');
+  // un état créé depuis la fenêtre d'un jeu : choisi tout de suite
+  await brann.click('[data-jeu=gw]'); await brann.click('.modal [data-new]'); await brann.waitForSelector('#adef');
+  await brann.click('#adef [type=submit]'); ok(/Donne un nom/.test(await brann.txt('.toast:last-child')) && await brann.locator('#adef').count() === 1, 'état sans nom : refusé');
+  await brann.fill('#adef [name=n]', 'Recrutement'); await brann.check('#adef [name=c][value=rose]'); await brann.check('#adef [name=a][value=on]'); await brann.click('#adef [type=submit]'); await brann.waitForFunction(() => !document.querySelector('#adef'));
+  eq(await brann.evaluate(() => { const i = document.querySelector('[name=ade]:checked'); return [i.nextElementSibling.textContent, i.nextElementSibling.className, [...document.querySelectorAll('.modal .mq-g .gtags i')].map(x => x.textContent)]; }), ['Recrutement', 'c-rose', ['Guilde', 'Recrutement']], 'état créé depuis un jeu : nom, couleur, et déjà choisi');
+  await brann.click('#adsave'); await brann.waitForFunction(() => !document.querySelector('.modal'));
+  eq(await brann.$$eval('.ad-e', l => l.map(x => x.textContent.replace(/(Ceux|Les admins).*/, ''))), ['Ouvert7 jeux', 'Bientôt3 jeux', 'En pauseAucun jeu', 'FerméAucun jeu', 'MasquéAucun jeu', 'Recrutement1 jeu'], 'liste des états, et combien de jeux ont chacun');
+  await brann.click('.ad-e:last-child'); await brann.waitForSelector('#adef'); eq([await brann.locator('#adef [data-del]').count(), /Guild Wars 3/.test(await brann.txt('#adef .note'))], [0, true], 'état utilisé : pas de bouton « Supprimer », les jeux concernés sont dits'); await brann.click('#adef [data-close]');
+  await brann.click('[data-etat=off]'); await brann.click('#adef [data-del]'); await brann.click('.modal .btn.danger:not([data-del])'); await brann.waitForFunction(() => document.querySelectorAll('.ad-e').length === 5);
+  ok(!/Fermé/.test(await brann.txt('.ad-es')), 'état supprimé : plus dans la liste');
+  await brann.click('[data-jeu=eco]'); await brann.check('[name=ade][value=hid]'); await brann.click('#adsave'); await brann.waitForFunction(() => !document.querySelector('.modal'));
   await brann.selectOption('#adann', '54'); await brann.waitForFunction(() => /Raid WoW mercredi/.test(document.querySelector('#adsb').textContent));
   await brann.va('#/accueil'); await brann.waitForSelector('.mq-an');
   eq(await brann.evaluate(() => [[...document.querySelectorAll('.mq-an>a')].map(a => a.className + ':' + a.querySelector('b').textContent), document.querySelector('.mq-an p').textContent, document.querySelectorAll('.mq-an script').length]), [['g-wow:Raid WoW mercredi', 'g-minecraft:Nouvelle carte Minecraft'], 'Rendez-vous à 20 h 45 <script>alert(1)</script>', 0], 'annonces Discord sur l’accueil, chacune à la couleur de son jeu, texte inoffensif');
   ok((await tuiles(brann)).arma === 'open', 'tuile Arma III ouverte');
+  await noa.reload(); await noa.va('#/accueil'); await noa.waitForSelector('.mq-an');
+  await noa.waitForFunction(() => !document.querySelector('.mq-gg .g-eco'));
+  eq([await etiquettes(noa), (await tuiles(noa)).gw, (await menu(noa)).includes('ECO'), await noa.txt('.mq-g.g-arma small')], [{ foxhole: 'Guilde Ouverte', minecraft: 'Serveur Ouvert', wow: 'Guilde Ouverte', elite: 'Guilde Ouverte', dune: 'Guilde Ouverte', arma: 'Serveur Ouvert', gw: 'Guilde Recrutement', sc: 'Guilde Bientôt', dofus: 'Guilde Bientôt', pz: 'Serveur Bientôt' }, 'lock+', false, 'Opérations <b>du jeudi</b>'], 'chez un membre : états et phrase à jour, jeux ouverts en premier, ECO masqué partout, rôle à demander pour Guild Wars 3');
+  await brann.va('#/eco'); await brann.waitForSelector('.gh-prep'); ok(/Masqué/.test(await brann.txt('.gh-prep')), 'jeu masqué : son admin garde sa page, qui dit pourquoi personne ne la voit');
   await brann.va('#/admin'); await brann.waitForSelector('.ad-us'); await brann.fill('#adfind', 'noa');
   eq(await brann.locator('.ad-us li').count(), 1, 'recherche d’un compte');
   await brann.click('[data-bloque]'); await brann.click('.modal .btn.danger'); await brann.waitForSelector('.ad-us li.off');
@@ -194,8 +216,9 @@ async function vrai() {
 }
 async function demo() {
   // jeu d'une adresse : le menu ne montre que lui ('' : tous)
-  const jeu = h => (/^#\/(foxhole|stock|todo|statistiques|couts|commandes|engine-room|admin\/foxhole)/.test(h) ? 'foxhole' : ((/^#\/(?:admin\/)?(minecraft|wow|elite|dune|eco|star-citizen)/.exec(h) || [])[1] || (/jeu=(\w+)/.exec(h) || [])[1] || '').replace('star-citizen', 'sc'));
-  const PAGES = ['#/accueil', '#/foxhole', '#/minecraft', '#/wow', '#/elite', '#/dune', '#/eco', '#/star-citizen', '#/evenements', '#/evenements?jeu=foxhole', '#/evenements?jeu=dune', '#/admin', '#/admin/foxhole', '#/admin/minecraft', '#/stock', '#/todo', '#/statistiques', '#/couts', '#/commandes', '#/engine-room'];
+  const COURT = { 'star-citizen': 'sc', 'guild-wars': 'gw', 'project-zomboid': 'pz' }, slug = h => (/^#\/(?:admin\/)?(minecraft|wow|elite|dune|eco|dofus|star-citizen|guild-wars|project-zomboid)/.exec(h) || [])[1] || (/jeu=(\w+)/.exec(h) || [])[1] || '';
+  const jeu = h => (/^#\/(foxhole|stock|todo|statistiques|couts|commandes|engine-room|admin\/foxhole)/.test(h) ? 'foxhole' : COURT[slug(h)] || slug(h));
+  const PAGES = ['#/accueil', '#/foxhole', '#/minecraft', '#/wow', '#/elite', '#/dune', '#/eco', '#/star-citizen', '#/guild-wars', '#/dofus', '#/project-zomboid', '#/evenements', '#/evenements?jeu=foxhole', '#/evenements?jeu=dune', '#/admin', '#/admin/foxhole', '#/admin/minecraft', '#/admin/dofus', '#/stock', '#/todo', '#/statistiques', '#/couts', '#/commandes', '#/engine-room'];
   const jobs = [['', 'fr', 1440], ['', 'en', 390], ['', 'zh', 1024], ['=member', 'fr', 390], ['=member', 'zh', 1440], ['=new', 'en', 1440], ['=new', 'fr', 390]];
   const faire = async ([qui, lang, w]) => {
     const p = await onglet({ lang, vp: { width: w, height: w < 600 ? 844 : 900 }, url: '?demo' + qui }), pb = [];
@@ -211,7 +234,8 @@ async function demo() {
   const q = [...jobs]; await Promise.all([0, 1, 2].map(async () => { while (q.length) await faire(q.shift()); }));
 }
 // les deux parties ne dépendent pas l'une de l'autre : en même temps
-await Promise.all([vrai().catch(arret), demo().catch(arret)]);
+const partie = process.env.PARTIE;
+await Promise.all([partie !== '2' && vrai().catch(arret), partie !== '1' && demo().catch(arret)]);
 J.forEach(l => console.log(l.join('\n')));
 await browser.close(); srv.close();
 console.log(BAD ? `\n${BAD} problème(s), ${OKS} vérifications passées ; captures : ${OUT}` : `\nTout est bon : ${OKS} vérifications ; captures : ${OUT}`);

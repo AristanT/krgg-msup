@@ -2907,8 +2907,15 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 }
 
 /* ---------- jeux de la guilde (js/jeux.js) : une couleur par jeu, --tc ; --g1 à --g3 : dégradé des fiches (clair en haut à gauche, foncé en bas à droite) ---------- */
-.g-foxhole,.g-minecraft,.g-wow,.g-elite,.g-dune,.g-eco,.g-arma,.g-sc{--g1:color-mix(in srgb,var(--tc) 66%,#0b0808);--g2:color-mix(in srgb,var(--tc) 32%,#0e0b0a);--g3:color-mix(in srgb,var(--tc) 9%,#14110f)}
-.g-foxhole{--tc:#fd8c26}.g-minecraft{--tc:#a879ff}.g-wow{--tc:#f0463a}.g-elite{--tc:#3fa7ff}.g-dune{--tc:#e3ae35}.g-eco{--tc:#ff6fae}.g-arma,.g-sc{--tc:#9a918a}
+.g-foxhole,.g-minecraft,.g-wow,.g-elite,.g-dune,.g-eco,.g-arma,.g-sc,.g-gw,.g-dofus,.g-pz{--g1:color-mix(in srgb,var(--tc) 66%,#0b0808);--g2:color-mix(in srgb,var(--tc) 32%,#0e0b0a);--g3:color-mix(in srgb,var(--tc) 9%,#14110f)}
+.g-foxhole{--tc:#fd8c26}.g-minecraft{--tc:#a879ff}.g-wow{--tc:#f0463a}.g-elite{--tc:#3fa7ff}.g-dune{--tc:#e3ae35}.g-eco{--tc:#ff6fae}
+.g-arma{--tc:#9fb0c3}.g-sc{--tc:#6673ff}.g-gw{--tc:#d95cf0}.g-dofus{--tc:#41d3ea}.g-pz{--tc:#bd6a4c}
+/* couleur d'un état (js/jeux.js, COULEURS) */
+.c-violet{--ec:#a879ff}.c-bleu{--ec:#3fa7ff}.c-rose{--ec:#ff6fae}.c-rouge{--ec:#ff5548}.c-orange{--ec:#fd8c26}.c-jaune{--ec:#ffd447}.c-gris{--ec:#a39a93}.c-blanc{--ec:#f5f0eb}
+/* étiquettes d'un jeu : guilde ou serveur, puis son état, avec un point de sa couleur */
+.gtags{display:flex;flex-wrap:wrap;gap:5px;max-width:100%}
+.gtags i{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:24px;padding:0 9px;border-radius:999px;background:rgba(255,255,255,.16);color:#f5f0eb;font:600 12px/1 var(--f-body);white-space:nowrap}
+.gtags i[class]::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--ec)}
 .g-guilde{--tc:#efe6dc;--g1:#6e655d;--g2:#38322d;--g3:#181513}
 
 /* ---------- menu : toute la guilde (les jeux sans accès grisés, avec un cadenas) ; ou seulement le jeu ouvert : retour à la guilde, son accueil, ses
@@ -2961,17 +2968,19 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mq-ht p{margin:0 0 10px;color:#f0d8c8}
 .mq-ht h2{margin:0 0 10px;max-width:11ch;font-size:50px;line-height:1.02}
 .mq-ht span{display:block;max-width:34ch;color:#eadfd7}
-/* les jeux : deux grands, puis les autres ; fermé : gris avec un cadenas */
+/* les jeux : deux grands, puis les autres en lignes pleines (--a, --b, --c : images sur la ligne, ordinateur, tablette, téléphone ; js/guilde.js, lignes) ;
+   rôle à demander : gris ; page fermée aux joueurs (bientôt…) : assombrie */
 .mq-gg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.mq-gs{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
-.mq-g{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;min-height:176px;padding:14px;border-radius:20px;overflow:hidden;background:var(--panel2)}
-.mq-g.big{min-height:210px;padding:18px}
+.mq-gs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px}
+.mq-gs>.mq-g{--n:var(--a);flex:1 0 calc((100% - (var(--n) - 1)*12px)/var(--n) - .1px);min-width:0}
+.mq-g{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;gap:12px;min-height:190px;padding:14px;border-radius:20px;overflow:hidden;background:var(--panel2)}
+.mq-g.big{min-height:220px;padding:18px}
 .mq-g>img,.mq-g::after{position:absolute;inset:0;width:100%;height:100%}
 .mq-g>img{z-index:-2;object-fit:cover;transition:transform .35s}
 .mq-g::after{content:"";z-index:-1;background:linear-gradient(0deg,rgba(14,12,11,.95) 6%,rgba(14,12,11,.68) 46%,rgba(14,12,11,.06) 88%)}
 .mq-g:not(.soon):hover>img{transform:scale(1.04)}
-.mq-g.lock>img{filter:grayscale(.85) brightness(.62)}
-.mq-g.soon>img{filter:grayscale(1) brightness(.42)}
+.mq-g.lock>img,.mq-g.soon>img{filter:grayscale(.85) brightness(.62)}
+.mq-g.a-ferme>img,.mq-g.a-cache>img{filter:grayscale(.3) brightness(.74)}
 .mq-ga{position:absolute;inset:0;z-index:1;border-radius:20px}
 .mq-ga:focus-visible{outline-offset:-4px}
 .mq-gt{display:flex;justify-content:flex-end;min-height:30px}
@@ -2983,11 +2992,14 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .mq-gb small{margin-top:3px;font-size:12px;color:#d6ccc4}
 .mq-g.big b{font-size:28px}
 .mq-g.big small{font-size:14px}
-.mq-ask,.mq-soon{display:inline-flex;align-items:center;min-height:28px;margin-top:9px;padding:0 11px;border:0;border-radius:999px;font:600 12px/1 var(--f-body);white-space:nowrap}
+.mq-gb .gtags{margin-top:9px}
+.mq-g.big .gtags i{min-height:27px;padding:0 11px;font-size:13px}
+.mq-ask,.mq-soon{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;border:0;border-radius:999px;font:600 12px/1 var(--f-body);white-space:nowrap}
 .mq-ask{position:relative;z-index:2;background:var(--accent);color:var(--ink);cursor:pointer}
 .mq-ask:hover{background:var(--accent-hi)}
 .mq-ask:disabled{opacity:.5;cursor:wait}
-.mq-soon{background:rgba(255,255,255,.12);color:#cfc6bf}
+.mq-soon{background:rgba(18,17,16,.78);color:#efe6dc}
+.mq-soon svg{width:15px;height:15px;flex:none}
 /* mois et colonne de droite */
 .mq-2{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:18px}
 .mq-col{display:grid;gap:18px;align-content:start}
@@ -3039,9 +3051,12 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .gh-hero::after{content:"";z-index:-1;background:linear-gradient(90deg,rgba(14,12,11,.8) 0%,rgba(14,12,11,.4) 45%,rgba(14,12,11,0) 75%),linear-gradient(0deg,rgba(14,12,11,.75),rgba(14,12,11,0) 60%)}
 .gh-hero.ferme{min-height:260px}
 .gh-hero.ferme>img{filter:grayscale(.85) brightness(.62)}
+.gh-hero.ferme:is(.a-ferme,.a-cache)>img{filter:grayscale(.3) brightness(.74)}
 .gh-ht p{display:flex;align-items:center;gap:8px;margin:0 0 8px;color:#eadfd7}
 .gh-ht p svg{width:20px;height:20px;color:var(--tc)}
 .gh-ht h2{font-size:50px;line-height:1.02}
+.gh-ht .gtags{margin-top:14px}
+.gh-ht .gtags i{min-height:28px;padding:0 12px;font-size:13px}
 .gh-ha{margin-top:18px}
 .gh-ha .ncount{margin:0 0 0 2px;background:var(--accent);color:var(--ink)}
 .gh-add{margin-top:14px}
@@ -3099,8 +3114,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .ad-gn{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .ad-gn h3{font-size:17px}
 .ad-gn .link{font-size:13px}
-.ad-st{padding:4px 10px;border-radius:999px;background:var(--panel3);color:var(--text2);font:600 12px/1.3 var(--f-body)}
-.ad-st.on{background:rgba(168,121,255,.2);color:#c4a3ff}
+.ad-gn .gtags i,.ad-e .gtags i,.ad-ep .gtags i{background:var(--panel3)}
 .ad-g>.btn{justify-self:end}
 .ad-g dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin:0}
 .ad-g dt{margin-bottom:5px;font-size:12px;color:var(--text3)}
@@ -3115,7 +3129,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .ad-find svg,.ad-in>svg{position:absolute;left:13px;top:12px;width:18px;height:18px;color:var(--text3);pointer-events:none}
 .ad-find input,.ad-in input{padding-left:40px}
 .ad-us{display:grid;gap:2px;margin:0;padding:0;list-style:none}
-.ad-us li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px 104px;align-items:center;gap:8px 16px;padding:8px 6px;border-radius:14px}
+.ad-us li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 120px 104px;align-items:center;gap:8px 16px;padding:8px 6px;border-radius:14px}
 .ad-us li:hover{background:var(--panel2)}
 .ad-us li.off .mrow{opacity:.55}
 .ad-us b{font-weight:600}
@@ -3131,9 +3145,36 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .ad #adask .avatar.lg{width:46px;height:46px;font-size:18px}
 .ad-f{display:grid;gap:16px}
 .ad-f .field>.note{font-size:13px}
-.ad-f .chk{color:var(--text)}
-.ad-f .chk b{display:block;font-weight:600}
-.ad-f .chk small{display:block;color:var(--text3);font-size:13px}
+/* états d'un jeu : liste de la page admin */
+.ad-es{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.ad-e{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;padding:12px 14px;border:0;border-radius:16px;background:var(--panel2);color:var(--text);font:500 13px/1.4 var(--f-body);text-align:left;cursor:pointer}
+.ad-e:hover{background:var(--panel3)}
+.ad-e:hover .gtags i{background:var(--panel)}
+.ad-e em{font-style:normal;color:var(--text3)}
+.ad-e small{grid-column:1/-1;font-size:13px;color:var(--text2)}
+/* fenêtre d'un jeu ou d'un état : image de l'accueil, choix en pastilles, couleurs, qui entre ; l'entrée radio reste là, invisible, pour le clavier */
+.ad-pv .mq-g{min-height:150px}
+.ad-pv .mq-g:hover>img{transform:none}
+.ad-seg,.ad-co{display:flex;flex-wrap:wrap;gap:6px}
+.ad-seg label,.ad-co label,.ad-ac label{position:relative;cursor:pointer}
+:is(.ad-seg,.ad-co) input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ad-seg label>span,.ad-new{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 15px;border:0;border-radius:999px;background:var(--panel2);color:var(--text2);font:600 14px/1 var(--f-body)}
+.ad-seg label>span[class]::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:var(--ec)}
+.ad-seg label:hover>span,.ad-new:hover{background:var(--panel3);color:var(--text)}
+.ad-seg input:checked+span{background:var(--accent);color:var(--ink)}
+.ad-seg input:checked+span[class]::before{box-shadow:0 0 0 2px var(--ink)}
+:is(.ad-seg,.ad-co) input:focus-visible+span{outline:2px solid var(--text);outline-offset:2px}
+.ad-new{padding-left:11px;background:none;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+.ad-new svg{width:17px;height:17px}
+.ad-co label>span{display:block;width:34px;height:34px;border-radius:50%;background:var(--ec)}
+.ad-co input:checked+span{box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--text)}
+.ad-ac{display:grid;gap:4px}
+.ad-ac label{display:flex;align-items:flex-start;gap:10px;padding:7px 0;font-size:14px;color:var(--text)}
+.ad-ac input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--accent)}
+.ad-ac label:has(:disabled){color:var(--text3);cursor:not-allowed}
+.mbox .ad-f .macts{margin-top:4px}
+.mbox .ad-f .macts .danger{margin-right:auto}
+@media (max-width:480px){.mbox .ad-f .macts{flex-wrap:wrap}.mbox .ad-f .macts .danger{order:1;flex:1 1 100%;margin:0}.ad-co{gap:5px}.ad-co label>span{width:32px;height:32px}}
 .ad-ls{display:grid;gap:8px}
 .ad-ls:empty{display:none}
 .ad-ls+.btn{justify-self:start}
@@ -3153,7 +3194,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .ad-sg i{width:9px;height:9px;flex:none;border-radius:50%}
 .ad-sg em{padding:6px 10px}
 
-@media (max-width:1250px){.mq-gs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:1250px){.mq-gs>.mq-g{--n:var(--b)}}
 @media (max-width:1100px){.mq-2{grid-template-columns:minmax(0,1fr)}.ad-g{grid-template-columns:96px minmax(0,1fr) auto}.ad-g>img{width:96px;height:60px}.ad-g dl{grid-column:1/-1;grid-row:2}}
 @media (max-width:900px){
   .mq,.mq-2,.mq-col,.ad{gap:14px}
@@ -3162,7 +3203,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
   .mq-ht p{margin-bottom:6px}
   .mq-ht h2{max-width:none;margin-bottom:6px;font-size:34px}
   .mq-gg{grid-template-columns:minmax(0,1fr)}
-  .mq-gs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mq-gs>.mq-g{--n:var(--c)}
   .mq-g{min-height:160px}
   .mq-g.big{min-height:168px}
   .mq [data-p]>.box,.gh-fx .box,.ad .box{padding:18px 16px}
@@ -3179,10 +3220,14 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 }
 @media (min-width:701px) and (max-width:900px){.ghome .ev-d{min-height:96px}}
 @media (max-width:600px){
-  .ad-g dl{grid-template-columns:minmax(0,1fr)}
-  .ad-g{grid-template-columns:84px minmax(0,1fr)}
+  .mq-gs>.mq-g{padding:12px}
+  .mq-gs .gtags{gap:4px}
+  .mq-gs .gtags i{gap:5px;min-height:23px;padding:0 7px;font-size:11.5px}
+  .mq-gs .gtags i[class]::before{width:7px;height:7px}
+  .ad-g{grid-template-columns:84px minmax(0,1fr) 38px;gap:12px;padding:10px}
   .ad-g>img{width:84px;height:54px}
-  .ad-g>.btn{grid-column:1/-1;justify-self:start}
+  .ad-g>.btn{align-self:start;justify-content:center;width:38px;padding:0}
+  .ad-g>.btn span{display:none}
   .ad-l{grid-template-columns:minmax(0,1fr) 38px}
   .ad-l [data-lh]{grid-column:1;grid-row:2}
   .ad-l .icon-btn{grid-column:2;grid-row:1}

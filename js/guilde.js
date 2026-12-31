@@ -5,7 +5,7 @@
 // (mot d'accueil, liens, annonces) et les demandes de grade.
 import { t, locale } from './i18n.js';
 import { call, isMock, snap } from './api.js';
-import { GAMES, GI, gid, gname, gshort, gsub, gimg, ghref, gadmin, has, adminOf, adminGames } from './jeux.js';
+import { GAMES, GI, TYPES, ACCES, COULEURS, ETATS0, gid, gname, gshort, gsub, gimg, ghref, gadmin, has, adminOf, adminGames, reg, ouvert, visibles } from './jeux.js';
 import * as EV from './events.js';
 import * as MO from './mot.js';
 
@@ -47,6 +47,9 @@ const fjour = ms => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: '
 const pli = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const me = () => ctx.me() || {};
 const ext = 'target="_blank" rel="noopener noreferrer"';
+// étiquettes d'un jeu (r : ses réglages, reg) : guilde ou serveur, puis son état ; nom de départ accordé (une guilde est ouverte, un serveur est ouvert)
+const etat = r => r.n || t('gd.e.' + r.e + (r.k === 'guilde' && ['on', 'off', 'hid'].includes(r.e) ? 'F' : ''));
+const tags = r => `<span class="gtags"><i>${te('gd.k.' + r.k)}</i><i class="c-${esc(r.c)}">${esc(etat(r))}</i></span>`;
 
 export function init(c) { ctx = c; }
 export function reset() { D = vide(); quitter(); }
@@ -92,11 +95,12 @@ const trou = p => `<div data-p="${p}"></div>`;
 /* ---------- accueil de la guilde ---------- */
 export function home(view) {
   P = { k: 'home', g: '' };
+  const V = visibles(me()), n = Math.max(0, V.length - 2), [a, b, c] = [6, 3, 2].map(m => lignes(n, m));
   const parts = [
     ['demo', ctx.demoBar()],
     ['hero', `<section class="mq-hero"><div class="mq-ht"><p>${te('home.hello', { name: me().pseudo || '?' })}</p><h2>${te('gd.title')}</h2><span>${te('gd.lead')}</span></div></section>`],
-    ['jeux', `<section class="box hbox"><div class="shead"><div><p>${te('gd.gamesSub', { n: GAMES.length })}</p><h2>${te('gd.games')}</h2></div></div>
-      <div class="mq-gg">${GAMES.slice(0, 2).map(g => tuile(g, true)).join('')}<div class="mq-gs">${GAMES.slice(2).map(g => tuile(g)).join('')}</div></div></section>`],
+    ['jeux', `<section class="box hbox"><div class="shead"><div><p>${te('gd.gamesSub', { n: V.length })}</p><h2>${te('gd.games')}</h2></div></div>
+      <div class="mq-gg">${V.slice(0, 2).map(g => tuile(g, 'big')).join('')}${n ? `<div class="mq-gs">${V.slice(2).map((g, i) => tuile(g, '', `--a:${a[i]};--b:${b[i]};--c:${c[i]}`)).join('')}</div>` : ''}</div></section>`],
     ['cal', EV.homeCal()],
     ['mot', MO.homeHTML(true), MO.homeBind],
     ['next', EV.homeNext(has(me(), 'foxhole') ? 5 : 6)],
@@ -107,15 +111,21 @@ export function home(view) {
     root => { EV.homeBind(root, ctx.redraw); root.addEventListener('click', clicRole); });
   MO.relance();
 }
-// un jeu : son image, son nom et son état ; toute la tuile ouvre sa page (fermée : la page explique quoi faire), le bouton demande le rôle sur place
-function tuile(g, grand) {
-  const st = (me().games || {})[g] || 'soon', ouvert = st === 'member' || st === 'admin';
-  const etat = st === 'no' ? `<button type="button" class="mq-ask" data-role="${g}">${te('gd.ask')}</button>` : st === 'soon' ? `<span class="mq-soon">${te('nav.soon')}</span>`
-    : ouvert ? '' : `<span class="mq-soon">${te('gd.st.' + st)}</span>`;
-  const rond = ouvert ? `<em class="mq-lock go">${SV.arrow}</em>` : st === 'soon' ? '' : `<em class="mq-lock">${st === 'no' || st === 'refused' ? SV.lock : SV.clock}</em>`;
-  return `<div class="mq-g g-${g}${grand ? ' big' : ''} ${ouvert ? 'open' : st === 'soon' ? 'soon' : 'lock'}"><img src="${gimg(g)}" alt="">${st === 'soon' ? '' : `<a class="mq-ga" href="${ghref(g)}" aria-label="${esc(gname(g))}"></a>`}
-    <span class="mq-gt">${rond}</span><span class="mq-gb"><b>${esc(gname(g))}</b><small>${esc(gsub(g))}</small>${etat}</span></div>`;
+// petites images : des lignes pleines, max par ligne (9 : 4 puis 5) ; pour chaque image, combien sur sa ligne
+function lignes(n, max) {
+  const k = Math.ceil(n / max), plus = n % k;
+  return [...Array(k)].flatMap((_, i) => { const c = Math.floor(n / k) + (i >= k - plus ? 1 : 0); return Array(c).fill(c); });
 }
+// un jeu : en haut, ce que la personne peut faire (ouvrir, demander le rôle) ; en bas, son nom, sa phrase et ses étiquettes (guilde ou serveur, état).
+// Toute l'image ouvre sa page ; page fermée à la personne et rien à demander (soon) : pas de lien
+function tuile(g, cls, style) {
+  const r = reg(me(), g), st = (me().games || {})[g] || 'soon', entre = has(me(), g);
+  const haut = entre ? `<em class="mq-lock go">${SV.arrow}</em>` : st === 'no' ? `<button type="button" class="mq-ask" data-role="${g}">${te('gd.ask')}</button>` : st === 'soon' ? ''
+    : `<span class="mq-soon">${st === 'refused' ? SV.lock : SV.clock}${te('gd.st.' + st)}</span>`;
+  return `<div class="mq-g g-${g} ${cls} ${entre ? 'open' : st === 'soon' ? 'soon' : 'lock'} a-${esc(r.a)}"${style ? ` style="${style}"` : ''}><img src="${gimg(g)}" alt="">${st === 'soon' ? '' : `<a class="mq-ga" href="${ghref(g)}" aria-label="${esc(gname(g))}"></a>`}
+    <span class="mq-gt">${haut}</span>${bas(g, r)}</div>`;
+}
+const bas = (g, r) => `<span class="mq-gb"><b>${esc(gname(g))}</b>${r.d ? `<small>${esc(r.d)}</small>` : ''}${tags(r)}</span>`;
 /* annonces Discord : les dernières d'un salon choisi dans l'admin ; g : jeu ('' : accueil de la guilde). Rien à montrer : pas de bloc ;
    aux admins, ce qui manque (salon pas choisi, illisible…) */
 function annonces(a, g) {
@@ -129,12 +139,12 @@ function annonces(a, g) {
 // ouverte) ; fin : pastille en bout de ligne
 export function ligne(g, fin = '') {
   const s = (me().games || {})[g] || 'soon', ok = has(me(), g);
-  return `<a href="${ghref(g)}" data-p="game" data-r="${g === 'foxhole' ? 'fox' : g}" class="g-${g}${ok ? '' : ' nlock'}" title="${esc(ok ? gname(g) : gname(g) + ' : ' + t(s === 'soon' ? 'nav.soon' : 'gd.st.' + s))}">${GI[g]}<span>${esc(gname(g))}</span>${ok ? fin : `<i class="nlk">${s === 'no' || s === 'refused' ? SV.lock : SV.clock}</i>`}</a>`;
+  return `<a href="${ghref(g)}" data-p="game" data-r="${g === 'foxhole' ? 'fox' : g}" class="g-${g}${ok ? '' : ' nlock'}" title="${esc(ok ? gname(g) : gname(g) + ' : ' + (s === 'soon' ? etat(reg(me(), g)) : t('gd.st.' + s)))}">${GI[g]}<span>${esc(gname(g))}</span>${ok ? fin : `<i class="nlk">${s === 'no' || s === 'refused' ? SV.lock : SV.clock}</i>`}</a>`;
 }
-// menu de toute la guilde : les jeux ouverts et ceux qu'on peut demander ; Foxhole : le total de ce qui attend dans ses outils (js/app.js)
-export const menu = () => GAMES.filter(g => (me().games || {})[g] !== 'soon').map(g => ligne(g, g === 'foxhole' ? '<em class="ncount" id="nfoxn" hidden></em>' : '')).join('');
+// menu de toute la guilde : les jeux ouverts à la personne et ceux qu'elle peut demander ; Foxhole : le total de ce qui attend dans ses outils (js/app.js)
+export const menu = () => GAMES.filter(g => ouvert(me(), g) && (me().games || {})[g] !== 'soon').map(g => ligne(g, g === 'foxhole' ? '<em class="ncount" id="nfoxn" hidden></em>' : '')).join('');
 // carte orange en bas du menu, hors de Foxhole
-export const discordCard = () => `<div class="wc-h">${SV.chat}<span>${te('gd.dc')}</span></div><b class="mq-dn">${te('gd.dcN', { n: nf(MEMBRES_DC) + '+' })}</b><p>${te('gd.dcSub', { n: GAMES.length })}</p><a href="${DISCORD}" ${ext}>${te('gd.dcBtn')}<span>${SV.arrow}</span></a>`;
+export const discordCard = () => `<div class="wc-h">${SV.chat}<span>${te('gd.dc')}</span></div><b class="mq-dn">${te('gd.dcN', { n: nf(MEMBRES_DC) + '+' })}</b><p>${te('gd.dcSub', { n: visibles(me()).length })}</p><a href="${DISCORD}" ${ext}>${te('gd.dcBtn')}<span>${SV.arrow}</span></a>`;
 
 /* ---------- demande d'un rôle ---------- */
 async function clicRole(e) {
@@ -147,22 +157,24 @@ async function clicRole(e) {
 }
 
 /* ---------- page d'un jeu ---------- */
-const tete = (g, html, cls = '') => `<section class="gh-hero g-${g} ${cls}"><img src="${gimg(g)}" alt=""><div class="gh-ht"><p>${GI[g]}${esc(gsub(g))}</p><h2>${esc(gname(g))}</h2>${html}</div></section>`;
+const tete = (g, html, cls = '', r = reg(me(), g)) => `<section class="gh-hero g-${g} ${cls}"><img src="${gimg(g)}" alt=""><div class="gh-ht"><p>${GI[g]}${esc(r.d)}</p><h2>${esc(gname(g))}</h2>${tags(r)}${html}</div></section>`;
 export function game(view, g) {
   if (!has(me(), g)) return fermee(view, g);
   P = { k: 'jeu', g };
   loadJeu(g);
-  const x = D.jeu[g], d = x.d, adm = adminOf(me(), g), rows = EV.gameRows(g), n = asks(g);
+  const x = D.jeu[g], d = x.d, adm = adminOf(me(), g), rows = EV.gameRows(g), n = asks(g), prep = !ouvert(me(), g);
   const ajout = EV.canAdd(g) ? `<button type="button" class="btn sm" data-new="${g}">${SV.plus}<span>${te('ev.new')}</span></button>` : '';
   const parts = [
     ['demo', ctx.demoBar()],
     ['hero', tete(g, adm ? `<div class="gh-ha"><a class="btn" href="${gadmin(g)}">${SV.pencil}<span>${te('gd.edit')}</span>${n ? `<em class="ncount">${n}</em>` : ''}</a></div>` : '')],
+    // page pas ouverte : seuls ses admins sont là
+    ['prep', prep ? `<section class="box gh-prep"><p class="mq-note">${SV.lock}<span>${te('gd.prep', { e: etat(reg(me(), g)) })}</span>${me().site ? `<a class="link" href="#/admin">${te('gd.prepSet')}</a>` : ''}</p></section>` : ''],
     ['next', `<section class="box hbox"><div class="shead"><h2>${te('gd.next')}</h2><a class="link" href="#/evenements?jeu=${g}">${te('ev.homeAll')}</a></div>${!rows ? '<p class="empty">…</p>' : rows.length ? rows.join('') : `<p class="empty">${te('gd.nextNone')}</p>`}${ajout ? `<div class="gh-add">${ajout}</div>` : ''}</section>`],
     ['ann', d ? annonces(d.ann, g) : ''],
     ['info', infos(d, g)],
     ['mb', membres(d, g, x)]
   ];
-  peindre(view, 'jeu-' + g, `<div class="wrap home mq ghome">${trou('demo')}${trou('hero')}<div class="mq-2"><div class="mq-col">${trou('next')}${trou('ann')}</div><div class="mq-col">${trou('info')}${trou('mb')}</div></div></div>`, parts,
+  peindre(view, 'jeu-' + g, `<div class="wrap home mq ghome">${trou('demo')}${trou('hero')}${trou('prep')}<div class="mq-2"><div class="mq-col">${trou('next')}${trou('ann')}</div><div class="mq-col">${trou('info')}${trou('mb')}</div></div></div>`, parts,
     root => {
       EV.homeBind(root, ctx.redraw);
       root.addEventListener('click', e => {
@@ -194,17 +206,19 @@ export function foxExtras() {
   return a || i ? `<div class="mq gh-fx">${i}${a}</div>` : '';
 }
 
-// page fermée : pourquoi, et quoi faire (rôle à demander, demande envoyée ou refusée, grade à valider, page pas encore ouverte)
+// page fermée : pourquoi, et quoi faire (rôle à demander, demande envoyée ou refusée, grade à valider ; jeu en pause, fermé ou pas encore ouvert : rien)
 export function fermee(view, g) {
-  const st = (me().games || {})[g] || 'soon', fox = g === 'foxhole', cle = 'fermee-' + g + st;
+  const st = (me().games || {})[g] || 'soon', fox = g === 'foxhole', r = reg(me(), g);
+  // rien à demander : « arrive bientôt » (nom de départ), sinon le nom de l'état
+  const q = st !== 'soon' ? st : r.e === 'soon' && !r.n ? 'soon' : r.a === 'pause' ? 'pause' : 'off', cle = 'fermee-' + g + q + etat(r);
   P = { k: 'fermee', g };
   const verif = `<button type="button" class="btn${st === 'refused' ? '' : ' brass'}" data-verif>${te(st === 'wait' ? 'gd.lk.check0' : 'gd.lk.check')}</button>`;
   const btn = { no: `<button type="button" class="btn brass" data-role="${g}">${te('gd.ask')}</button>`, asked: verif + `<button type="button" class="btn ghost" data-annule>${te('gd.lk.cancel')}</button>`,
     refused: `<a class="btn brass" href="${DISCORD}" ${ext}>${te('gd.dcBtn')}</a>` + verif, wait: verif, soon: '' }[st] || '';
-  const txt = st === 'no' ? t(fox ? 'gd.lk.noFox' : 'gd.lk.noT', { g: gname(g) }) : t(fox && st === 'asked' ? 'gd.lk.askedFox' : 'gd.lk.' + st + 'T');
+  const txt = st === 'no' ? t(fox ? 'gd.lk.noFox' : 'gd.lk.noT', { g: gname(g) }) : t(fox && st === 'asked' ? 'gd.lk.askedFox' : 'gd.lk.' + q + 'T');
   peindre(view, cle, `<div class="wrap home mq ghome">${trou('demo')}${trou('hero')}${trou('box')}</div>`, [
-    ['demo', ctx.demoBar()], ['hero', tete(g, '', 'ferme')],
-    ['box', `<section class="box gh-lk"><i>${st === 'no' || st === 'refused' ? SV.lock : SV.clock}</i><div><h3>${te('gd.lk.' + st, { g: gname(g) })}</h3><p>${esc(txt)}</p></div>${btn ? `<div class="acts">${btn}</div>` : ''}</section>`]
+    ['demo', ctx.demoBar()], ['hero', tete(g, '', 'ferme a-' + esc(r.a))],
+    ['box', `<section class="box gh-lk"><i>${st === 'no' || st === 'refused' ? SV.lock : SV.clock}</i><div><h3>${te('gd.lk.' + q, { g: gname(g), e: etat(r) })}</h3><p>${esc(txt)}</p></div>${btn ? `<div class="acts">${btn}</div>` : ''}</section>`]
   ], root => root.addEventListener('click', async e => {
     clicRole(e);
     const v = e.target.closest('[data-verif]'), a = e.target.closest('[data-annule]'), b = v || a;
@@ -246,7 +260,7 @@ export function site(view) {
   root.addEventListener('change', async e => {
     if (e.target.id !== 'adann') return;
     const s = e.target; s.disabled = true;
-    try { const r = await call('siteAnn', { chan: s.value }); D.site.ann = r.ann; D.now = r.now; D.at = 0; ctx.toast(t('ad.an.saved')); load(true).catch(() => {}); }
+    try { const r = await call('siteAnn', { chan: s.value }); D.site.ann = r.ann; D.now = r.now; D.at = 0; ctx.toast(t('ad.an.saved')); load(true).then(() => ctx.redraw()).catch(() => {}); }
     catch (x) { ctx.toast(ctx.errText(x), 'err'); }
     siteDraw();
   });
@@ -259,17 +273,28 @@ function siteDraw() {
   if (!d) { box.innerHTML = erreur(D.siteErr, 'ad.s.games'); return; }
   const e = D.now && D.now.err, l = D.now && D.now.l[0];
   box.innerHTML = `<section class="box hbox"><div class="shead"><div><p>${te('ad.s.gamesT')}</p><h2>${te('ad.s.games')}</h2></div></div><div class="ad-gs">${d.games.map(jeuLigne).join('')}</div></section>
+    ${d.etats ? `<section class="box hbox"><div class="shead"><div><p>${te('ad.e.t')}</p><h2>${te('ad.e.title')}</h2></div><button type="button" class="btn sm" data-etat="">${SV.plus}<span>${te('ad.e.new')}</span></button></div><div class="ad-es">${d.etats.map(etatLigne).join('')}</div></section>` : ''}
     <section class="box hbox"><div class="shead"><div><p>${te('ad.an.t')}</p><h2>${te('ad.an.title')}</h2></div></div>
       <label class="field ad-an"><span>${te('ad.an.chan')}</span><select id="adann">${salons(d.chans, d.ann)}</select></label>${e ? `<p class="mq-note">${SV.warn}<span>${te('gd.annErr.' + e)}</span></p>` : l ? `<p class="note">${te('ad.an.last', { t: l.t || l.x })}</p>` : ''}</section>
     <section class="box hbox"><div class="shead"><div><p>${te('ad.u.t')}</p><h2>${te('ad.u.title')}<span class="count">${d.users.length}</span></h2></div>
       <label class="ad-find">${SV.search}<input type="search" id="adfind" value="${esc(D.find)}" placeholder="${te('ad.u.find')}" aria-label="${te('ad.u.find')}" autocomplete="off"></label></div><div id="adusers">${comptes()}</div></section>`;
 }
+// réglages d'un jeu tels que l'admin du site les reçoit, avec son état ; script pas à jour (sans etats) : page ouverte ou non
+const etatDe = id => D.site.etats.find(e => e.id === id) || ETATS0.find(e => e.id === id) || ETATS0[1];
+const regle = x => reg({ games: { [x.id]: x.s ? 'member' : 'soon' }, jeux: { [x.id]: D.site.etats ? { ...x, ...deEtat(etatDe(x.e)) } : {} } }, x.id);
+const deEtat = e => ({ e: e.id, n: e.n, c: e.c, a: e.a });
+const nomEtat = e => e.n || t('gd.e.' + e.id);
+// un état : son étiquette, qui entre, et combien de jeux l'ont
+function etatLigne(e) {
+  const n = D.site.games.filter(x => x.e === e.id).length;
+  return `<button type="button" class="ad-e" data-etat="${esc(e.id)}" aria-label="${te('ad.e.editN', { n: nomEtat(e) })}"><span class="gtags"><i class="c-${esc(e.c)}">${esc(nomEtat(e))}</i></span><em>${te(n > 1 ? 'ad.e.n' : n ? 'ad.e.n1' : 'ad.e.n0', { n })}</em><small>${te('ad.e.a.' + e.a)}</small></button>`;
+}
 function jeuLigne(x) {
   const g = x.id, nom = id => (D.site.users.find(u => u.id === id) || {}).pseudo || '?', n = (D.site.ask || {})[g] || 0;
   const qui = [...x.a.map(chip), ...x.p.map(id => `<span class="rchip">${esc(nom(id))}</span>`)].join('');
-  return `<article class="ad-g g-${g}"><img src="${gimg(g)}" alt=""><div class="ad-gn"><h3>${esc(gname(g))}</h3><span class="ad-st${x.s ? ' on' : ''}">${te(x.s ? 'ad.s.open' : 'nav.soon')}</span>${n ? `<a class="link" href="${gadmin(g)}">${te(n > 1 ? 'ad.s.asks' : 'ad.s.ask1', { n })}</a>` : ''}</div>
+  return `<article class="ad-g g-${g}"><img src="${gimg(g)}" alt=""><div class="ad-gn"><h3>${esc(gname(g))}</h3>${tags(regle(x))}${n ? `<a class="link" href="${gadmin(g)}">${te(n > 1 ? 'ad.s.asks' : 'ad.s.ask1', { n })}</a>` : ''}</div>
     <dl><div><dt>${te('ad.s.access')}</dt><dd>${x.fixe ? `<em>${te('ad.s.fox')}</em>` : x.r.map(chip).join('') || `<em>${te('ad.s.none')}</em>`}</dd></div><div><dt>${te('ad.s.admins')}</dt><dd>${qui || `<em>${te('ad.s.siteOnly')}</em>`}</dd></div></dl>
-    ${x.fixe ? '' : `<button type="button" class="btn sm" data-jeu="${g}">${SV.pencil}<span>${te('ev.edit')}</span></button>`}</article>`;
+    <button type="button" class="btn sm" data-jeu="${g}" aria-label="${te('ad.s.editN', { g: gname(g) })}">${SV.pencil}<span>${te('ev.edit')}</span></button></article>`;
 }
 const UN = 40;                 // comptes affichés avant « Tout afficher »
 function comptes() {
@@ -280,8 +305,9 @@ function comptes() {
     ${u.self || u.owner || u.auto ? '<span></span>' : `<button type="button" class="btn sm ${u.role === 'blocked' ? 'ghost' : 'danger'}" data-bloque="${esc(u.id)}">${te(u.role === 'blocked' ? 'ad.u.unblock' : 'ad.u.block')}</button>`}</li>`).join('')}</ul>${court ? `<button type="button" class="btn sm ghost gh-all" data-tous>${te('ad.u.all', { n: L.length })}</button>` : ''}`;
 }
 async function siteClic(e) {
-  const j = e.target.closest('[data-jeu]'), b = e.target.closest('[data-bloque]');
+  const j = e.target.closest('[data-jeu]'), b = e.target.closest('[data-bloque]'), s = e.target.closest('[data-etat]');
   if (j) return jeuForm(D.site.games.find(x => x.id === j.dataset.jeu));
+  if (s) return etatForm(D.site.etats.find(x => x.id === s.dataset.etat));
   if (e.target.closest('[data-tous]')) { D.all = true; $('#adusers').innerHTML = comptes(); return; }
   if (!b) return;
   const u = D.site.users.find(x => x.id === b.dataset.bloque), on = u.role !== 'blocked', n = u.pseudo || u.username || '?';
@@ -291,16 +317,40 @@ async function siteClic(e) {
   catch (x) { ctx.toast(ctx.errText(x), 'err'); }
   siteDraw();
 }
-// un jeu : page ouverte ou « Bientôt », rôles qui l'ouvrent, rôles et personnes qui en sont admins
+// site relu après un changement de jeu ou d'état : page admin, menu et accueil
+function siteLu(d) { D.site = d; ask(d.ask); siteDraw(); ctx.moi(); }
+const option = (n, v, on, h, attr = '') => `<label><input type="radio" name="${n}" value="${esc(v)}"${on ? ' checked' : ''}${attr}>${h}</label>`;
+// un jeu : guilde ou serveur, état et phrase sous le nom, avec l'image de l'accueil refaite à chaque choix ; puis rôles qui ouvrent la page, rôles et
+// personnes qui en sont admins. Foxhole : grades fixes, et seulement les états qui laissent entrer le régiment
 function jeuForm(x) {
-  const g = x.id, st = { r: x.r.map(o => o.id), a: x.a.map(o => o.id), p: [...x.p] };
+  const g = x.id, r = regle(x), PK = x.fixe ? [] : ['r', 'a', 'p'], vieux = !D.site.etats, st = { r: x.r.map(o => o.id), a: x.a.map(o => o.id), p: [...x.p] };
   const roles = D.site.roles, gens = D.site.users.filter(u => u.role !== 'blocked').map(u => ({ id: u.id, n: u.pseudo || u.username || '?', c: '' }));
   const src = { r: roles, a: roles, p: gens }, max = { r: 10, a: 10, p: 30 };
   const m = EV.modal(`${EV.mhead(esc(gname(g)))}<div class="ad-f">
-      <label class="chk"><input type="checkbox" id="adopen"${x.s ? ' checked' : ''}><span><b>${te('ad.f.open')}</b><small>${te('ad.f.openT')}</small></span></label>
-      ${['r', 'a', 'p'].map(k => `<div class="field"><span>${te('ad.f.' + k)}</span><div class="ad-pk" data-pk="${k}"></div></div>`).join('')}
-      <p class="note">${te('ad.f.pT')}</p></div>
+      ${vieux ? `<p class="mq-note">${SV.warn}<span>${te('ad.f.old')}</span></p>` : `<div class="ad-pv" data-pv></div>
+      <div class="field"><span>${te('ad.f.k')}</span><div class="ad-seg" role="radiogroup" aria-label="${te('ad.f.k')}">${TYPES.map(k => option('adk', k, r.k === k, `<span>${te('ad.f.k.' + k)}</span>`)).join('')}</div></div>
+      <div class="field"><span>${te('ad.f.e')}</span><div class="ad-seg" role="radiogroup" aria-label="${te('ad.f.e')}" data-es></div><small class="note" data-et aria-live="polite"></small></div>
+      <label class="field"><span>${te('ad.f.d')}</span><input id="add" maxlength="40" value="${esc(r.d)}" placeholder="${te('ad.f.dP')}" autocomplete="off"></label>`}
+      ${PK.map(k => `<div class="field"><span>${te('ad.f.' + k)}</span><div class="ad-pk" data-pk="${k}"></div></div>`).join('')}
+      ${x.fixe ? '' : `<p class="note">${te('ad.f.pT')}</p>`}</div>
     <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button type="button" class="btn brass" id="adsave">${te('ev.save')}</button></div>`, 'wide');
+  // états à choisir, et un bouton pour en créer un : il est choisi tout de suite
+  const etats = () => {
+    if (vieux) return;
+    $('[data-es]', m.w).innerHTML = D.site.etats.filter(e => !x.fixe || e.a === 'on' || e.a === 'pause').map(e => option('ade', e.id, r.e === e.id, `<span class="c-${esc(e.c)}"></span>`)).join('') + `<button type="button" class="ad-new" data-new>${SV.plus}${te('ad.e.new')}</button>`;
+    voir();
+  };
+  // image de l'accueil, noms des états accordés, et qui entre
+  const voir = () => {
+    $('[data-pv]', m.w).innerHTML = `<div class="mq-g big g-${g} a-${esc(r.a)}"><img src="${gimg(g)}" alt=""><span></span>${bas(g, r)}</div>`;
+    $$('[name=ade]', m.w).forEach(i => { i.nextElementSibling.textContent = etat({ ...deEtat(etatDe(i.value)), k: r.k }); });
+    $('[data-et]', m.w).textContent = t('ad.e.a.' + r.a) + (x.fixe ? ' ' + t('ad.f.fox') : '');
+  };
+  etats();
+  m.w.addEventListener('change', e => {
+    if (e.target.name === 'adk') r.k = e.target.value; else if (e.target.name === 'ade') Object.assign(r, deEtat(etatDe(e.target.value))); else return;
+    voir();
+  });
   const rond = (k, o) => k === 'p' ? '' : `<i style="background:${ctx.rcol(o.c)}"></i>`;
   // choix en pastilles, puis recherche ; ses propositions sont refaites à chaque lettre
   const draw = (k, focus) => {
@@ -314,10 +364,11 @@ function jeuForm(x) {
     box.hidden = !f;
     box.innerHTML = f ? src[k].filter(o => !st[k].includes(o.id) && pli(o.n).includes(f)).slice(0, 7).map(o => `<button type="button" data-add="${esc(o.id)}">${rond(k, o)}${esc(o.n)}</button>`).join('') || `<em>${te('ad.u.none')}</em>` : '';
   };
-  ['r', 'a', 'p'].forEach(k => draw(k));
-  m.w.addEventListener('input', e => { if (e.target.closest('.ad-in')) propose(e.target); });
+  PK.forEach(k => draw(k));
+  m.w.addEventListener('input', e => { if (e.target.closest('.ad-in')) propose(e.target); if (e.target.id === 'add') { r.d = e.target.value.trim(); voir(); } });
   m.w.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing || !e.target.matches('.ad-in input')) return; e.preventDefault(); const b = $('[data-add]', e.target.parentElement); if (b) b.click(); });
   m.w.addEventListener('click', e => {
+    if (e.target.closest('[data-new]')) return etatForm(null, id => { const n = etatDe(id); if (!x.fixe || n.a === 'on' || n.a === 'pause') Object.assign(r, deEtat(n)); etats(); });
     const p = e.target.closest('.ad-pk'), add = e.target.closest('[data-add]'), x0 = e.target.closest('[data-x]');
     if (!p || !(add || x0)) return;
     const k = p.dataset.pk;
@@ -326,9 +377,38 @@ function jeuForm(x) {
   });
   $('#adsave', m.w).addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true;
-    try { D.site = await call('siteSave', { game: g, s: $('#adopen', m.w).checked ? 1 : 0, ...st }); m.close(); ctx.toast(t('ad.s.saved', { g: gname(g) })); D.jeu[g] = {}; delete D.adm[g]; ask(D.site.ask); siteDraw(); ctx.moi(); }
+    // phrase de départ gardée : null, elle reste traduite ; s : pour un script pas à jour
+    try { const d = await call('siteSave', { game: g, k: r.k, e: r.e, d: r.d === gsub(g) ? null : r.d, s: r.a === 'on' || r.a === 'pause' ? 1 : 0, ...st }); m.close(); ctx.toast(t('ad.s.saved', { g: gname(g) })); D.jeu[g] = {}; delete D.adm[g]; siteLu(d); }
     catch (x1) { b.disabled = false; ctx.toast(ctx.errText(x1), 'err'); }
   });
+}
+// un état : nom, couleur, qui entre ; e : rien pour un nouveau ; fin(id) : après l'enregistrement. Utilisé par un jeu : pas supprimé
+function etatForm(e, fin) {
+  const v = e ? { n: nomEtat(e), c: e.c, a: e.a } : { n: '', c: 'bleu', a: 'on' }, pris = e ? D.site.games.filter(x => x.e === e.id) : [], fox = pris.some(x => x.fixe);
+  const m = EV.modal(`${EV.mhead(te(e ? 'ad.e.edit' : 'ad.e.new'))}<form class="ad-f" id="adef" autocomplete="off" novalidate>
+      <label class="field"><span>${te('ad.e.name')}</span><input name="n" maxlength="20" required value="${esc(v.n)}" placeholder="${te('ad.e.nameP')}"></label>
+      <div class="field"><span>${te('ad.e.c')}</span><div class="ad-co" role="radiogroup" aria-label="${te('ad.e.c')}">${COULEURS.map(c => option('c', c, v.c === c, `<span class="c-${c}" title="${te('ad.e.c.' + c)}"></span>`, ` aria-label="${te('ad.e.c.' + c)}"`)).join('')}</div></div>
+      <div class="field"><span>${te('ad.e.a')}</span><div class="ad-ac" role="radiogroup" aria-label="${te('ad.e.a')}">${ACCES.map(a => option('a', a, v.a === a, `<span>${te('ad.e.a.' + a)}</span>`, fox && a !== 'on' && a !== 'pause' ? ' disabled' : '')).join('')}</div>${fox ? `<small class="note">${te('err.state_fox')}</small>` : ''}</div>
+      <div class="field"><span>${te('ad.e.pv')}</span><div class="ad-ep" data-pv></div></div>
+      ${pris.length ? `<p class="note">${te('ad.e.used', { l: pris.map(x => gname(x.id)).join(', ') })}</p>` : ''}
+      <div class="macts">${e && !pris.length ? `<button type="button" class="btn danger" data-del>${te('ad.e.del')}</button>` : ''}<button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button type="submit" class="btn brass">${te('ev.save')}</button></div></form>`);
+  const f = $('#adef', m.w), b = $('[type=submit]', f);
+  const voir = () => { v.n = f.n.value.trim(); v.c = f.c.value; v.a = f.a.value; $('[data-pv]', f).innerHTML = `<span class="gtags"><i class="c-${v.c}">${esc(v.n || '…')}</i></span>`; };
+  const envoie = async (o, ok) => {
+    b.disabled = true;
+    try { const d = await call('siteEtat', o); m.close(); ctx.toast(ok); siteLu(d); if (fin) fin(d.etat); }
+    catch (x) { b.disabled = false; ctx.toast(ctx.errText(x), 'err'); }
+  };
+  voir(); f.n.focus();
+  f.addEventListener('input', voir);
+  f.addEventListener('submit', x => {
+    x.preventDefault();
+    if (!v.n) { ctx.toast(t('ad.e.nameNo'), 'err'); f.n.focus(); return; }
+    // nom de départ gardé : null, il reste traduit
+    envoie({ id: e ? e.id : '', n: e && ETATS0.some(y => y.id === e.id) && v.n === t('gd.e.' + e.id) ? null : v.n, c: v.c, a: v.a }, t('ad.e.saved', { n: v.n }));
+  });
+  const del = $('[data-del]', f);
+  if (del) del.addEventListener('click', async () => { if (await ctx.ask({ title: t('ad.e.delQ', { n: nomEtat(e) }), text: t('ad.e.delT'), ok: t('ad.e.del'), danger: true })) envoie({ id: e.id, del: 1 }, t('ad.e.deleted', { n: nomEtat(e) })); });
 }
 
 /* ---------- admin d'un jeu : demandes de rôle (#adask), puis sa page d'accueil (#adpage : mot d'accueil, liens, salon des annonces) ---------- */

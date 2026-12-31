@@ -43,7 +43,7 @@ const SEC_V = 1;                                            // 1 : corrections d
 const MSUP_V = 2;                                           // message Discord des MSUP, 1 : volet « Stock suffisant » et mise a jour juste apres une saisie du site (19 decembre 2026) ; 2 : noms de la carte places sans se chevaucher (22 decembre 2026) ; rendu par doGet, et changer ce nombre fait redessiner toutes les cartes
 const API_V = 2;                                            // 2 : cache, boot, list avec version, move groupe
 const ADM_V = 1;                                            // page Admin, 1 : plusieurs proprietaires et etiquette GAME MASTER (28 decembre 2026) ; rendu par doGet
-const GUILDE_V = 1;                                         // site de toute la guilde, 1 : acces par jeu, demandes de role, admin du site (30 decembre 2026) ; rendu par doGet (gui)
+const GUILDE_V = 2;                                         // site de toute la guilde, 1 : acces par jeu, demandes de role, admin du site (30 decembre 2026) ; 2 : guilde ou serveur, etat (cree par les admins) et phrase de chaque jeu, Guild Wars 3, Dofus et Project Zomboid (31 decembre 2026) ; rendu par doGet (gui)
 const MOT_V = 2;                                            // mot du jour, 1 : mots et classement dans le Sheet (22 decembre 2026) ; 2 : classement de la veille pour l'annonce Discord (motVeille) ; rendu par doGet
 /* Cache (CacheService) : session, Utilisateurs, Config, demandes de role, liste des structures, releves tech, tiers de l'arbre tech, evenements,
    mot du jour ; a part, sans passer par le Sheet : roles, salons, membres et annonces du serveur Discord (dc_...).
@@ -328,9 +328,9 @@ function userObj_(r, row) {
   };
 }
 
-// compte tel que le site le recoit ; site : admin de tout le site, games : acces a chaque jeu (games_)
+// compte tel que le site le recoit ; site : admin de tout le site, games : acces a chaque jeu (games_), jeux : ce que l'accueil affiche de chacun (jeuxPub_)
 function pub_(u) {
-  return { pseudo: u.pseudo, role: u.role, avatar: u.avatar, rank: dcRank_(u.roles), createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite_(u), games: games_(u) };
+  return { pseudo: u.pseudo, role: u.role, avatar: u.avatar, rank: dcRank_(u.roles), createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite_(u), games: games_(u), jeux: jeuxPub_() };
 }
 
 // comptes de la page Admin de Foxhole : membres, admins, et ceux qui ont un grade (en attente ou refuses) ; comptes bloques : admins du site seulement
@@ -539,21 +539,36 @@ const DC_VOIR = 1024, DC_TOUT = 8; // voir un salon, administrateur
 let DC_ROLES_ = null;
 function dcRoles_() {
   if (DC_ROLES_) return DC_ROLES_;
-  const c = CacheService.getScriptCache(), hit = cacheGet1_('dc_roles2');
+  const hit = cacheGet1_('dc_roles2');
   if (hit) { try { DC_ROLES_ = JSON.parse(hit); return DC_ROLES_; } catch (e) { DC_ROLES_ = null; } }
-  const m = {};
-  const r = dcBotOn_() ? dcBotGet_('/guilds/' + DC_GUILD + '/roles') : { code: 0 };
-  if (r.code === 200 && Array.isArray(r.json)) {
-    r.json.forEach(function (x) {
-      const col = Number((x.colors && x.colors.primary_color) || x.color || 0);
-      m[String(x.id)] = { n: String(x.name), c: col ? '#' + ('00000' + col.toString(16)).slice(-6) : '', p: Number(x.position) || 0,
-        v: (dcBit_(x.permissions, DC_VOIR) ? 1 : 0) + (dcBit_(x.permissions, DC_TOUT) ? 2 : 0) };
-    });
-  }
+  const m = dcRolesLire_() || {};
   // sans bot (ou bot bloque) : noms par defaut, nouvel essai dans 1 h
-  c.put('dc_roles2', JSON.stringify(m), Object.keys(m).length ? 21600 : 3600);
+  CacheService.getScriptCache().put('dc_roles2', JSON.stringify(m), Object.keys(m).length ? 21600 : 3600);
   DC_ROLES_ = m;
   return m;
+}
+function dcRolesLire_() {
+  const r = dcBotOn_() ? dcBotGet_('/guilds/' + DC_GUILD + '/roles') : { code: 0 }, m = {};
+  if (r.code !== 200 || !Array.isArray(r.json)) return null;
+  r.json.forEach(function (x) {
+    const col = Number((x.colors && x.colors.primary_color) || x.color || 0);
+    m[String(x.id)] = { n: String(x.name), c: col ? '#' + ('00000' + col.toString(16)).slice(-6) : '', p: Number(x.position) || 0,
+      v: (dcBit_(x.permissions, DC_VOIR) ? 1 : 0) + (dcBit_(x.permissions, DC_TOUT) ? 2 : 0) };
+  });
+  return m;
+}
+// page admin du site ouverte : roles relus, une fois par minute au plus, pour y trouver un role cree a l'instant ; Discord muet : la liste deja lue reste
+function dcRolesFrais_() {
+  try {
+    const c = cache_();
+    if (c.get('dc_roles_at')) return;
+    c.put('dc_roles_at', '1', 60);
+    const m = dcRolesLire_();
+    if (!m) return;
+    c.put('dc_roles2', JSON.stringify(m), 21600);
+    DC_ROLES_ = m;
+    JEUX_ = null; // roles des jeux cherches aussi dans cette liste
+  } catch (e) { console.warn('Roles : ' + e); }
 }
 
 // grade affiche sous le nom : le plus haut des grades Foxhole de la personne
@@ -688,20 +703,35 @@ function setRole_(u, req) {
 /* ---------- Jeux de la guilde : acces, demandes de role, admins, annonces (30 decembre 2026) ----------
    KRGG HOME est ouvert a tout le serveur Discord (accueil, evenements, mot du jour) ; la page de chaque jeu, a ceux qui en ont le role.
    - Foxhole : un grade (DC_RANKS), puis la validation d'un admin de Foxhole : le role du compte (onglet Utilisateurs), comme avant.
-   - Autres jeux : roles Discord d'acces (r), roles et comptes admins du jeu (a, p), page ouverte ou « Bientot » (s), choisis dans l'admin du site ;
-     texte, liens et salon des annonces de la page d'accueil du jeu (t, l, n), choisis dans l'admin du jeu ; gardes dans l'onglet Config (cle « jeux », JSON). Au depart, les roles sont retrouves par leur nom
-     (JEUX_NOMS) des que le bot donne la liste des roles du serveur, puis gardes : un role renomme sur Discord marche toujours.
+   - Autres jeux : roles Discord d'acces (r), roles et comptes admins du jeu (a, p), choisis dans l'admin du site ; texte, liens et salon des annonces
+     de la page d'accueil du jeu (t, l, n), choisis dans l'admin du jeu ; gardes dans l'onglet Config (cle « jeux », JSON). Au depart, les roles sont
+     retrouves par leur nom (JEUX_NOMS) des que le bot donne la liste des roles du serveur, puis gardes : un role renomme sur Discord marche toujours.
+   - Etiquettes de l'accueil, choisies dans l'admin du site : guilde ou serveur de jeu (k), phrase sous le nom (d ; absente : celle du site) et etat (e),
+     pris dans la liste que les admins du site creent (etats_). Foxhole : un etat qui laisse entrer le regiment, ses outils ne se ferment pas.
+     s : page ouverte ou non, garde pour l'ancienne version du site.
    - Admins : du site (isSite_ : proprietaires, roles Admin et Modo), de tous les jeux et des comptes ; d'un jeu, de sa page et de ses demandes.
    Demandes de role (onglet Demandes) : bouton « Demander le role » du site. Un admin du jeu donne le role sur Discord puis le confirme ici : le profil
    de la personne est relu tout de suite. Une demande se ferme aussi toute seule quand la personne a le role.
    Membres d'un jeu et annonces : lus sur Discord par le bot, a travers le Worker krgg-api (logiPost_, read « discord », cle LOGI_KEY). */
 const GUILDE_RE = /^(guilde|jeu|role|site)([A-Z]|$)/;
-const JEUX = ['foxhole', 'minecraft', 'wow', 'elite', 'dune', 'eco', 'arma', 'sc'];
-const JEUX_BIENTOT = ['arma', 'sc'];                        // pages fermees tant qu'un admin du site ne les ouvre pas
+const JEUX = ['foxhole', 'minecraft', 'wow', 'elite', 'dune', 'eco', 'arma', 'sc', 'gw', 'dofus', 'pz'];
+const JEUX_TYPES = ['guilde', 'serveur'];
+const JEUX_SERVEURS = ['minecraft', 'eco', 'pz'];           // au depart, tant qu'un admin du site n'a rien choisi : serveurs de jeu (les autres : guildes)
+const JEUX_BIENTOT = ['arma', 'sc', 'gw', 'dofus', 'pz'];   // et « Bientot » (les autres : « Ouvert »)
+/* Etats d'un jeu, crees par les admins du site : id, n nom (null : nom de depart, traduit par le site), c couleur, a qui entre : on (ceux qui ont le role ;
+   les autres le demandent), pause (ceux qui ont le role ; personne ne le demande), ferme (les admins seulement, pour preparer la page), cache (pareil, et le
+   jeu n'est plus sur l'accueil). ETATS_0 : liste de depart ; des le premier changement, la liste entiere est gardee dans Config (cle « etats », JSON). */
+const ETATS_0 = [
+  { id: 'on', n: null, c: 'violet', a: 'on' }, { id: 'soon', n: null, c: 'gris', a: 'ferme' }, { id: 'pause', n: null, c: 'jaune', a: 'pause' },
+  { id: 'off', n: null, c: 'rouge', a: 'ferme' }, { id: 'hid', n: null, c: 'gris', a: 'cache' }
+];
+const ETATS_ACCES = ['on', 'pause', 'ferme', 'cache'], ETATS_MAX = 20;
+const ETATS_COULEURS = ['violet', 'bleu', 'rose', 'rouge', 'orange', 'jaune', 'gris', 'blanc'];
 // noms des roles sur le serveur, en minuscules, sans accents ni signes (nomNu_) : acces, puis admins du jeu
 const JEUX_NOMS = {
   minecraft: [['minecraft']], wow: [['wowmember', 'krggwow'], ['wowoffi']], elite: [['elitedangerous']], dune: [['dune', 'duneawakening', 'duneawekening']],
-  eco: [['eco']], arma: [['arma', 'arma3', 'armaiii']], sc: [['starcitizen']]
+  eco: [['eco']], arma: [['arma', 'arma3', 'armaiii']], sc: [['starcitizen']], gw: [['guildwars', 'guildwars2', 'guildwars3', 'gw', 'gw2', 'gw3']],
+  dofus: [['dofus']], pz: [['projectzomboid', 'zomboid', 'pz']]
 };
 const DEMANDE_REFUS = 7 * 864e5;                            // demande refusee : la personne peut redemander apres 7 jours
 const MEMBRES_TTL = 21600;                                  // membres d'un jeu relus sur Discord toutes les 6 h
@@ -711,7 +741,8 @@ const JEUX_MOTS = [
   ['foxhole', /\b(foxhole|fox|wardens?|colonials?)\b/, /\b(foxhole|wardens?)\b/], ['minecraft', /\b(minecraft|mc)\b/, /\bminecraft\b/],
   ['wow', /\b(wow|warcraft|azeroth)\b/, /\b(wow|warcraft|azeroth)\b/], ['elite', /\belite\b/, /\belite dangerous\b/],
   ['dune', /\b(dune|arrakis)\b/, /\b(dune|arrakis)\b/], ['eco', /\beco\b/, /\beco\b/], ['arma', /\barma ?(3|iii)?\b/, /\barma ?(3|iii)?\b/],
-  ['sc', /\bstar ?citizen\b/, /\bstar ?citizen\b/]
+  ['sc', /\bstar ?citizen\b/, /\bstar ?citizen\b/], ['gw', /\b(guild ?wars|gw) ?[123]?\b/, /\bguild ?wars\b/], ['dofus', /\bdofus\b/, /\bdofus\b/],
+  ['pz', /\b((project ?)?zomboid|pz)\b/, /\bzomboid\b/]
 ];
 
 function guildeRoute_(u, a, req) {
@@ -726,8 +757,9 @@ function guildeRoute_(u, a, req) {
   }
   if (!isSite_(u)) throw new Error('forbidden');
   switch (a) {
-    case 'siteAdmin': return siteAdmin_(u);
-    case 'siteSave': return siteSave_(u, req);   // roles et admins d'un jeu, page ouverte ou non
+    case 'siteAdmin': dcRolesFrais_(); return siteAdmin_(u);
+    case 'siteSave': return siteSave_(u, req);   // un jeu : guilde ou serveur, etat, phrase, roles et admins
+    case 'siteEtat': return siteEtat_(u, req);   // un etat : cree, change ou supprime
     case 'siteAnn': return siteAnn_(u, req);     // salon des annonces
     case 'siteBlock': return siteBlock_(u, req); // compte ferme ou rouvert sur tout le site
   }
@@ -751,6 +783,22 @@ function jeuDuTexte_(lieu, texte) {
   const x = JEUX_MOTS.filter(function (m) { return a && m[1].test(a); })[0] || JEUX_MOTS.filter(function (m) { return b && m[2].test(b); })[0];
   return x ? x[0] : '';
 }
+
+let ETATS_ = null;
+function etats_() {
+  if (ETATS_) return ETATS_;
+  let L = null;
+  try { L = JSON.parse(String(getConfig_('etats') || 'null')); } catch (e) { L = null; }
+  ETATS_ = Array.isArray(L) && L.length ? L : ETATS_0;
+  return ETATS_;
+}
+// un etat de la liste ; plus dans la liste : celui de depart
+function etatDe_(id) {
+  const un = function (L) { return L.filter(function (x) { return x.id === id; })[0]; };
+  return un(etats_()) || un(ETATS_0) || ETATS_0[1];
+}
+// la partie Foxhole reste ouverte au regiment
+function etatFox_(x) { return x.a === 'on' || x.a === 'pause'; }
 
 // reglages de chaque jeu ; roles jamais choisis : retrouves par leur nom, puis gardes dans Config
 let JEUX_ = null;
@@ -783,10 +831,21 @@ function jeux_() {
   JEUX_ = {};
   JEUX.forEach(function (g) {
     const x = c[g] || {}, L = function (v) { return Array.isArray(v) ? v : []; };
-    JEUX_[g] = { s: g === 'foxhole' || (x.s === undefined ? JEUX_BIENTOT.indexOf(g) < 0 : !!x.s), r: L(x.r).map(String), a: L(x.a).map(String), p: L(x.p).map(String), t: String(x.t || ''), l: L(x.l),
-      n: String(x.n || '') };
+    let e = etatDe_(x.e !== undefined ? x.e : (x.s === undefined ? JEUX_BIENTOT.indexOf(g) < 0 : !!x.s) ? 'on' : 'soon');
+    if (g === 'foxhole' && !etatFox_(e)) e = ETATS_0[0];
+    JEUX_[g] = { // e : etat, w : qui entre (a de l'etat), s : page ouverte
+      k: JEUX_TYPES.indexOf(x.k) >= 0 ? x.k : JEUX_SERVEURS.indexOf(g) >= 0 ? 'serveur' : 'guilde', e: e.id, w: e.a, s: e.a === 'on' || e.a === 'pause',
+      d: x.d === undefined || x.d === null ? null : String(x.d),
+      r: L(x.r).map(String), a: L(x.a).map(String), p: L(x.p).map(String), t: String(x.t || ''), l: L(x.l), n: String(x.n || '')
+    };
   });
   return JEUX_;
+}
+// ce que l'accueil du site affiche de chaque jeu : k, d, et son etat (e, n, c, a ; o : son rang dans la liste)
+function jeuxPub_() {
+  const J = jeux_(), L = etats_().map(function (x) { return x.id; }), out = {};
+  JEUX.forEach(function (g) { const x = etatDe_(J[g].e); out[g] = { k: J[g].k, d: J[g].d, e: x.id, n: x.n, c: x.c, a: x.a, o: L.indexOf(x.id) }; });
+  return out;
 }
 // change les reglages d'un jeu (sous le verrou)
 function jeuxSet_(g, fn) {
@@ -809,14 +868,15 @@ function jeuId_(v) {
 }
 
 // acces d'un compte a chaque jeu : admin, member, wait (Foxhole : grade, attend la validation), asked (role demande), refused (demande refusee),
-// no (n'a pas le role), soon (page pas encore ouverte)
+// no (n'a pas le role), soon (page fermee a ce compte, rien a demander : l'etat du jeu dit pourquoi)
 function games_(u) {
   if (u.games) return u.games;
   const J = jeux_(), site = isSite_(u), D = demandes_().filter(function (d) { return d.c === u.email; }), out = {};
   JEUX.forEach(function (g) {
-    const c = J[g], d = D.filter(function (x) { return x.g === g; })[0], sans = !d ? 'no' : d.s === 'attente' ? 'asked' : 'refused';
+    // en pause : une demande deja envoyee reste a traiter, plus de nouvelle
+    const c = J[g], d = D.filter(function (x) { return x.g === g; })[0], sans = d && d.s === 'attente' ? 'asked' : c.w !== 'on' ? 'soon' : d ? 'refused' : 'no';
     if (g === 'foxhole') out[g] = fox_(u) ? u.role : u.refused ? 'refused' : dcAllowed_(u.roles) ? 'wait' : sans;
-    else out[g] = !c.s ? 'soon' : site || aRole_(u, c.a) || c.p.indexOf(u.email) >= 0 ? 'admin' : aRole_(u, c.r) ? 'member' : sans;
+    else out[g] = site || aRole_(u, c.a) || c.p.indexOf(u.email) >= 0 ? 'admin' : !c.s ? 'soon' : aRole_(u, c.r) ? 'member' : sans;
   });
   u.games = out;
   return out;
@@ -964,7 +1024,7 @@ function membres_(g) {
   try { hit = JSON.parse(cacheGet1_(k) || 'null'); } catch (e) { hit = null; }
   if (hit) return hit.l ? hit : null;
   const J = jeux_(), par = {}, c = cache_(), put = function (x, v, ttl) { try { c.put('dc_mb_' + x, JSON.stringify(v), ttl); } catch (e) { /* relu la prochaine fois */ } };
-  JEUX.forEach(function (x) { if (x !== 'foxhole' && J[x].s) par[x] = []; });
+  JEUX.forEach(function (x) { if (x !== 'foxhole') par[x] = []; }); // pages pas ouvertes comprises : leurs admins les voient
   try {
     let after = '0';
     for (let n = 0; n < 6; n++) {
@@ -1055,11 +1115,12 @@ function siteAdmin_(u) {
   all.forEach(function (x) { mail[x.email] = uid_(x.email); });
   const nomsDe = function (L) { return L.map(function (id) { return { id: id, n: (R[id] || {}).n || '?', c: (R[id] || {}).c || '' }; }); };
   return {
-    now: Date.now(), ask: aTraiter_(u),
+    now: Date.now(), ask: aTraiter_(u), etats: etats_(),
     games: JEUX.map(function (g) {
-      const c = J[g];
-      return g === 'foxhole' ? { id: g, s: 1, fixe: 1, r: nomsDe(DC_RANKS.map(function (x) { return x[0]; })), a: nomsDe(DC_ADMINS), p: [] }
-        : { id: g, s: c.s ? 1 : 0, r: nomsDe(c.r), a: nomsDe(c.a), p: c.p.map(function (e) { return mail[e]; }).filter(Boolean) };
+      const c = J[g], x = { id: g, s: c.s ? 1 : 0, k: c.k, e: c.e, d: c.d }; // fixe : roles et admins pas choisis ici
+      if (g === 'foxhole') { x.fixe = 1; x.r = nomsDe(DC_RANKS.map(function (k) { return k[0]; })); x.a = nomsDe(DC_ADMINS); x.p = []; }
+      else { x.r = nomsDe(c.r); x.a = nomsDe(c.a); x.p = c.p.map(function (e) { return mail[e]; }).filter(Boolean); }
+      return x;
     }),
     roles: Object.keys(R).filter(function (id) { return id !== DC_GUILD; }).sort(function (a, b) { return R[b].p - R[a].p; }).map(function (id) { return { id: id, n: R[id].n, c: R[id].c }; }),
     ann: annId_(), chans: salonsPour_(''),
@@ -1071,20 +1132,59 @@ function siteAdmin_(u) {
   };
 }
 
-// un jeu : roles d'acces (r), roles admins (a), comptes admins (p : identifiants opaques), page ouverte (s) ; Foxhole : grades fixes, rien a choisir ici
+/* Un jeu : guilde ou serveur (k), etat (e), phrase sous le nom (d ; null : celle du site), roles d'acces (r), roles admins (a), comptes admins (p :
+   identifiants opaques). Foxhole : grades fixes. Ancienne version du site : seulement s (page ouverte ou non), sans e. */
 function siteSave_(u, req) {
-  const g = jeuId_(req.game), R = dcRoles_();
-  if (g === 'foxhole') throw new Error('invalid_text');
+  const g = jeuId_(req.game), fox = g === 'foxhole', R = dcRoles_(), J = jeux_()[g];
+  const k = req.k === undefined ? J.k : String(req.k), d = req.d === undefined ? J.d : req.d === null ? null : str_(req.d, 0, 40);
+  const e = req.e !== undefined ? String(req.e) : !!req.s === J.s ? J.e : req.s ? 'on' : 'soon';
+  if (JEUX_TYPES.indexOf(k) < 0 || (req.e !== undefined && !etats_().some(function (x) { return x.id === e; })) || (fox && (req.e === undefined || !etatFox_(etatDe_(e))))) throw new Error('invalid_text');
   const ids = function (L) {
     if (!Array.isArray(L) || L.length > 10 || L.some(function (id) { return id === DC_GUILD || !R[String(id)]; })) throw new Error('invalid_text');
     return L.map(String);
   };
-  const r = ids(req.r), a = ids(req.a), P = Array.isArray(req.p) ? req.p.slice(0, 30) : [];
+  const r = fox ? [] : ids(req.r), a = fox ? [] : ids(req.a), P = !fox && Array.isArray(req.p) ? req.p.slice(0, 30) : [];
   const p = P.map(function (id) { const t = target_({ id: id }); if (!t) throw new Error('not_found'); return t.email; });
-  locked_(function () { jeuxSet_(g, function (c) { c.r = r; c.a = a; c.p = p; c.s = req.s ? 1 : 0; }); });
+  locked_(function () {
+    jeuxSet_(g, function (c) {
+      c.k = k; c.e = e; c.s = etatFox_(etatDe_(e)) ? 1 : 0;
+      if (d === null) delete c.d; else c.d = d;
+      if (!fox) { c.r = r; c.a = a; c.p = p; }
+    });
+  });
   try { cache_().removeAll(JEUX.map(function (x) { return 'dc_mb_' + x; })); } catch (e) { /* relus apres 6 h */ }
   delete u.games;
   return siteAdmin_(u);
+}
+
+/* Un etat : cree (sans id), change, ou supprime (del) si aucun jeu ne l'a. n null : nom de depart garde. Rend l'admin du site, avec l'id (etat). */
+function siteEtat_(u, req) {
+  let id = String(req.id || '');
+  const v = req.del ? null : { n: req.n === null && ETATS_0.some(function (x) { return x.id === id; }) ? null : str_(req.n, 1, 20), c: String(req.c), a: String(req.a) };
+  if (v && (ETATS_COULEURS.indexOf(v.c) < 0 || ETATS_ACCES.indexOf(v.a) < 0)) throw new Error('invalid_text');
+  locked_(function () {
+    dirty_('C');
+    ETATS_ = JEUX_ = null;
+    const L = etats_().map(function (x) { return { id: x.id, n: x.n, c: x.c, a: x.a }; }), J = jeux_(), x = L.filter(function (y) { return y.id === id; })[0];
+    if (!x && (id || !v)) throw new Error('not_found');
+    if (!v) {
+      if (JEUX.some(function (g) { return J[g].e === id; })) throw new Error('state_used');
+      L.splice(L.indexOf(x), 1);
+    } else if (x) {
+      if (J.foxhole.e === id && !etatFox_(v)) throw new Error('state_fox');
+      x.n = v.n; x.c = v.c; x.a = v.a;
+    } else {
+      if (L.length >= ETATS_MAX) throw new Error('state_max');
+      id = 'e' + Date.now().toString(36);
+      L.push({ id: id, n: v.n, c: v.c, a: v.a });
+    }
+    setConfig_('etats', JSON.stringify(L));
+    ETATS_ = JEUX_ = null;
+  });
+  delete u.games;
+  const out = siteAdmin_(u);
+  out.etat = id;
+  return out;
 }
 
 function siteAnn_(u, req) {

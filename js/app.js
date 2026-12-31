@@ -15,7 +15,7 @@ import * as AR from './arbre.js';
 import * as ER from './engine.js';
 import * as MO from './mot.js';
 import * as GD from './guilde.js';
-import { GAMES, GI, gname, ghref, gadmin, gslug, has, adminOf, adminGames, withGames } from './jeux.js';
+import { GAMES, GI, gname, ghref, gadmin, gslug, has, adminOf, adminGames, withGames, ouvert } from './jeux.js';
 import { burst, shower } from './confetti.js';
 import { MAJ } from './maj.js';
 
@@ -271,7 +271,7 @@ async function boot() {
   AR.init({ toast, bindTips });
   TD.init({ toast, ask, bindTips, demoBar, onData: todoNav, me: () => S.user && S.user.pseudo });
   CM.init({ toast, ask, bindTips, demoBar, onData: orderNav, me: () => S.user && S.user.pseudo });
-  EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin });
+  EV.init({ toast, ask, bindTips, demoBar, onData: eventsData, me: () => S.user && S.user.pseudo, isAdmin, ouvert: g => ouvert(S.user, g) });
   GD.init({ toast, ask, errText, demoBar, avatarHTML, rankHTML, rcol, ago, me: () => S.user, setUser, redraw: homeDraw, moi: () => call('me').then(setUser).catch(() => {}),
     onAsk: d => { if (d && !foxOn()) S.offset = d.now - Date.now(); askBadge(); }, done: () => call('users').then(u => { S.users = u; if (S.page === 'admin') renderAdmin(); }).catch(() => {}) });
   IN.init({ meta: S.meta, tiles: S.tiles, blank: BLANK, toast, ask, demoBar, errText, phone, regionAt, isAdmin, user: () => S.user, war: () => S.war });
@@ -337,10 +337,10 @@ async function start() {
     enter();
   }
   try {
-    const d = await call('boot'), was = access(S.user);
+    const d = await call('boot'), avant = S.user, was = access(avant);
     S.user = withGames(d.user); S.apiV = d.api || 1; snap.set('moi', d.user);
     if (!ok || !$('.shell') || access(S.user) !== was) { S.primed = d.list || null; if (ok) again(); else enter(); }
-    else if (d.list) gotList(d.list); else sync();
+    else { if (d.list) gotList(d.list); else sync(); jeuxMaj(avant); }
     setTimeout(() => meCheck(true), 3000);   // profil Discord et « vu le », en arrière-plan
   } catch (x) {
     if (ok && x.code === 'network' && $('.shell')) { S.sync = 'err'; syncLabel(); return; }   // hors ligne : on garde ce qui est affiché, la synchro réessaie
@@ -348,16 +348,19 @@ async function start() {
     try { S.user = withGames(await call('me')); S.meAt = Date.now(); enter(); } catch (y) { lost(y); }
   }
 }
-// ce que la personne peut ouvrir : s'il change, menu et données sont refaits (again) ; sinon (rôle demandé…) seules les lignes des jeux
+// ce que la personne peut ouvrir : s'il change, menu et données sont refaits (again) ; sinon (rôle demandé, état d'un jeu…) seules les lignes des jeux
 const access = u => u ? JSON.stringify([u.role, !!u.site, GAMES.map(g => has(u, g) ? u.games[g] : '')]) : '';
 function again() { EV.reset(); GD.reset(); MO.relire(); enter(); }
 function setUser(u) {
   const was = S.user;
   S.user = withGames(u); snap.set('moi', u);
   if (access(was) !== access(S.user)) return again();
-  if (JSON.stringify(was.games) === JSON.stringify(S.user.games)) return;
+  jeuxMaj(was);
+}
+function jeuxMaj(was) {
+  if (JSON.stringify([was.games, was.jeux]) === JSON.stringify([S.user.games, S.user.jeux])) return;
   const n = $('#ngames'); if (n) { n.innerHTML = GD.menu(); markNav(); }
-  homeDraw();
+  warChip(); homeDraw();
 }
 // profil Discord relu en arrière-plan, au plus toutes les 30 min (grade, photo ; accès retiré si la personne a quitté le serveur)
 function meCheck(force) {

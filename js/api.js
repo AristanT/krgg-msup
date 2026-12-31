@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { GAMES } from './jeux.js';
+import { GAMES, TYPES as GTYPES, ACCES, COULEURS, ETATS0 } from './jeux.js';
 
 export class ApiError extends Error { constructor(code) { super(code); this.code = code; } }
 export const isMock = () => CONFIG.MOCK;
@@ -58,14 +58,14 @@ function salonPing(action) {
 }
 
 /* ---------- Démo locale : mêmes règles que le script Google ---------- */
-const KEY = 'krgg.demo.v6';
+const KEY = 'krgg.demo.v7';
 let M = null;
 const TYPES = ['tunnel', 'bunker', 'relic', 'townhall', 'encampment', 'safehouse'];
 const MAKE = ['tunnel', 'bunker', 'encampment'];
 const DEMO_WHO = { member: 'Vosk', new: 'Noa' }[new URLSearchParams(location.search).get('demo')] || 'Ari'; // ?demo=member : vue d'un membre ; ?demo=new : compte sans aucun rôle
 
 export function initMock(meta) {
-  try { M = JSON.parse(localStorage.getItem(KEY)); ['krgg.demo.v3', 'krgg.demo.v4', 'krgg.demo.v5'].forEach(k => localStorage.removeItem(k)); } catch (e) { M = null; }
+  try { M = JSON.parse(localStorage.getItem(KEY)); ['krgg.demo.v3', 'krgg.demo.v4', 'krgg.demo.v5', 'krgg.demo.v6'].forEach(k => localStorage.removeItem(k)); } catch (e) { M = null; }
   if (M && M.v === 6) { if (!M.war.faction) M.war.faction = 'W'; return; }
   const now = Date.now(), H = 36e5;
   const reg = n => meta.regions.find(r => r.name === n);
@@ -90,7 +90,7 @@ export function initMock(meta) {
     ['tunnel', 'Tunnel des mines', 'Westgate', -180, 60, 7800, 24, 5, '']
   ];
   const people = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley'];
-  M = { v: 6, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [], jeux: jeuxSeed(), ann: 'c1',
+  M = { v: 6, war: { n: 120, active: true, start: now - 6 * 24 * H, faction: 'W' }, structures: [], hist: [], points: [], jeux: jeuxSeed(), etats: ETATS0.map(x => ({ ...x })), ann: 'c1',
     asks: [['talia', 'minecraft', 5], ['renko', 'dune', 9], ['osric', 'foxhole', 2], ['vosk', 'elite', 30]].map(([u, g, h]) => ({ e: u + '@example.com', g, s: 'attente', at: now - h * H })),
     users: [
       { email: 'ari@example.com', pseudo: 'Ari', role: 'admin', createdAt: now - 40 * 24 * H, lastSeen: now },
@@ -142,19 +142,19 @@ const me = () => M.users.find(u => u.pseudo === DEMO_WHO) || M.users[0];
 const D_RANK = { gm: ['Foxhole GM ⁂', '#f1c40f'], off: ['Officer FOX ✬', '#3498db'], sgt: ['Sergent ⊟', '#2ecc71'], cpc: ['Caporal-chef ◉', '#e67e22'], cpl: ['Caporal ◎', '#e74c3c'], pv: ['1er classe ⊙', '#95a5a6'] };
 // autres rôles du serveur : jeux, équipe, sections
 const D_ROLE = { adm: ['Admin', '#e74c3c'], modo: ['Modo', '#e67e22'], mc: ['Minecraft', '#62c554'], mcop: ['Op Minecraft', '#2e8b57'], wow: ['World of Warcraft', '#f0463a'], wowoff: ['WoW Officier', '#ffd447'],
-  elite: ['Elite Dangerous', '#3fa7ff'], dune: ['Dune Awakening', '#e3ae35'], eco: ['ECO', '#ff6fae'], arma: ['Arma III', '#9a918a'], sc: ['Star Citizen', '#7fd1c7'], logi: ['Logistique', '#1abc9c'], art: ['Artillerie', '#c0392b'], neuf: ['Nouveau', ''] };
+  elite: ['Elite Dangerous', '#3fa7ff'], dune: ['Dune Awakening', '#e3ae35'], eco: ['ECO', '#ff6fae'], arma: ['Arma III', '#9fb0c3'], sc: ['Star Citizen', '#7fd1c7'], gw: ['Guild Wars', '#d95cf0'], dofus: ['Dofus', '#41d3ea'], pz: ['Project Zomboid', '#bd6a4c'], logi: ['Logistique', '#1abc9c'], art: ['Artillerie', '#c0392b'], neuf: ['Nouveau', ''] };
 const pic = (a, b) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><circle cx="32" cy="25" r="11" fill="#fff" fill-opacity=".85"/><path d="M11 64c2-13 11-20 21-20s19 7 21 20z" fill="#fff" fill-opacity=".85"/></svg>`);
 const DEMO_DC = {
   Ari: ['aristant_', pic('#fd8c26', '#7a2e0b'), 'gm', ['adm', 'gm'], 1400, 1900],
   Kaelen: ['kaelen.fox', pic('#3fa7ff', '#123a66'), 'off', ['off', 'logi', 'mc', 'mcop'], 1200, 2400],
   Vosk: ['vosk', '', 'sgt', ['sgt', 'art', 'mc', 'dune'], 700, 1500],
-  Mira: ['mira_77', pic('#45e07f', '#0f4a2a'), 'cpc', ['cpc', 'logi', 'mc'], 420, 900],
+  Mira: ['mira_77', pic('#45e07f', '#0f4a2a'), 'cpc', ['cpc', 'logi', 'mc', 'pz'], 420, 900],
   Dunmore: ['dunmore', '', 'cpl', ['cpl'], 200, 3000],
   Hadley: ['hadley.h', pic('#c084fc', '#3b1260'), 'pv', ['pv'], 60, 700],
   Recrue_42: ['recrue42', pic('#f5c518', '#5c3d00'), 'pv', ['pv', 'logi', 'neuf'], 21, 800],
   Brann: ['brann', pic('#e67e22', '#4a1c07'), '', ['modo', 'mc', 'eco'], 1100, 2600], Ysolde: ['ysolde', pic('#ffd447', '#5a3a00'), '', ['wow', 'wowoff', 'mc'], 900, 2000],
-  Talia: ['talia.w', '', '', ['dune'], 90, 1300], Renko: ['renko', pic('#7fd1c7', '#0d3b38'), '', ['mc'], 40, 600], Lune: ['lune_7', pic('#a8b4ff', '#1d2350'), '', ['elite', 'eco'], 300, 1700],
-  Petra: ['petra', '', '', ['wow'], 260, 2200], Osric: ['osric', '', '', ['neuf'], 2, 400], Noa: ['noa', pic('#fd8c26', '#5c1f3a'), '', ['neuf'], 1, 950], Sable: ['sable', '', '', [], 500, 900]
+  Talia: ['talia.w', '', '', ['dune', 'dofus'], 90, 1300], Renko: ['renko', pic('#7fd1c7', '#0d3b38'), '', ['mc', 'pz'], 40, 600], Lune: ['lune_7', pic('#a8b4ff', '#1d2350'), '', ['elite', 'eco', 'dofus'], 300, 1700],
+  Petra: ['petra', '', '', ['wow', 'gw'], 260, 2200], Osric: ['osric', '', '', ['neuf'], 2, 400], Noa: ['noa', pic('#fd8c26', '#5c1f3a'), '', ['neuf'], 1, 950], Sable: ['sable', '', '', [], 500, 900]
 };
 const dRoles = u => [...((DEMO_DC[u.pseudo] || [])[3] || []), ...(u.plus || [])];   // clés de ses rôles ; plus : rôles donnés pendant la démo
 const dRole = k => { const r = D_RANK[k] || D_ROLE[k]; return r ? { n: r[0], c: r[1] } : null; };
@@ -163,7 +163,7 @@ function dc(u) {
   const L = dRoles(u);
   return { username: d[0], avatar: d[1], rank: dRole(L.find(k => D_RANK[k])), roles: L.map(dRole).filter(Boolean), joined: d[4] ? now - d[4] * day : 0, dcreated: d[5] ? now - d[5] * day : 0 };
 }
-const pubMe = u => { const d = dc(u); return { pseudo: u.pseudo, role: u.role, avatar: d.avatar, rank: d.rank, createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite(u), games: games(u) }; };
+const pubMe = u => { const d = dc(u); return { pseudo: u.pseudo, role: u.role, avatar: d.avatar, rank: d.rank, createdAt: u.createdAt, lastSeen: u.lastSeen, site: isSite(u), games: games(u), jeux: jeuxPub() }; };
 const admin = () => me().role === 'admin';
 // comme le script : by = e-mail de qui a posé la structure, jamais renvoyé ; mine = structure gérée par ce membre
 const pub = s => { const { by, ...o } = s; return { ...o, mine: !s.apiKey && by === me().email }; };
@@ -197,12 +197,13 @@ function apply(s, v, now) {
 /* ---------- Démo : jeux de la guilde (mêmes règles que le script : accès par rôle Discord, demandes, admin du site et admin d'un jeu) ---------- */
 const D_CHAN = { c1: ['annonces', 'Général', 1], c2: ['talk', 'Général', 0], fox: ['foxhole-annonces', 'Foxhole', 1], mc: ['minecraft-annonces', 'Minecraft', 1], wow: ['wow-annonces', 'World of Warcraft', 1], elite: ['elite', 'Elite Dangerous', 0], dune: ['dune', 'Dune: Awakening', 0], eco: ['eco', 'ECO', 0] };
 function jeuxSeed() {
-  const J = (s, r, a, t = '', l = [], n = '') => ({ s, r, a, p: [], t, l, n });
+  const J = (e, r, a, t = '', l = [], n = '', k = 'guilde') => ({ k, e, d: null, r, a, p: [], t, l, n });
   return {
-    foxhole: J(1, [], []),
-    minecraft: J(1, ['mc'], ['mcop'], 'Monde en survie, ouvert toute l’année. Demande l’adresse du serveur dans le salon **#minecraft**.\nPour commencer : installe-toi à plus de 500 blocs du point de départ, puis protège ton terrain.', [['Règles du serveur', 'https://krgg.wiki/'], ['Wiki de la guilde', 'https://krgg.wiki/']], 'mc'),
-    wow: J(1, ['wow'], ['wowoff'], 'Raids le mercredi et le dimanche à 20 h 45. Donjons presque tous les soirs.', [['Inscription aux raids', 'https://krgg.wiki/']], 'wow'),
-    elite: J(1, ['elite'], []), dune: J(1, ['dune'], []), eco: J(1, ['eco'], []), arma: J(0, ['arma'], []), sc: J(0, ['sc'], [])
+    foxhole: J('on', [], []),
+    minecraft: J('on', ['mc'], ['mcop'], 'Monde en survie, ouvert toute l’année. Demande l’adresse du serveur dans le salon **#minecraft**.\nPour commencer : installe-toi à plus de 500 blocs du point de départ, puis protège ton terrain.', [['Règles du serveur', 'https://krgg.wiki/'], ['Wiki de la guilde', 'https://krgg.wiki/']], 'mc', 'serveur'),
+    wow: J('on', ['wow'], ['wowoff'], 'Raids le mercredi et le dimanche à 20 h 45. Donjons presque tous les soirs.', [['Inscription aux raids', 'https://krgg.wiki/']], 'wow'),
+    elite: J('on', ['elite'], []), dune: J('on', ['dune'], []), eco: J('on', ['eco'], [], '', [], '', 'serveur'), arma: J('soon', ['arma'], []), sc: J('soon', ['sc'], []),
+    gw: J('soon', ['gw'], []), dofus: J('soon', ['dofus'], []), pz: J('soon', ['pz'], [], '', [], '', 'serveur')
   };
 }
 const D_ANN = {
@@ -217,19 +218,22 @@ const isSite = u => u.role !== 'blocked' && dRoles(u).some(r => r === 'adm' || r
 function games(u) {
   const R = dRoles(u), a = L => R.some(r => L.includes(r)), out = {};
   GAMES.forEach(g => {
-    const c = M.jeux[g], d = M.asks.find(x => x.e === u.email && x.g === g), sans = !d ? 'no' : d.s === 'attente' ? 'asked' : 'refused';
+    const c = M.jeux[g], d = M.asks.find(x => x.e === u.email && x.g === g), e = etatDe(c.e), sans = d && d.s === 'attente' ? 'asked' : e.a !== 'on' ? 'soon' : d ? 'refused' : 'no';
     out[g] = g === 'foxhole' ? (fox(u) ? u.role : u.refused ? 'refused' : R.some(r => D_RANK[r]) ? 'wait' : sans)
-      : !c.s ? 'soon' : isSite(u) || a(c.a) || c.p.includes(u.email) ? 'admin' : a(c.r) ? 'member' : sans;
+      : isSite(u) || a(c.a) || c.p.includes(u.email) ? 'admin' : !entre(e) ? 'soon' : a(c.r) ? 'member' : sans;
   });
   return out;
 }
+const etatDe = id => M.etats.find(x => x.id === id) || ETATS0.find(x => x.id === id) || ETATS0[1];
+const entre = x => ['on', 'pause'].includes(x.a);            // état qui laisse entrer ceux qui ont le rôle
+const jeuxPub = () => Object.fromEntries(GAMES.map(g => { const c = M.jeux[g], { id, ...x } = etatDe(c.e); return [g, { k: c.k, d: c.d, e: id, ...x, o: M.etats.findIndex(y => y.id === id) }]; }));
 const aJeu = (u, g) => ['member', 'admin'].includes(games(u)[g]);
 const mesJeux = (u, adm) => { const G = games(u); return GAMES.filter(g => G[g] === 'admin' || (!adm && G[g] === 'member')); };
 // membres d'un jeu : comptes de la démo, puis des noms inventés, toujours les mêmes
 const D_NOMS = ['Corvin', 'Aldo', 'Nyx', 'Orso', 'Fenn', 'Marek', 'Eira', 'Tomas', 'Wren', 'Basile', 'Juno', 'Kellan', 'Odile', 'Rhys', 'Sacha', 'Ulric', 'Vera', 'Wim', 'Xenia', 'Yann', 'Balthazar', 'Célestin', 'Dorian', 'Elwen', 'Faust', 'Gaspard', 'Hélia', 'Ivo', 'Jarl', 'Kyra', 'Lazare', 'Maëlle', 'Nestor', 'Oona', 'Perrin', 'Quentin', 'Roxane', 'Silas', 'Tancrède', 'Ursule', 'Violette', 'Wolfram', 'Yseult', 'Zéphyr'];
 function membresDe(g) {
   const i = GAMES.indexOf(g), L = M.users.filter(u => u.role !== 'blocked' && aJeu(u, g) && !(isSite(u) && !dRoles(u).some(r => M.jeux[g].r.includes(r)))).map(u => [u.pseudo, games(u)[g] === 'admin' && !isSite(u) ? 1 : 0]);
-  return { at: Date.now(), l: [...L, ...D_NOMS.filter((n, k) => (k * 5 + i * 3) % 7 < 8 - i).map(n => [n, 0])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) };
+  return { at: Date.now(), l: [...L, ...D_NOMS.filter((n, k) => (k * 5 + i * 3) % 7 < Math.max(1, 8 - i)).map(n => [n, 0])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])) };
 }
 function guildeMock(a, p, now) {
   const u = me(), g = p.game, c = M.jeux[g], adm = x => games(u)[x] === 'admin', cible = () => { const t = M.users.find(x => uid(x) === p.id); if (!t) throw new ApiError('not_found'); return t; };
@@ -238,8 +242,9 @@ function guildeMock(a, p, now) {
   const jeuAdmin = () => ({ game: g, t: c.t, l: c.l, ann: c.n, chans: chans(g), roles: (g === 'foxhole' ? Object.keys(D_RANK) : c.r).map(dRole),
     asks: M.asks.filter(d => d.g === g && d.s === 'attente').map(d => { const t = M.users.find(x => x.email === d.e), v = aview(t); return games(t)[g] === 'asked' ? { id: v.id, pseudo: v.pseudo, username: v.username, avatar: v.avatar, roles: v.roles, joined: v.joined, at: d.at } : null; }).filter(Boolean) });
   const nom = L => L.map(k => ({ id: k, ...dRole(k) }));
-  const site = () => ({ now, ask: ask(), ann: M.ann, chans: chans(''), roles: nom([...Object.keys(D_ROLE), ...Object.keys(D_RANK)]),
-    games: GAMES.map(x => { const j = M.jeux[x]; return x === 'foxhole' ? { id: x, s: 1, fixe: 1, r: nom(Object.keys(D_RANK)), a: nom(['adm', 'modo', 'gm', 'off']), p: [] } : { id: x, s: j.s ? 1 : 0, r: nom(j.r), a: nom(j.a), p: j.p.map(e => uid(M.users.find(y => y.email === e))) }; }),
+  const site = () => ({ now, ask: ask(), etats: M.etats, ann: M.ann, chans: chans(''), roles: nom([...Object.keys(D_ROLE), ...Object.keys(D_RANK)]),
+    games: GAMES.map(x => { const j = M.jeux[x], o = { id: x, s: entre(etatDe(j.e)) ? 1 : 0, k: j.k, e: j.e, d: j.d };
+      return x === 'foxhole' ? { ...o, fixe: 1, r: nom(Object.keys(D_RANK)), a: nom(['adm', 'modo', 'gm', 'off']), p: [] } : { ...o, r: nom(j.r), a: nom(j.a), p: j.p.map(e => uid(M.users.find(y => y.email === e))) }; }),
     users: M.users.map(x => { const v = aview(x); return { id: v.id, pseudo: v.pseudo, username: v.username, avatar: v.avatar, rank: v.rank, role: v.role, self: v.self, owner: v.owner, site: v.site, auto: v.auto || v.site, left: false, lastSeen: v.lastSeen, games: x.role === 'blocked' ? [] : mesJeux(x) }; }) });
   switch (a) {
     case 'guilde': return { now, ask: ask(), ann: annPub(M.ann) };
@@ -262,8 +267,17 @@ function guildeMock(a, p, now) {
   if (!isSite(u)) throw new ApiError('forbidden');
   if (a === 'siteAnn') { M.ann = D_CHAN[p.chan] ? p.chan : ''; return { ann: M.ann, now: annPub(M.ann) }; }
   if (a === 'siteSave') {
-    if (g === 'foxhole' || [...p.r, ...p.a].some(k => !dRole(k))) throw new ApiError('invalid_text');
-    Object.assign(c, { s: p.s ? 1 : 0, r: p.r, a: p.a, p: p.p.map(id => M.users.find(x => uid(x) === id).email) });
+    const f = g === 'foxhole', e = M.etats.find(x => x.id === p.e);
+    if (!GTYPES.includes(p.k) || !e || (f && !entre(e)) || (!f && [...p.r, ...p.a].some(k => !dRole(k)))) throw new ApiError('invalid_text');
+    Object.assign(c, { k: p.k, e: p.e, d: p.d === null ? null : str(p.d, 0, 40) }, f ? {} : { r: p.r, a: p.a, p: p.p.map(id => M.users.find(x => uid(x) === id).email) });
+  } else if (a === 'siteEtat') {
+    const x = M.etats.find(y => y.id === p.id), v = p.del ? null : { n: p.n === null && ETATS0.some(y => y.id === p.id) ? null : str(p.n, 1, 20), c: p.c, a: p.a };
+    if (v && (!COULEURS.includes(v.c) || !ACCES.includes(v.a))) throw new ApiError('invalid_text');
+    if (!x && (p.id || !v)) throw new ApiError('not_found');
+    if (!v) { if (GAMES.some(y => M.jeux[y].e === p.id)) throw new ApiError('state_used'); M.etats = M.etats.filter(y => y !== x); }
+    else if (x) { if (M.jeux.foxhole.e === p.id && !entre(v)) throw new ApiError('state_fox'); Object.assign(x, v); }
+    else M.etats.push({ id: 'e' + now.toString(36), ...v });
+    return { ...site(), etat: p.id || M.etats[M.etats.length - 1].id };
   } else if (a === 'siteBlock') {
     const t = cible(), v = aview(t);
     if (v.self || v.owner || v.auto) throw new ApiError(v.self ? 'self' : v.owner ? 'owner' : 'auto_admin');

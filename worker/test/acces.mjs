@@ -1,5 +1,6 @@
 // Banc du site ouvert à toute la guilde (30 décembre 2026, apps-script/Code.gs) : accès à chaque jeu, demandes de rôle, admins du site et des
-// jeux, annonces, membres d'un jeu, évènements visibles seulement par ceux qui voient leur salon, mot du jour, changement d'adresse.
+// jeux, annonces, membres d'un jeu, évènements visibles seulement par ceux qui voient leur salon, mot du jour, changement d'adresse ; type, état et
+// phrase de chaque jeu, états créés par les admins du site.
 // Discord est simulé : rôles et salons avec leurs droits, membres du serveur, messages d'un salon.
 // Lancer : node worker/test/acces.mjs   (aucun accès au réseau)
 import { clock } from './gas.mjs';
@@ -77,10 +78,10 @@ const entre = (n, p = {}) => { clock.add(6e4); const r = G.call({ action: 'login
 const relu = u => A(u, 'me', { now: 1 });                      // bouton « J'ai reçu le rôle »
 const min = n => clock.add(n * 6e4), jours = n => clock.add(n * 864e5);
 const idDe = p => A('ari', 'siteAdmin').users.find(x => x.pseudo === p).id;
-const TOUS = ['foxhole', 'minecraft', 'wow', 'elite', 'dune', 'eco', 'arma', 'sc'], jeux = (o = {}) => ({ foxhole: 'no', minecraft: 'no', wow: 'no', elite: 'no', dune: 'no', eco: 'no', arma: 'soon', sc: 'soon', ...o });
+const TOUS = ['foxhole', 'minecraft', 'wow', 'elite', 'dune', 'eco', 'arma', 'sc', 'gw', 'dofus', 'pz'], jeux = (o = {}) => ({ ...Object.fromEntries(TOUS.map((g, i) => [g, i < 6 ? 'no' : 'soon'])), ...o });
 
 titre('1. Connexion et accès');
-eq(G.get().gui, 1, 'GET de l’adresse du script : repère « gui » 1');
+eq(G.get().gui, 2, 'GET de l’adresse du script : repère « gui » 2');
 D.bot = false;
 eq(entre(3002).games, jeux(), 'rôles du serveur illisibles : aucun jeu ouvert, rien n’est gardé');
 eq(config('jeux'), undefined, 'aucun réglage écrit sans la liste des rôles');
@@ -93,7 +94,7 @@ eq(['list', 'update', 'history', 'techList', 'botFocus', 'users', 'setRole', 'st
 eq(A(3001, 'boot'), { user: { ...u, lastSeen: A(3001, 'boot').user.lastSeen }, list: null, api: 2 }, 'démarrage du site : compte et accès, sans la carte Foxhole');
 eq(entre(9999), 'not_member', 'pas sur le serveur : refusé');
 u = entre(3003); eq([u.site, u.games], [false, jeux({ wow: 'admin' })], 'WoW Offi : admin de WoW seulement');
-u = entre(3004); eq([u.role, u.site, u.games], ['admin', true, jeux(Object.fromEntries(TOUS.slice(0, 6).map(g => [g, 'admin'])))], 'Modo : admin du site et de tous les jeux ouverts');
+u = entre(3004); eq([u.role, u.site, u.games], ['admin', true, jeux(Object.fromEntries(TOUS.map(g => [g, 'admin'])))], 'Modo : admin du site et de tous les jeux, pages pas encore ouvertes comprises');
 u = A('kae', 'me'); eq([u.role, u.site, u.games], ['admin', false, jeux({ foxhole: 'admin' })], 'Officer FOX : admin de Foxhole, pas du site');
 eq([A('ari', 'me').site, A('vosk', 'me').games, A('rec', 'me').games], [true, jeux({ foxhole: 'member' }), jeux({ foxhole: 'wait' })], 'propriétaire : admin du site ; membre validé ; grade en attente de validation');
 D.roles.find(r => r[0] === MC)[1] = 'Mineurs'; G.S.cache.clear();
@@ -158,7 +159,7 @@ eq([A(3004, 'siteSave', { game: 'eco', s: 1, r: ['1'], a: [], p: [] }), A(3004, 
 A(3004, 'siteSave', { game: 'eco', s: 1, r: [ECO, FR], a: [], p: [idDe('Nom 3001')] });
 eq([A(3001, 'me').games.eco, A(3002, 'me').games.eco, A(3001, 'jeuAdmin', { game: 'eco' }).asks, A(3001, 'jeuAdmin', { game: 'dune' })], ['admin', 'member', [], 'forbidden'], 'compte nommé admin d’ECO, deuxième rôle d’accès : effet immédiat');
 A(3004, 'siteSave', { game: 'eco', s: 0, r: [ECO], a: [], p: [idDe('Nom 3001')] });
-eq([A(3001, 'me').games.eco, A(3004, 'me').games.eco, A(3001, 'jeu', { game: 'eco' })], ['soon', 'soon', 'forbidden'], 'page fermée : « Bientôt » pour tout le monde');
+eq([A(3002, 'me').games.eco, A(3002, 'jeu', { game: 'eco' }), A(3001, 'me').games.eco, A(3004, 'me').games.eco, typeof A(3001, 'jeu', { game: 'eco' })], ['soon', 'forbidden', 'admin', 'admin', 'object'], 'page fermée : « Bientôt » pour les joueurs, ses admins peuvent la préparer');
 A(3004, 'siteSave', { game: 'eco', s: 1, r: [ECO], a: [], p: [] });
 eq(A(3003, 'jeuSave', { game: 'wow', t: 'Raid le mardi', l: [['Warcraft Logs', 'https://www.warcraftlogs.com']], ann: '' }).l, [['Warcraft Logs', 'https://www.warcraftlogs.com']], 'texte et liens par l’admin du jeu');
 eq([A(3003, 'jeuSave', { game: 'wow', t: '', l: [['x', 'javascript:alert(1)']] }), A(3003, 'jeuSave', { game: 'minecraft', t: '', l: [] }), A(3003, 'jeuSave', { game: 'wow', t: '', l: [], ann: '55' })], ['event_link', 'forbidden', 'invalid_text'], 'lien dangereux, autre jeu, salon que ses membres ne voient pas : refusés');
@@ -207,7 +208,7 @@ eq(A(3004, 'eventGame', { id: 'D70', game: 'minecraft' }).game, 'minecraft', 'je
 eq([A('kae', 'eventGame', { id: 'D70', game: 'wow' }), A(3004, 'eventGame', { id: 'D70', game: 'pong' })], ['forbidden', 'invalid_text'], 'autre compte, jeu inconnu : refusés');
 A(3004, 'eventGame', { id: 'D70', game: '' }); A('ari', 'eventSync'); eq(parId('vosk').D70.game, 'guilde', 'remis en automatique');
 const neuf = (x, o = {}) => A(x, 'eventSave', { title: 'Sortie', desc: '', kind: 'op', start: clock.get() + 36e5, end: 0, place: '', link: '', ...o });
-eq([A('vosk', 'eventList').can, A(3003, 'eventList').can, A(3004, 'eventList').can.length, A(3001, 'eventList').can], [['foxhole'], ['wow'], 7, []], 'jeux où chacun peut ajouter un évènement');
+eq([A('vosk', 'eventList').can, A(3003, 'eventList').can, A(3004, 'eventList').can.length, A(3001, 'eventList').can], [['foxhole'], ['wow'], 12, []], 'jeux où chacun peut ajouter un évènement');
 const E1 = neuf('vosk'), E2 = neuf(3003, { game: 'wow' }), E3 = neuf(3004, { game: 'guilde' });
 eq([E1.game, E1.edit, E2.game, E3.game], ['foxhole', true, 'wow', 'guilde'], 'ajoutés : ancien site sans jeu, donc Foxhole');
 eq([neuf('vosk', { game: 'wow' }), neuf('vosk', { game: 'guilde' }), neuf(3001), neuf(3002, { game: 'wow' })], Array(4).fill('forbidden'), 'jeu que l’on n’a pas, toute la guilde sans être admin du site : refusés');
@@ -227,6 +228,50 @@ for (let i = 0; i < 4700; i++) G.S.props.set('s_' + sess(9000).slice(0, 58) + St
 const taille = () => [...G.S.props].reduce((n, [k, v]) => n + k.length + v.length, 0), t0 = taille();
 eq(typeof entre(3001), 'object', 'propriétés presque pleines : la connexion passe');
 ok(t0 > 430000 && taille() <= 381000 && A('ari', 'me').site === true, `sessions les plus anciennes fermées (${Math.round(t0 / 1000)} Ko, puis ${Math.round(taille() / 1000)} Ko), les autres intactes`);
+
+titre('8. Type, état et phrase de chaque jeu ; états créés par les admins du site');
+D.membres[3001] = [ELITE]; D.membres[3003] = [WOFFI, WOW]; min(2); entre(3001); entre(3003); entre(3004);
+const pub = (x, g) => A(x, 'me').jeux[g], acc = (x, g) => A(x, 'me').games[g], site = () => A(3004, 'siteAdmin'), leJeu = g => site().games.find(x => x.id === g);
+const regle = (g, o) => { const x = leJeu(g); return A(3004, 'siteSave', { game: g, k: x.k, e: x.e, d: x.d, r: x.r.map(y => y.id), a: x.a.map(y => y.id), p: x.p, ...o }); };
+eq(site().etats, [{ id: 'on', n: null, c: 'violet', a: 'on' }, { id: 'soon', n: null, c: 'gris', a: 'ferme' }, { id: 'pause', n: null, c: 'jaune', a: 'pause' }, { id: 'off', n: null, c: 'rouge', a: 'ferme' }, { id: 'hid', n: null, c: 'gris', a: 'cache' }], 'cinq états de départ');
+eq(Object.fromEntries(TOUS.map(g => [g, pub(3001, g).k[0] + ' ' + pub(3001, g).e])), { foxhole: 'g on', minecraft: 's on', wow: 'g on', elite: 'g on', dune: 'g on', eco: 's on', arma: 'g soon', sc: 'g soon', gw: 'g soon', dofus: 'g soon', pz: 's soon' }, 'au départ : guilde ou serveur, ouvert ou bientôt');
+eq(pub(3001, 'sc'), { k: 'guilde', d: null, e: 'soon', n: null, c: 'gris', a: 'ferme', o: 1 }, 'ce que l’accueil reçoit pour un jeu');
+D.roles.push(['9010', 'Dofus', '0'], ['9011', 'Guild Wars', '0']); min(2);
+eq([leJeu('dofus').r.map(x => x.n), leJeu('gw').r.map(x => x.n), leJeu('pz').r], [['Dofus'], ['Guild Wars'], []], 'rôle créé à l’instant sur Discord : là dès l’ouverture de l’admin, et retrouvé tout seul par son nom');
+D.bot = false; min(2); eq([site().roles.length, leJeu('dofus').r.length], [15, 1], 'Discord muet : la liste des rôles déjà lue reste'); D.bot = true;
+eq(['kae', 'vosk', 3001, 3003].map(x => A(x, 'siteEtat', { n: 'Test', c: 'bleu', a: 'on' })), Array(4).fill('forbidden'), 'états : admins du site seulement');
+eq([{ n: '', c: 'bleu', a: 'on' }, { n: 'x'.repeat(21), c: 'bleu', a: 'on' }, { n: 'Test', c: 'vert', a: 'on' }, { n: 'Test', c: 'bleu', a: 'tous' }, { n: null, c: 'bleu', a: 'on' }].map(o => A(3004, 'siteEtat', o)), Array(5).fill('invalid_text'), 'état sans nom, nom trop long, couleur ou accès inconnus : refusés');
+eq([A(3004, 'siteEtat', { id: 'zzz', n: 'Test', c: 'bleu', a: 'on' }), A(3004, 'siteEtat', { id: 'zzz', del: 1 }), A(3004, 'siteEtat', { del: 1 })], Array(3).fill('not_found'), 'état qui n’existe pas : rien à changer ni à supprimer');
+q = A(3004, 'siteEtat', { n: 'Recrutement', c: 'bleu', a: 'on' });
+const RE = q.etat; eq([q.etats.length, q.etats[5]], [6, { id: RE, n: 'Recrutement', c: 'bleu', a: 'on' }], 'état créé : nom, couleur et qui entre');
+eq(A(3001, 'roleAsk', { game: 'dofus' }).games.dofus, 'soon', 'page « Bientôt » : pas de demande de rôle');
+regle('dofus', { k: 'serveur', e: RE, d: 'Serveur Imagiro' });
+eq([pub(3001, 'dofus'), acc(3001, 'dofus')], [{ k: 'serveur', d: 'Serveur Imagiro', e: RE, n: 'Recrutement', c: 'bleu', a: 'on', o: 5 }, 'no'], 'jeu réglé : type, état créé et phrase, visibles tout de suite ; le rôle peut être demandé');
+eq(A(3001, 'roleAsk', { game: 'dofus' }).games.dofus, 'asked', 'rôle demandé');
+A(3004, 'siteEtat', { id: RE, n: 'Complet', c: 'rose', a: 'pause' });
+eq([pub(3001, 'dofus').n, pub(3001, 'dofus').c, acc(3001, 'dofus'), A(3004, 'guilde').ask.dofus], ['Complet', 'rose', 'asked', 1], 'état changé : tous ses jeux suivent ; une demande déjà envoyée reste à traiter');
+eq([A(3005, 'me').games.dofus, A(3005, 'roleAsk', { game: 'dofus' }).games.dofus], ['soon', 'soon'], 'accès « personne ne peut le demander » : pas de nouvelle demande');
+D.membres[3001] = [ELITE, '9010']; min(2); eq([relu(3001).games.dofus, typeof A(3001, 'jeu', { game: 'dofus' }), A(3004, 'guilde').ask.dofus], ['member', 'object', 0], 'et ceux qui ont le rôle entrent');
+eq(A(3004, 'siteEtat', { id: RE, del: 1 }), 'state_used', 'état utilisé par un jeu : pas supprimé');
+regle('dofus', { e: 'hid', d: null });
+eq([pub(3001, 'dofus').a, pub(3001, 'dofus').d, acc(3001, 'dofus'), A(3001, 'jeu', { game: 'dofus' }), acc(3004, 'dofus'), A(3004, 'jeu', { game: 'dofus' }).members.l.map(x => x[0])], ['cache', null, 'soon', 'forbidden', 'admin', ['Nom 3001']], 'jeu masqué : fermé aux joueurs, ses admins le voient avec ses membres ; phrase de départ remise');
+eq([A(3004, 'siteEtat', { id: RE, del: 1 }).etats.length, A(3004, 'siteEtat', { id: RE, del: 1 })], [5, 'not_found'], 'plus utilisé : supprimé');
+q = A(3004, 'siteEtat', { id: 'soon', n: null, c: 'orange', a: 'ferme' }); eq([q.etats[1], pub(3001, 'sc').c], [{ id: 'soon', n: null, c: 'orange', a: 'ferme' }, 'orange'], 'état de départ : couleur changée, son nom reste traduit');
+eq(A(3004, 'siteEtat', { id: 'soon', n: 'En 2027', c: 'gris', a: 'ferme' }).etats[1].n, 'En 2027', 'ou renommé');
+eq([regle('sc', { k: 'autre' }), regle('sc', { e: 'zzz' }), regle('sc', { d: 'x'.repeat(41) })], Array(3).fill('invalid_text'), 'type ou état inconnus, phrase trop longue : refusés');
+eq([regle('foxhole', { e: 'soon' }), regle('foxhole', { e: 'hid' }), A(3004, 'siteEtat', { id: 'on', n: null, c: 'violet', a: 'ferme' })], ['invalid_text', 'invalid_text', 'state_fox'], 'Foxhole : seulement un état qui laisse entrer le régiment, et cet état ne peut pas se fermer');
+regle('foxhole', { e: 'pause', d: 'Régiment KRGG' });
+eq([pub('vosk', 'foxhole').e, pub('vosk', 'foxhole').d, acc('vosk', 'foxhole'), typeof A('vosk', 'list'), acc('rec', 'foxhole'), acc(3003, 'foxhole')], ['pause', 'Régiment KRGG', 'member', 'object', 'wait', 'soon'], 'Foxhole en pause : le régiment entre, les grades sont encore validés, personne d’autre ne demande');
+eq([leJeu('foxhole').r.length > 3, leJeu('foxhole').fixe, JSON.parse(config('jeux')).foxhole], [true, 1, { k: 'guilde', e: 'pause', s: 1, d: 'Régiment KRGG' }], 'ses grades restent fixes');
+regle('foxhole', { e: 'on', d: null });
+// ancienne version du site : seulement s (page ouverte ou non), sans e
+const vieux = (g, s) => { const x = leJeu(g); return A(3004, 'siteSave', { game: g, s, r: x.r.map(y => y.id), a: [], p: [] }).games.find(y => y.id === g).e; };
+regle('eco', { e: 'pause' });
+eq([vieux('eco', 1), vieux('eco', 0), vieux('eco', 0), vieux('eco', 1)], ['pause', 'soon', 'soon', 'on'], 'ancien site : page ouverte ou fermée seulement, l’état choisi est gardé tant qu’elle ne change pas');
+for (let i = site().etats.length; i < 20; i++) { clock.add(1000); A(3004, 'siteEtat', { n: 'État ' + i, c: 'blanc', a: 'ferme' }); }
+eq([site().etats.length, new Set(site().etats.map(x => x.id)).size, A(3004, 'siteEtat', { n: 'De trop', c: 'blanc', a: 'ferme' })], [20, 20, 'state_max'], 'vingt états au plus');
+feuille('Config').rows.find(x => x[0] === 'etats')[1] = 'abîmé'; G.S.cache.clear();
+eq([site().etats.length, acc(3001, 'elite'), pub(3001, 'dofus').e], [5, 'member', 'hid'], 'liste des états illisible dans le Sheet : celle de départ, le site marche toujours');
 {
   const s = JSON.stringify([A('ari', 'siteAdmin'), A('ari', 'users'), A(3001, 'guilde'), A(3002, 'jeu', { game: 'minecraft' }), A('ari', 'eventList'), A(3001, 'me')]);
   const vu = [...s.matchAll(/.{60}(d:\d{3,}|"(1001|1002|3001|3002)").{20}/g)].map(m => m[0]);
