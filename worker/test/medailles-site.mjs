@@ -87,7 +87,7 @@ async function fenetre(qui, vp, tel = false) {
 }
 try {
   const data = JSON.stringify({ by: [USERS.ari[1].slice(2), 'Ari'], l: [['1003', 'Mira', Date.now() - 1200 * J, ['combattant', 'medic']], ['1002', 'Vosk', 0, ['marin']], ['3001', 'Ancien', 0, ['tankiste', 'builder']]] });
-  assert.deepEqual(JSON.parse(await mf.raw('/medailles', 'POST', JSON.stringify({ data, sig: crypto.sign(null, Buffer.from(data), WK.privateKey).toString('hex') }), 0, Date.now())).data, { people: 3, given: 5 });
+  assert.deepEqual(JSON.parse(await mf.raw('/medailles', 'POST', JSON.stringify({ data, sig: crypto.sign(null, Buffer.from(crypto.createHash('sha256').update(data).digest('hex')), WK.privateKey).toString('hex') }), 0, Date.now())).data, { people: 3, given: 5 });
   for (let i = 0; i < 4; i++) await cron();
   const m = (await ping()).salon.med; assert.equal(m.members, MEMBRES.length); assert.equal(m.voix.ok, true); assert.equal(m.voix.presents, 3);
   step(`reprise du wiki, ${m.members} membres lus et salons vocaux vus par le Cron`);

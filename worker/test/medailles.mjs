@@ -98,9 +98,9 @@ const ping = async () => (await (await worker.fetch(new Request('http://krgg-api
 /* ---------- 1) reprise du wiki ---------- */
 const did = n => '90000' + String(n).padStart(4, '0');
 const WIKI = { by: [USERS.ari[1].slice(2), 'Ari'], l: [[did(1), 'Mira', T - 3 * 365.25 * J - J, ['combattant', 'tankiste', 'an3'].slice(0, 2)], [did(2), 'Dunmore', T - 100 * J, ['combattant']], [did(3), 'Parti', 0, ['medic', 'marin']], [USERS.mira[1].slice(2), 'Mira', T - 900 * J, ['medic', 'builder']]] };
-const data = JSON.stringify(WIKI), signe = (d, k = WK) => crypto.sign(null, Buffer.from(d), k.privateKey).toString('hex');
+const data = JSON.stringify(WIKI), signe = (d, k = WK) => crypto.sign(null, Buffer.from(crypto.createHash('sha256').update(d).digest('hex')), k.privateKey).toString('hex');
 const wiki = async (d, s) => (await post('/medailles', { data: d, sig: s })).json();
-for (const [d, s] of [[data, signe(data, DK)], [data + ' ', signe(data)], [data, ''], [data, 'zz']]) assert.equal((await wiki(d, s)).error, 'forbidden');
+for (const [d, s] of [[data, signe(data, DK)], [data, crypto.sign(null, Buffer.from(data), WK.privateKey).toString('hex')], [data + ' ', signe(data)], [data, ''], [data, 'zz']]) assert.equal((await wiki(d, s)).error, 'forbidden');
 let r = await wiki(data, signe(data)); assert.deepEqual(r, { ok: true, data: { people: 4, given: 7 } });
 assert.equal((await wiki(data, signe(data))).error, 'med_done'); assert.equal((await sql('SELECT COUNT(*) AS n FROM med_given'))[0].n, 7);
 step('reprise du wiki : signature obligatoire, une seule fois, 4 joueurs et 7 médailles');

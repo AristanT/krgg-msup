@@ -55,7 +55,7 @@ const va = async (...a) => { const x = await brut(...a); assert.ok(!/\d\.0[,\]}]
 const ping = async () => JSON.parse(await mf.raw('/ping', 'GET')).data;
 try {
   const data = JSON.stringify({ by: [USERS.ari[1].slice(2), 'Ari'], l: [[did(1), 'Mira', now - 800 * J, ['combattant', 'medic']], ...Array.from({ length: 480 }, (_, k) => ['8' + String(k).padStart(17, '0'), 'Ancien ' + k, 0, ['combattant', 'marin', 'tankiste', 'builder', 'medic']])] });
-  const wiki = s => mf.raw('/medailles', 'POST', JSON.stringify({ data, sig: s }), 0, T).then(JSON.parse), sig = crypto.sign(null, Buffer.from(data), WK.privateKey).toString('hex');
+  const wiki = s => mf.raw('/medailles', 'POST', JSON.stringify({ data, sig: s }), 0, T).then(JSON.parse), sig = crypto.sign(null, Buffer.from(crypto.createHash('sha256').update(data).digest('hex')), WK.privateKey).toString('hex');
   assert.equal((await wiki('00'.repeat(64))).error, 'forbidden'); assert.deepEqual((await wiki(sig)).data, { people: 481, given: 2402 }); assert.equal((await wiki(sig)).error, 'med_done'); step('reprise du wiki : 481 joueurs et 2 402 médailles en un appel');
   let l = await va('ari', 'medList'); const mira = l.people.find(p => p[1] === 'Mira')[0], autre = l.people.find(p => p[1] === 'Ancien 7')[0]; assert.equal(l.people.length, 482); assert.ok((await va('ari', 'medList', { v: l.v })).same);
   await va('ari', 'medProp', { to: [mira, autre], m: ['combattant', 'espion'], reason: 'Op' }); await va('kae', 'medProp', { to: [mira], m: ['combattant'], reason: 'Oui' }); await va('kae', 'medEdit', { pid: mira, m: 'espion', war: 143, reason: 'Aussi' });

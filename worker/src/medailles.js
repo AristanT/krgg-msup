@@ -24,7 +24,7 @@
 
 import MED from '../../data/medailles.json' with { type: 'json' };
 import { NO_RANK, MAX_REASON, MAX_TO, canGive } from '../../js/medcalc.js';
-import { E, raw, str, obj, newId } from './util.js';
+import { E, raw, str, obj, newId, sha256 } from './util.js';
 import { db, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, dc } from './salon.js';
 
@@ -223,16 +223,16 @@ async function voter(env, who, p, now) {
 }
 
 /* ---------- reprise du wiki ---------- */
-// POST /medailles { data, sig } : liste des médaillés du wiki, envoyée une seule fois depuis l'espace de travail de Claude le jour de la mise
-// en ligne. Elle contient des identifiants Discord : elle ne passe ni par ce dépôt public ni par le site. sig = signature Ed25519 de data ;
-// ici, seulement la clé publique (la clé privée n'a jamais quitté l'espace de travail). Refusée dès qu'une reprise a été faite.
+// POST /medailles { data, sig } : liste des médaillés du wiki, envoyée une seule fois, depuis une page du wiki, le jour de la mise en ligne.
+// Elle contient des identifiants Discord : elle ne passe ni par ce dépôt public ni par le site. sig = signature Ed25519 de l'empreinte
+// SHA-256 de data (en hexadécimal), faite dans l'espace de travail de Claude ; ici, seulement la clé publique. Refusée dès qu'une reprise a été faite.
 // data = { by: [did, pseudo], l: [[did, pseudo, date d'arrivée (ms), [médailles]], …] }
 const CLE_WIKI = '7717287aaeca5bf37ec5f590a6f0b537b3281317244121e027c0a6a02b7d0e4a';
 const octets = h => new Uint8Array((String(h).match(/[0-9a-f]{2}/gi) || []).map(b => parseInt(b, 16)));
 export async function repriseWiki(env, p, now) {
   const data = String(p.data || ''), hex = String(env.MED_KEY || CLE_WIKI);   // MED_KEY : autre clé publique (banc de test)
   const cle = await crypto.subtle.importKey('raw', octets(hex), { name: 'Ed25519' }, false, ['verify']);
-  if (!/^[0-9a-f]{128}$/.test(String(p.sig || '')) || !await crypto.subtle.verify('Ed25519', cle, octets(p.sig), new TextEncoder().encode(data))) throw E('forbidden');
+  if (!/^[0-9a-f]{128}$/.test(String(p.sig || '')) || !await crypto.subtle.verify('Ed25519', cle, octets(p.sig), new TextEncoder().encode(await sha256(data)))) throw E('forbidden');
   await schemaMed(env);
   if ((await metaGet(env, [WIKI]))[WIKI]) throw E('med_done');
   const d = db(env), x = JSON.parse(data);
