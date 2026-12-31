@@ -125,15 +125,15 @@ function annonces(a, g) {
   const note = !L.length ? `<p class="mq-note">${SV.warn}<span>${te('gd.annErr.' + (!a ? 'none' : a.err || 'rien'))}</span><a class="link" href="${g ? gadmin(g) : '#/admin'}">${te('gd.annSet')}</a></p>` : '';
   return `<section class="box hbox">${tete}${note}${L.length ? `<div class="mq-an">${L.map(x => { const j = gid(x.g); return `<a class="g-${j}" href="${esc(x.url)}" ${ext}><small><i></i>${esc(g ? x.by : gshort(j))}<span>${esc(fjour(x.at))}</span></small>${x.t ? `<b>${esc(x.t)}</b>` : ''}${x.x ? `<p>${esc(x.x)}</p>` : ''}</a>`; }).join('')}</div>` : ''}</section>`;
 }
-// menu : les jeux ouverts (Foxhole, avec ses outils : js/app.js), puis ceux qu'on peut demander, avec un cadenas (horloge : demande ou validation en cours)
-export function menu() {
-  const G = me().games || {};
-  return GAMES.filter(g => G[g] !== 'soon' && !(g === 'foxhole' && has(me(), g))).map(g => {
-    const ok = has(me(), g);
-    return `<a href="${ghref(g)}" data-p="game" data-r="${g === 'foxhole' ? 'fox' : g}" class="g-${g}${ok ? '' : ' nlock'}" title="${esc(ok ? gname(g) : gname(g) + ' : ' + t('gd.st.' + G[g]))}">${GI[g]}<span>${esc(gname(g))}</span>${ok ? '' : `<i class="nlk">${G[g] === 'no' || G[g] === 'refused' ? SV.lock : SV.clock}</i>`}</a>`;
-  }).join('');
+// menu : la ligne d'un jeu, qui ouvre son accueil ; pas ouvert à la personne : un cadenas (horloge : demande ou validation en cours, page pas encore
+// ouverte) ; fin : pastille en bout de ligne
+export function ligne(g, fin = '') {
+  const s = (me().games || {})[g] || 'soon', ok = has(me(), g);
+  return `<a href="${ghref(g)}" data-p="game" data-r="${g === 'foxhole' ? 'fox' : g}" class="g-${g}${ok ? '' : ' nlock'}" title="${esc(ok ? gname(g) : gname(g) + ' : ' + t(s === 'soon' ? 'nav.soon' : 'gd.st.' + s))}">${GI[g]}<span>${esc(gname(g))}</span>${ok ? fin : `<i class="nlk">${s === 'no' || s === 'refused' ? SV.lock : SV.clock}</i>`}</a>`;
 }
-// carte orange en bas du menu, hors des pages Foxhole
+// menu de toute la guilde : les jeux ouverts et ceux qu'on peut demander ; Foxhole : le total de ce qui attend dans ses outils (js/app.js)
+export const menu = () => GAMES.filter(g => (me().games || {})[g] !== 'soon').map(g => ligne(g, g === 'foxhole' ? '<em class="ncount" id="nfoxn" hidden></em>' : '')).join('');
+// carte orange en bas du menu, hors de Foxhole
 export const discordCard = () => `<div class="wc-h">${SV.chat}<span>${te('gd.dc')}</span></div><b class="mq-dn">${te('gd.dcN', { n: nf(MEMBRES_DC) + '+' })}</b><p>${te('gd.dcSub', { n: GAMES.length })}</p><a href="${DISCORD}" ${ext}>${te('gd.dcBtn')}<span>${SV.arrow}</span></a>`;
 
 /* ---------- demande d'un rôle ---------- */

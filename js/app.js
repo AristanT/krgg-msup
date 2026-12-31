@@ -28,9 +28,11 @@ const SLUG = { home: 'accueil', events: 'evenements', map: 'carte', intel: 'inte
 const TITLE = { home: 'nav.home', events: 'nav.events', map: 'nav.map', intel: 'nav.intel', stats: 'nav.stats', tech: 'nav.tech', bunker: 'nav.bunker', costs: 'nav.costs', todo: 'nav.todo', order: 'nav.facOrders', site: 'ad.siteT', engine: 'nav.engine', estats: 'nav.estats' };
 // home : accueil de la guilde ; fox : accueil de Foxhole ; game : accueil d'un autre jeu (S.game) ; site, admin, gadmin : admin du site, de Foxhole, d'un autre jeu
 const PAGES = ['home', 'fox', 'game', 'events', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'site', 'admin', 'gadmin', 'engine', 'estats'];
-// pages de Foxhole (menu déplié, recherche, carte de la guerre) : un grade sur Discord et la validation d'un admin de Foxhole
+// pages de Foxhole (son menu, recherche, carte de la guerre) : un grade sur Discord et la validation d'un admin de Foxhole
 const FOX = new Set(['fox', 'map', 'intel', 'stats', 'tech', 'bunker', 'costs', 'todo', 'stock', 'order', 'admin', 'engine', 'estats']);
 const foxOn = () => has(S.user, 'foxhole');
+// jeu d'une page ('' : toute la guilde) ; le calendrier ouvert depuis un jeu (?jeu=) est encore dans ce jeu
+const jeuDe = ({ page, g, q }) => { if (FOX.has(page)) return 'foxhole'; if (page !== 'events') return g; const j = new URLSearchParams(q).get('jeu'); return GAMES.includes(j) ? j : ''; };
 // démo : la page du propriétaire n'apparaît qu'avec ?demo&proprio
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const S = {
@@ -43,8 +45,7 @@ const S = {
   bk: null, stock: { view: '', hex: '', town: '' }, navHex: '',
   // menu : groupe ouvert (un seul à la fois, gardé dans le navigateur ; Logistique la 1re fois), route déjà marquée
   navG: localStorage.getItem('krgg.navg') ?? 'logi', navR: '', lgDoc: false,
-  // outils de Foxhole dans le menu : ouverts sur ses pages ; ailleurs comme la personne les a laissés (fermés la 1re fois)
-  navF: localStorage.getItem('krgg.navf') === '1', navFo: false,
+  jeu: '',   // jeu ouvert : le menu ne montre que lui ('' : toute la guilde)
   // menu Logistique rangé par chacun : réglage (krgg.navlogi), rangement en cours (engrenage), « Voir plus » ouvert, glisser en cours
   navPref: load('krgg.navlogi', {}), navEdit: false, navMore: false, navDrag: null, navLater: false, navNoClick: 0,
   // listV : version de la liste reçue (le script répond « same » si rien n'a changé) ; apiV : 2 = script avec cache ;
@@ -59,6 +60,7 @@ const WIKI = 'https://krgg.wiki/';
 const PGRP = { intel: 'front', todo: 'logi', stock: 'logi', costs: 'logi', tech: 'logi', order: 'fac', map: 'build', stats: 'build', bunker: 'build', engine: 'build', estats: 'build' };
 const I = {
   burger: '<svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h12M3 18h18"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
   events: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><rect x="7.5" y="13" width="3.5" height="3.5" rx=".8"/></svg>',
   map: '<svg viewBox="0 0 24 24"><path d="M9 4 3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7z"/><path d="M9 4v13M15 7v13"/></svg>',
@@ -509,32 +511,41 @@ const navGrp = (g, body, set = '') => body ? `<div class="grp${S.navG === g ? ''
 // outils de Foxhole, rangés par catégories du jeu (groupes repliables, un seul ouvert : celui de la page ouverte, ou le dernier ouvert) :
 // Front : Intel (alpha) ; Logistique : Todolist et Stockpile all (Liste, Statistiques, hexagones puis villes), Coûts de production, Scanner tech ;
 // Facilities : Commande Facilities (pastille des admins : commandes à traiter) ; Build : Carte de consommation (sous-menu Statistiques),
-// Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker. Le nom du jeu ouvre son accueil, le chevron montre ou cache les outils.
+// Carte Engine Room (sous-menu Statistiques, js/engine.js), Plans de bunker.
 function foxNav() {
-  return `<div class="nfox${S.navFo ? '' : ' closed'}" id="nfox"><div class="nrow"><a href="${ghref('foxhole')}" data-p="fox" data-r="fox" class="g-foxhole" title="Foxhole">${GI.foxhole}<span>Foxhole</span><em class="ncount" id="nfoxn" hidden></em></a>`
-    + `<button type="button" class="ntog" id="nfoxt" aria-expanded="${S.navFo}" aria-controls="nfoxb" aria-label="${te('nav.foxTools')}" title="${te('nav.foxTools')}">${I.chev}</button></div><div class="nfb" id="nfoxb">`
-    + navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
+  return navGrp('front', IN.on() ? `<div class="nrow">${navLink('intel', 'nav.intel')}<span class="nbeta">${te('it.alpha')}</span></div>` : '')
     + navGrp('logi', logiHTML(), `<button type="button" class="gset" id="nset" aria-pressed="${S.navEdit}" title="${te('nav.set')}" aria-label="${te('nav.set')}">${I.gear}</button>`)
     + navGrp('fac', `<div class="nrow"><a href="#/commandes" data-p="order" data-r="order" title="${te('nav.facOrders')}">${I.order}<span>${te('nav.facOrdersShort')}</span><em class="ncount" id="norder" hidden></em></a></div>`)
     + navGrp('build', `<div class="ngrp keep">${navLink('map', 'nav.map')}<div class="nsub">${navLink('stats', 'nav.stats', 'stats', 'nchild')}</div></div>`
-      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker')) + '</div></div>';
+      + `<div class="ngrp keep">${navLink('engine', 'nav.engine')}<div class="nsub">${navLink('estats', 'nav.stats', 'estats', 'nchild')}</div></div>` + navLink('bunker', 'nav.bunker'));
 }
-// outils de Foxhole ouverts ou fermés ; keep : choix de la personne, gardé dans le navigateur
-function navFox(on, keep) {
-  S.navFo = on; const f = $('#nfox'); if (!f) return;
-  if (keep) { S.navF = on; try { localStorage.setItem('krgg.navf', on ? '1' : '0'); } catch (e) { /* stockage refusé : seulement pour cette visite */ } }
-  if (!on) navEditSet(false);
-  f.classList.toggle('closed', !on); $('#nfoxt').setAttribute('aria-expanded', on);
-  grpBadges();
+// menu affiché : celui de toute la guilde (g : ''), ou seulement celui du jeu g : retour à la guilde, accueil du jeu, puis (page ouverte à la personne)
+// ses évènements et ses outils (Foxhole). En changeant de menu, le clavier passe sur la ligne de la page qui s'ouvre
+function navJeu(g) {
+  S.jeu = g;
+  const nv = $('.nav'), j = $('#njeu'), clavier = nv.contains(document.activeElement);
+  const h = g ? `<a class="nback" href="#/accueil" title="${te('nav.guild')}">${I.back}<span>${te('nav.guild')}</span></a>${GD.ligne(g)}`
+    + (has(S.user, g) ? `<a href="#/evenements?jeu=${g}" data-p="events" data-r="events" title="${te('nav.events')}">${I.events}<span>${te('nav.events')}</span></a>` : '') : '';
+  if (j.h !== h) j.innerHTML = j.h = h;
+  if (nv.dataset.g === g) return;
+  nv.dataset.g = g;
+  $('#nguilde').hidden = !!g; j.hidden = !g;
+  if ($('#nfox')) $('#nfox').hidden = g !== 'foxhole';
+  if (g !== 'foxhole') navEditSet(false);
+  if ($('#nadm')) $('#nadm').closest('a').href = adminHref(g);
+  $('.rail').scrollTop = 0;
+  if (clavier) $(g ? `#njeu .g-${g}` : '#nguilde a').focus({ preventScroll: true });
 }
+// bouton Admin, en bas du menu : l'admin du jeu ouvert si on l'a, sinon celui du site, sinon le premier jeu dont on est admin ('' : aucun)
+const adminHref = g => (g && adminOf(S.user, g) ? gadmin(g) : S.user.site ? '#/admin' : adminGames(S.user).map(gadmin)[0] || '');
 function shell() {
   if (phone()) S.rail = false;
   const name = S.user.pseudo || '?', lbl = te(S.rail ? 'menu.close' : 'menu.open');
-  // Accueil et Évènements (toute la guilde), puis les jeux : Foxhole avec ses outils (foxNav), les autres, fermés avec un cadenas (GD.menu) ;
-  // sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion (le site, ou le premier jeu dont on est admin)
-  const nav = navLink('home', 'nav.home') + navLink('events', 'nav.events') + `<p class="nlab">${te('nav.games')}</p>` + (foxOn() ? foxNav() : '') + `<div class="ngames" id="ngames">${GD.menu()}</div>`
-    + `<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
-  const adm = S.user.site ? '#/admin' : adminGames(S.user).map(gadmin)[0];
+  // toute la guilde : Accueil, Évènements, puis les jeux, fermés avec un cadenas (GD.menu) ; dans un jeu, à la place : seulement ce jeu (navJeu) et ses
+  // outils (Foxhole : foxNav) ; sous un trait : wiki KRGG (nouvel onglet). Admin : en bas du menu, à côté de la déconnexion
+  const nav = `<div class="nbox" id="nguilde">${navLink('home', 'nav.home')}${navLink('events', 'nav.events')}<p class="nlab">${te('nav.games')}</p><div class="nbox" id="ngames">${GD.menu()}</div></div>`
+    + `<div class="nbox njeu" id="njeu" hidden></div>${foxOn() ? `<div class="nbox" id="nfox" hidden>${foxNav()}</div>` : ''}<hr class="nsep"><a href="${WIKI}" target="_blank" rel="noopener noreferrer" title="${te('nav.wikiTip')}">${I.wiki}<span>${te('nav.wiki')}</span>${I.ext}</a>`;
+  const adm = adminHref('');
   const cur = (LANGS.find(l => l[0] === lang()) || LANGS[0])[1];
   document.getElementById('app').innerHTML = `<button type="button" class="evb" id="evb" aria-haspopup="dialog" hidden></button><div class="shell${S.rail ? ' open' : ''}">
     <aside class="rail" aria-label="${te('menu.nav')}">
@@ -569,7 +580,7 @@ function shell() {
   $('#burger2').addEventListener('click', () => toggleRail(true));
   $('#scrim').addEventListener('click', () => toggleRail(false));
   $('#out').addEventListener('click', logout);
-  $('.nav').addEventListener('click', e => { const h = e.target.closest('.gh'); if (h) setGrp(S.navG === h.dataset.g ? '' : h.dataset.g); if (e.target.closest('#nfoxt')) navFox(!S.navFo, true); });
+  $('.nav').addEventListener('click', e => { const h = e.target.closest('.gh'); if (h) setGrp(S.navG === h.dataset.g ? '' : h.dataset.g); });
   $('#lgbtn').addEventListener('click', e => { e.stopPropagation(); langPop(); });
   if (!S.lgDoc) {   // une seule fois : un clic ailleurs ou Échap ferme le choix de la langue
     S.lgDoc = true;
@@ -587,6 +598,7 @@ function shell() {
   nv.addEventListener('keydown', navKey);
   bindLangs(document, () => { shell(); route(); });
   bindSearch();
+  navJeu(jeuDe(where()));   // tout de suite le bon menu, sans attendre la page
   warChip(); syncLabel(); stockNav(); todoNav(); orderNav(); askBadge(); EV.bar();
 }
 /* ---------- menu Logistique rangé par chacun (engrenage sur la ligne Logistique, groupe ouvert) ----------
@@ -846,14 +858,14 @@ function refreshNav() {
   grpBadges();
 }
 function markNav() {
+  navJeu(S.jeu);
   const r = S.page === 'stock' ? ['stock', S.stock.view || S.stock.hex, S.stock.town].filter(Boolean).join('/') : S.page === 'game' ? S.game : ['site', 'gadmin'].includes(S.page) ? 'admin' : S.page;
   $$('.rail a[data-r]').forEach(a => { const on = a.dataset.r === r; a.classList.toggle('on', on); a.toggleAttribute('aria-current', on); });
   $$('.nav .ngrp').forEach(g => g.classList.toggle('in', $$('a.on', g).some(a => !a.closest('.nit[data-k="todo"], .nit[data-k="costs"], .nit[data-k="tech"]'))));
   // catégorie de la page ouverte : titre en couleur, groupe ouvert à chaque changement de page
   const pg = PGRP[S.page] || '';
   $$('.nav .grp').forEach(g => g.classList.toggle('in', g.dataset.g === pg));
-  const nf = $('#nfox'); if (nf) nf.classList.toggle('in', FOX.has(S.page));
-  if (r !== S.navR) { S.navR = r; if (pg && pg !== S.navG) setGrp(pg); navFox(FOX.has(S.page) || S.navF); }
+  if (r !== S.navR) { S.navR = r; if (pg && pg !== S.navG) setGrp(pg); }
   grpBadges();
 }
 // groupe ouvert du menu ('' : tous fermés), gardé dans le navigateur
@@ -872,10 +884,10 @@ function grpBadges() {
     b.hidden = !n || !g.classList.contains('closed'); b.textContent = n;
     b.classList.toggle('urg', cs.some(c => c.classList.contains('urg')));
   });
-  // outils de Foxhole cachés : le total sur la ligne du jeu
+  // menu de toute la guilde : le total sur la ligne de Foxhole
   const f = $('#nfoxn'); if (!f) return;
-  const all = $$('#nfoxb .gb .ncount').filter(c => !c.hidden), k = all.reduce((a, c) => a + (+c.textContent || 0), 0);
-  f.hidden = !k || S.navFo; f.textContent = k; f.classList.toggle('urg', all.some(c => c.classList.contains('urg')));
+  const all = $$('#nfox .gb .ncount').filter(c => !c.hidden), k = all.reduce((a, c) => a + (+c.textContent || 0), 0);
+  f.hidden = !k; f.textContent = k; f.classList.toggle('urg', all.some(c => c.classList.contains('urg')));
 }
 // demandes à traiter (rôles demandés, grades à valider) dans les jeux dont on est admin : pastille du bouton Admin
 function askBadge() {
@@ -932,11 +944,12 @@ function toggleRail(v) {
   if (S.map) setTimeout(() => S.map && S.map.invalidateSize(), 220);
   ER.resize();
 }
-// pages de Foxhole : guerre en cours (barre du haut et carte en bas du menu) ; ailleurs : le Discord de la guilde
+// dans Foxhole : guerre en cours (barre du haut et carte en bas du menu, dès que la liste est là) ; ailleurs : le Discord de la guilde
 function warChip() {
   const c = $('#warchip'); if (c) { c.textContent = warLabel(); c.classList.toggle('off', !S.war.active); }
   const w = $('#warcard'); if (!w) return;
-  const fx = FOX.has(S.page) && foxOn();
+  const fx = S.jeu === 'foxhole' && foxOn();
+  w.hidden = fx && !S.lastSync;
   w.classList.toggle('off', fx && !S.war.active);
   w.innerHTML = !fx ? GD.discordCard() : S.war.active
     ? `<div class="wk"><img src="img/supplies.png" alt="">${te('war.current')}</div><b>${te('war.n', { n: S.war.n })}</b>
@@ -976,16 +989,16 @@ function route() {
   if (to) { location.hash = to; return; }
   if (S.newVer && !S.pend && !S.reloading) { S.reloading = true; location.reload(); return; }   // nouvelle version du site
   leaveMap(); leaveBunker(); CO.unmount(); SK.unmount(); TD.unmount(); IN.unmount(); CM.unmount(); EV.unmount(); ER.unmount(); GD.unmount();
-  // page de Foxhole ouverte depuis l'accueil de la guilde avant l'arrivée de sa liste : elle l'attend
-  if (FOX.has(page) && foxOn() && !S.lastSync && syncing) { $('#view').innerHTML = '<p class="loading">…</p>'; syncing.then(route); return; }
-  S.page = page; S.game = w.g; S.query = Object.fromEntries(new URLSearchParams(w.q));
+  // page de Foxhole ouverte depuis l'accueil de la guilde avant l'arrivée de sa liste : elle l'attend, le menu change tout de suite
+  if (FOX.has(page) && foxOn() && !S.lastSync && syncing) { navJeu('foxhole'); warChip(); $('#view').innerHTML = '<p class="loading">…</p>'; syncing.then(route); return; }
+  S.page = page; S.game = w.g; S.jeu = jeuDe(w); S.query = Object.fromEntries(new URLSearchParams(w.q));
   const sv = page === 'stock' && (seg[1] === 'stats' || seg[1] === 'liste') ? seg[1] : '';   // statistiques, liste (refresh) des stockpiles
   S.stock = page === 'stock' ? { view: sv, hex: sv ? '' : seg[1] || '', town: sv ? '' : seg[2] || '' } : { view: '', hex: '', town: '' };
   if (S.stock.hex && S.navHex !== S.stock.hex) { S.navHex = S.stock.hex; stockNav(); }
   if (navHidden(S.stock.hex) && !S.navMore && !S.navEdit) { S.navMore = true; stockNav(); }   // hexagone décoché : « Voir plus » ouvert
   // carte Engine Room : mise en page de la carte MSUP (classes p-map et v-map)
   const sh = $('.shell'); PAGES.forEach(p => sh.classList.toggle('p-' + p, p === page || (p === 'map' && page === 'engine')));
-  sh.classList.toggle('fox', FOX.has(page) && foxOn());
+  sh.classList.toggle('fox', S.jeu === 'foxhole' && foxOn());
   closeSearch(); if ($('#vtip')) $('#vtip').hidden = true;
   renderActs(); markNav(); warChip();
   const title = page === 'stock' ? SK.title(S.stock) : page === 'fox' || page === 'game' ? gname(w.g || 'foxhole') : page === 'admin' || page === 'gadmin' ? t('ad.of', { g: gname(w.g) }) : t(TITLE[page]);

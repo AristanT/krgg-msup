@@ -2911,26 +2911,24 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .g-foxhole{--tc:#fd8c26}.g-minecraft{--tc:#a879ff}.g-wow{--tc:#f0463a}.g-elite{--tc:#3fa7ff}.g-dune{--tc:#e3ae35}.g-eco{--tc:#ff6fae}.g-arma,.g-sc{--tc:#9a918a}
 .g-guilde{--tc:#efe6dc;--g1:#6e655d;--g2:#38322d;--g3:#181513}
 
-/* ---------- menu : les jeux ; Foxhole avec ses outils (chevron), les jeux sans accès grisés avec un cadenas ---------- */
+/* ---------- menu : toute la guilde (les jeux sans accès grisés, avec un cadenas) ; ou seulement le jeu ouvert : retour à la guilde, son accueil, ses
+   évènements, ses outils ---------- */
 .nlab{margin:12px 14px 4px;font-size:12px;font-weight:600;color:var(--text3)}
-.ngames{display:flex;flex-direction:column;gap:2px}
+.nbox{display:flex;flex-direction:column;gap:2px}
 .nav a.nlock{color:var(--text3)}
 .nav a.nlock>svg{opacity:.55}
 .nav a .nlk{display:grid;flex:none;margin-left:auto;color:var(--text3)}
 .nav a .nlk svg{width:15px;height:15px}
-.nfox.in>.nrow>a{color:var(--text)}
-.nfox.in>.nrow>a>svg{color:var(--accent)}
-.nfox:not(.closed)>.nrow .ntog svg{transform:rotate(180deg)}
-.nfb{display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 10px}
-.nfox.closed>.nfb{display:none}
-.nfb .gh{height:36px;font-size:13.5px}
-.nfb .gb a.nchild{padding-left:38px}   /* tout est décalé de 10 px sous Foxhole : les noms d'hexagones et de villes gardent leur largeur */
-.nfb .gb a.nchild2{padding-left:54px}
+.nav a.nback{height:32px;margin-bottom:6px;font-size:13px;color:var(--text3)}
+.nav a.nback:hover{color:var(--text)}
+.nav a.nback svg{width:16px;height:16px}
+.njeu>[data-p="game"]:not(.nlock){color:var(--text);font-weight:700}
+.njeu>[data-p="game"]:not(.nlock)>svg{color:var(--tc)}
+.njeu>a.nlock{color:var(--text2)}
 .fbtn{position:relative}
 .fbtn .ncount{position:absolute;top:-3px;right:-3px;min-width:16px;padding:0 4px;background:var(--accent);color:var(--ink);font-size:10px;line-height:16px}
 .shell:not(.open) :is(.nlab,.nlk){display:none}
-.shell:not(.open) :is(.ngames,.nfox,.nfb){align-items:center;padding:0}
-.shell:not(.open) .nfox{display:flex;flex-direction:column;gap:2px}
+.shell:not(.open) .nbox{align-items:center}
 
 /* ---------- barre du haut : recherche et guerre sur les pages de Foxhole seulement ; wiki partout ; retour à l'accueil de la guilde (téléphone) ---------- */
 .shell:not(.fox) :is(.search,.war-chip){display:none}

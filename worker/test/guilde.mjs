@@ -1,8 +1,8 @@
 // Banc du site ouvert à toute la guilde, dans Chrome sans interface (30 décembre 2026).
 // (1) Vrai site branché sur le vrai Code.gs simulé, Discord simulé (rôles, salons, membres, messages) : connexion, accueil de la guilde, tuiles selon les
 // rôles, demande d'un rôle, admin du jeu qui le donne, page qui s'ouvre, grade Foxhole validé, admin du site (jeu ouvert, salon des annonces, compte
-// bloqué), page d'un jeu modifiée, évènement d'un jeu, « KRGG HOME » qui ramène à l'accueil. (2) Démo : toutes les pages, trois comptes, trois langues,
-// ordinateur et téléphone : aucune erreur, aucun texte manquant, rien qui dépasse.
+// bloqué), page d'un jeu modifiée, évènement d'un jeu, menu de côté qui ne montre que le jeu ouvert, « KRGG HOME » qui ramène à l'accueil. (2) Démo :
+// toutes les pages, trois comptes, trois langues, ordinateur et téléphone : aucune erreur, aucun texte manquant, rien qui dépasse, le menu du bon jeu.
 // Lancer : PW=/chemin/vers/node_modules/playwright node worker/test/guilde.mjs   (Chrome : CHROME=/usr/bin/google-chrome)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -89,6 +89,9 @@ async function onglet({ session, lang = 'fr', vp = { width: 1440, height: 900 },
   return p;
 }
 const tuiles = p => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.mq-g')].map(e => [/ g-(\w+)/.exec(' ' + e.className)[1], ['open', 'lock', 'soon'].find(k => e.classList.contains(k)) + (e.querySelector('.mq-ask') ? '+' : '')])));
+// lignes du menu affichées, dans l'ordre (menu replié : pareil)
+const menu = p => p.$$eval('.nav a, .nav .gh', l => l.filter(a => a.offsetParent).map(a => a.querySelector('span').textContent));
+const GUILDE = ['Accueil', 'Évènements', 'Foxhole', 'Minecraft', 'World of Warcraft', 'Elite Dangerous', 'Dune: Awakening', 'ECO', 'Wiki'];
 const sids = {};
 // connexion par Discord : le code revient dans l'adresse, avec l'état gardé par le site
 async function connexion(n, vp) {
@@ -108,11 +111,13 @@ async function vrai() {
   eq(await noa.evaluate(() => [document.querySelectorAll('.mo-m').length, document.querySelectorAll('#ngames .nlock').length, !!document.querySelector('#nfox'), !!document.querySelector('#nadm'), document.querySelector('.search') && getComputedStyle(document.querySelector('.search')).display]), [1, 6, false, false, 'none'], 'un seul mode du mot du jour, six jeux fermés dans le menu, ni outils Foxhole ni admin ni recherche');
   await noa.va('#/carte'); await noa.waitForSelector('.gh-lk');
   ok(noa.url().endsWith('#/foxhole') && /régiment/.test(await noa.txt('.gh-lk')), 'outil Foxhole sans accès : page fermée de Foxhole');
+  eq(await menu(noa), ['Accueil de la guilde', 'Foxhole', 'Wiki'], 'menu sur une page fermée : ce jeu et le retour à la guilde, rien d’autre');
   await noa.click('.gh-lk [data-role]'); await noa.click('.modal .btn.brass'); await noa.waitForSelector('.gh-lk [data-annule]');
   await noa.click('.gh-lk [data-annule]'); await noa.waitForSelector('.gh-lk [data-role]');
   ok(true, 'grade demandé puis demande annulée sur la page fermée');
   await noa.click('.brand'); await noa.waitForSelector('.mq-hero');
   ok(/#\/accueil$/.test(noa.url()), '« KRGG HOME » en haut ramène à l’accueil de la guilde');
+  eq(await menu(noa), GUILDE, 'menu de l’accueil : Accueil, Évènements et tous les jeux');
   await noa.click('.g-minecraft .mq-ask'); await noa.click('.modal .btn.brass'); await noa.waitForSelector('.g-minecraft .mq-soon');
   eq([(await tuiles(noa)).minecraft, await noa.txt('.mq-g.g-minecraft .mq-soon')], ['lock', 'Rôle demandé'], 'rôle demandé depuis la tuile : « Rôle demandé »');
 
@@ -136,7 +141,13 @@ async function vrai() {
   await noa.va('#/minecraft'); await noa.waitForSelector('[data-verif]'); await noa.click('[data-verif]'); await noa.waitForSelector('.gh-mb');
   const mc = await noa.evaluate(() => ({ t: document.querySelector('.gh-t').textContent, b: document.querySelector('.gh-t b, .gh-t strong').textContent, img: document.querySelectorAll('.gh-t img').length, l: [...document.querySelectorAll('.box .mq-lkb')].map(a => a.href), ann: document.querySelector('.mq-an b').textContent, m: [...document.querySelectorAll('.gh-mb b')].map(x => x.textContent) }));
   eq([mc.b, mc.img, mc.l, mc.ann, mc.m], ['mc.exemple.fr', 0, ['https://exemple.fr/carte'], 'Redémarrage samedi', ['Mina', 'Mira', 'Noa']], '« J’ai reçu le rôle » : la page Minecraft s’ouvre avec son texte, ses liens, son annonce et ses membres');
-  ok(await noa.locator('#ngames a.g-minecraft:not(.nlock)').count() === 1, 'menu : Minecraft ouvert');
+  eq(await menu(noa), ['Accueil de la guilde', 'Minecraft', 'Évènements', 'Wiki'], 'menu dans Minecraft : seulement Minecraft');
+  await noa.click('#njeu [data-p=events]'); await noa.waitForSelector('.ev-cal');
+  eq([noa.url().split('#')[1], await menu(noa), await noa.txt('.nav a.on >> visible=true')], ['/evenements?jeu=minecraft', ['Accueil de la guilde', 'Minecraft', 'Évènements', 'Wiki'], 'Évènements'], 'ses évènements : le menu reste celui de Minecraft');
+  await noa.focus('.nback'); await noa.keyboard.press('Enter'); await noa.waitForSelector('.mq-hero');
+  eq([await menu(noa), await noa.locator('#ngames a.g-minecraft:not(.nlock)').count(), await noa.evaluate(() => document.activeElement.textContent)], [GUILDE, 1, 'Accueil'], '« Accueil de la guilde » : tous les jeux reviennent, Minecraft ouvert, et le clavier suit');
+  await noa.focus('#ngames .g-minecraft'); await noa.keyboard.press('Enter'); await noa.waitForSelector('.gh-mb');
+  ok(await noa.evaluate(() => document.activeElement.closest('#njeu') && document.activeElement.textContent) === 'Minecraft', 'jeu ouvert au clavier : on est sur sa ligne du menu');
 
   await noa.click('.gh-add [data-new]'); await noa.fill('#evf [name=title]', 'Chantier du port'); await noa.click('#evsave');
   await noa.waitForFunction(() => /Chantier du port/.test((document.querySelector('.mq-r') || {}).textContent || ''));
@@ -151,6 +162,10 @@ async function vrai() {
   await kae.click('#adm .req .btn.brass'); await kae.waitForFunction(() => !document.querySelector('#adm .req'));
   await rec.click('[data-verif]'); await rec.waitForSelector('#nfox'); await rec.waitForSelector('.view.v-fox .home:not(.ghome)');
   ok(true, 'accès validé par l’officier : l’accueil de Foxhole et ses outils s’ouvrent');
+  const fx = await menu(rec);
+  ok(['Accueil de la guilde', 'Foxhole', 'Évènements', 'Logistique', 'Facilities', 'Build'].every(x => fx.includes(x)) && !fx.some(x => GUILDE.slice(3, 8).includes(x)), 'menu dans Foxhole : ses outils, aucun autre jeu', fx);
+  await rec.click('#njeu [data-p=events]'); await rec.waitForSelector('.ev-cal');
+  eq([rec.url().split('#')[1], await menu(rec), await rec.locator('.search').isVisible(), await rec.locator('#warcard .wk').count(), await rec.locator('#warcard .wc-h').count()], ['/evenements?jeu=foxhole', fx, true, 1, 0], 'évènements de Foxhole : même menu, avec la recherche et la guerre');
   await rec.va('#/carte'); await rec.waitForSelector('.view.v-map'); ok(rec.url().endsWith('#/carte'), 'la carte s’ouvre');
 
   await brann.va('#/admin'); await brann.waitForSelector('.ad-g');
@@ -178,14 +193,17 @@ async function vrai() {
 
 }
 async function demo() {
-  const PAGES = ['#/accueil', '#/foxhole', '#/minecraft', '#/wow', '#/elite', '#/dune', '#/eco', '#/star-citizen', '#/evenements', '#/admin', '#/admin/foxhole', '#/admin/minecraft', '#/stock', '#/todo', '#/statistiques', '#/couts', '#/commandes', '#/engine-room'];
+  // jeu d'une adresse : le menu ne montre que lui ('' : tous)
+  const jeu = h => (/^#\/(foxhole|stock|todo|statistiques|couts|commandes|engine-room|admin\/foxhole)/.test(h) ? 'foxhole' : ((/^#\/(?:admin\/)?(minecraft|wow|elite|dune|eco|star-citizen)/.exec(h) || [])[1] || (/jeu=(\w+)/.exec(h) || [])[1] || '').replace('star-citizen', 'sc'));
+  const PAGES = ['#/accueil', '#/foxhole', '#/minecraft', '#/wow', '#/elite', '#/dune', '#/eco', '#/star-citizen', '#/evenements', '#/evenements?jeu=foxhole', '#/evenements?jeu=dune', '#/admin', '#/admin/foxhole', '#/admin/minecraft', '#/stock', '#/todo', '#/statistiques', '#/couts', '#/commandes', '#/engine-room'];
   const jobs = [['', 'fr', 1440], ['', 'en', 390], ['', 'zh', 1024], ['=member', 'fr', 390], ['=member', 'zh', 1440], ['=new', 'en', 1440], ['=new', 'fr', 390]];
   const faire = async ([qui, lang, w]) => {
     const p = await onglet({ lang, vp: { width: w, height: w < 600 ? 844 : 900 }, url: '?demo' + qui }), pb = [];
     for (const h of PAGES) {
       await p.va(h); await p.waitForTimeout(120);
-      const r = await p.evaluate(() => ({ x: document.documentElement.scrollWidth - innerWidth, v: (() => { const v = document.querySelector('#view'); return v.scrollWidth - v.clientWidth; })(), cles: [...document.querySelectorAll('body *')].filter(e => !e.children.length && /^(gd|ad|jx|ev|nav|mo|login|role|home|admin|err)\.[\w.]+$/.test(e.textContent.trim())).map(e => e.textContent.trim()), und: /undefined|NaN|\[object/.test(document.querySelector('.shell').innerText), vide: !document.querySelector('#view').innerText.trim() }));
-      if (r.x > 0 || r.v > 1 || r.cles.length || r.und || r.vide) pb.push([h, r]);
+      const r = await p.evaluate(() => ({ x: document.documentElement.scrollWidth - innerWidth, v: (() => { const v = document.querySelector('#view'); return v.scrollWidth - v.clientWidth; })(), cles: [...document.querySelectorAll('body *')].filter(e => !e.children.length && /^(gd|ad|jx|ev|nav|mo|login|role|home|admin|err)\.[\w.]+$/.test(e.textContent.trim())).map(e => e.textContent.trim()), und: /undefined|NaN|\[object/.test(document.querySelector('.shell').innerText), vide: !document.querySelector('#view').innerText.trim(), h: location.hash, jeux: [...document.querySelectorAll('.nav a[data-p=game]')].filter(a => !a.closest('[hidden]')).map(a => /g-(\w+)/.exec(a.className)[1]), outils: !!document.querySelector('#nfox:not([hidden])') }));
+      const j = jeu(r.h), bon = j ? r.jeux.join() === j : r.jeux.length === 6;
+      if (r.x > 0 || r.v > 1 || r.cles.length || r.und || r.vide || !bon || r.outils !== (j === 'foxhole' && qui !== '=new')) pb.push([h, r]);
     }
     ok(!pb.length && !p.erreurs.length, `démo${qui || ' (admin)'}, ${lang}, ${w} px : ${PAGES.length} pages`, [pb, p.erreurs], 1);
     await p.context().close();

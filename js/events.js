@@ -229,7 +229,7 @@ export function homeStrip(g = '') {
   return `<section class="box hbox hev"><div class="shead hev-h"><div><p>${te('ev.h48Sub')}</p><h2>${te('ev.h48')}</h2></div><a class="link" href="#/evenements${g ? '?jeu=' + g : ''}">${te('ev.homeAll')}</a></div>
     <div class="hev-g">${L.slice(0, 3).map(o => {
       const e = o.e, k = kindOf(e);
-      return `<a class="hev-t k-${k}" href="#/evenements?ev=${encodeURIComponent(e.id)}&s=${o.s}"><span class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span>${cdPill(o, 'on-card')}</span>
+      return `<a class="hev-t k-${k}" href="#/evenements?ev=${encodeURIComponent(e.id)}&s=${o.s}${g ? '&jeu=' + g : ''}"><span class="ev-ct"><span class="td-ty">${KI[k]}${te('ev.k.' + k)}</span>${cdPill(o, 'on-card')}</span>
         <b>${esc(e.title)}</b><small>${SV.clock}<span>${esc(relDay(o.s) + ' · ' + timeRange(o))}</span></small>${e.place ? `<small>${e.voice ? SV.voice : SV.pin}<span>${esc(e.place)}</span></small>` : ''}${e.count ? `<small>${SV.people}<span>${esc(countText(e.count))}</span></small>` : ''}</a>`;
     }).join('')}</div>${L.length > 3 ? `<p class="hnote">${te('ev.h48More', { n: L.length - 3 })}</p>` : ''}</section>`;
 }
@@ -257,7 +257,7 @@ export function bar() {
 }
 
 /* ---------- page ---------- */
-// #/evenements?jeu=ID : un seul jeu ; ?jour=AAAA-MM-JJ : jour choisi ; ?ev=ID&s=DATE : fiche ouverte
+// #/evenements?jeu=ID : un seul jeu (et son menu, js/app.js) ; ?jour=AAAA-MM-JJ : jour choisi ; ?ev=ID&s=DATE : fiche ouverte
 export function mount(el, q = {}) {
   ui = { el, q };
   if (!V.m) V.m = month1(now());

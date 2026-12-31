@@ -1,7 +1,7 @@
 const D = {
   fr: {
     // guilde (js/guilde.js, js/jeux.js) : accueil, accueil de chaque jeu, page fermée, demande de rôle
-    'nav.games': 'Jeux', 'nav.foxTools': 'Outils Foxhole', 'nav.asks': 'Demandes à traiter : {n}', 'jx.guilde': 'Toute la guilde', 'jx.guildeS': 'Guilde', 'jx.foxSub': 'Régiment Warden',
+    'nav.games': 'Jeux', 'nav.guild': 'Accueil de la guilde', 'nav.asks': 'Demandes à traiter : {n}', 'jx.guilde': 'Toute la guilde', 'jx.guildeS': 'Guilde', 'jx.foxSub': 'Régiment Warden',
     'gd.title': 'Bienvenue à la maison', 'gd.lead': 'Les jeux, les évènements et le mot du jour au même endroit.', 'gd.gamesSub': '{n} jeux, une seule communauté', 'gd.games': 'Nos jeux', 'gd.else': 'La guilde ailleurs',
     'gd.ask': 'Demander le rôle', 'gd.st.no': 'rôle à demander', 'gd.st.asked': 'Rôle demandé', 'gd.st.refused': 'Demande refusée', 'gd.st.wait': 'À valider par un admin',
     'gd.ann': 'Annonces Discord', 'gd.annSub': 'Les {n} dernières', 'gd.annSub1': 'La dernière', 'gd.annOpen': 'Ouvrir le salon', 'gd.annSet': 'Choisir le salon',
@@ -422,7 +422,7 @@ const D = {
   },
   en: {
     // guild (js/guilde.js, js/jeux.js)
-    'nav.games': 'Games', 'nav.foxTools': 'Foxhole tools', 'nav.asks': 'Requests to handle: {n}', 'jx.guilde': 'Whole guild', 'jx.guildeS': 'Guild', 'jx.foxSub': 'Warden regiment',
+    'nav.games': 'Games', 'nav.guild': 'Guild home', 'nav.asks': 'Requests to handle: {n}', 'jx.guilde': 'Whole guild', 'jx.guildeS': 'Guild', 'jx.foxSub': 'Warden regiment',
     'gd.title': 'Welcome home', 'gd.lead': 'Games, events and the word of the day in one place.', 'gd.gamesSub': '{n} games, one community', 'gd.games': 'Our games', 'gd.else': 'The guild elsewhere',
     'gd.ask': 'Ask for the role', 'gd.st.no': 'role needed', 'gd.st.asked': 'Role requested', 'gd.st.refused': 'Request refused', 'gd.st.wait': 'Waiting for an admin',
     'gd.ann': 'Discord announcements', 'gd.annSub': 'Latest {n}', 'gd.annSub1': 'Latest', 'gd.annOpen': 'Open the channel', 'gd.annSet': 'Choose the channel',
@@ -841,7 +841,7 @@ const D = {
   },
   zh: {
     // 公会 (js/guilde.js, js/jeux.js)
-    'nav.games': '游戏', 'nav.foxTools': 'Foxhole 工具', 'nav.asks': '待处理的申请：{n}', 'jx.guilde': '全公会', 'jx.guildeS': '公会', 'jx.foxSub': 'Warden 军团',
+    'nav.games': '游戏', 'nav.guild': '公会首页', 'nav.asks': '待处理的申请：{n}', 'jx.guilde': '全公会', 'jx.guildeS': '公会', 'jx.foxSub': 'Warden 军团',
     'gd.title': '欢迎回家', 'gd.lead': '游戏、活动和每日一词，都在这里。', 'gd.gamesSub': '{n} 款游戏，同一个社区', 'gd.games': '我们的游戏', 'gd.else': '公会的其他平台',
     'gd.ask': '申请身份组', 'gd.st.no': '需要申请身份组', 'gd.st.asked': '已申请身份组', 'gd.st.refused': '申请被拒绝', 'gd.st.wait': '等待管理员确认',
     'gd.ann': 'Discord 公告', 'gd.annSub': '最近 {n} 条', 'gd.annSub1': '最新一条', 'gd.annOpen': '打开频道', 'gd.annSet': '选择频道',
