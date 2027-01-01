@@ -127,8 +127,8 @@ function spend(run) {
 }
 // appel de l'API Discord avec le jeton du bot ; limite de débit suivie (en-têtes X-RateLimit) pour éviter les 429 ; 429 : attente,
 // nouvel essai ; attente de plus de 10 s : erreur « busy » (la suite au passage suivant)
-const route = (method, path) => method + ' ' + path.replace(/\/(messages|emojis)\/\d+/, '/$1/:id').replace(/\?.*$/, '');
-export async function dc(env, run, method, path, body) {
+const route = (method, path) => method + ' ' + path.replace(/\/(messages|emojis|members)\/\d+/, '/$1/:id').replace(/\?.*$/, '');
+export async function dc(env, run, method, path, body, head) {   // head : en-têtes en plus
   const k = route(method, path);
   let r;
   for (let n = 0; n < 3; n++) {
@@ -136,7 +136,7 @@ export async function dc(env, run, method, path, body) {
     if (wait > 10e3) throw E('busy');
     if (wait > 0) await sleep(wait);
     spend(run);
-    r = await fetch(api(env) + path, { method, headers: { Authorization: 'Bot ' + String(env.DISCORD_BOT_TOKEN).trim(), 'User-Agent': UA, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    r = await fetch(api(env) + path, { method, headers: { Authorization: 'Bot ' + String(env.DISCORD_BOT_TOKEN).trim(), 'User-Agent': UA, ...(body ? { 'Content-Type': 'application/json' } : {}), ...head },
       body: body ? JSON.stringify(body) : undefined });
     const left = r.headers.get('X-RateLimit-Remaining'), after = Number(r.headers.get('X-RateLimit-Reset-After')) || 0;
     run.wait[k] = left === '0' ? Date.now() + after * 1000 + 100 : 0;

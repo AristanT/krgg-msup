@@ -211,7 +211,7 @@ let p = (await ping()).salon.med; assert.equal(p.members, DS.membres.length); as
 const v1 = l.v; for (let k = 0; k < 4; k++) await cron(); assert.equal((await va('ari', 'medList')).v, v1); await cron(360); for (let k = 0; k < 9; k++) await cron(); assert.equal((await va('ari', 'medList')).v, v1, 'relecture sans changement : même version');
 step('membres du serveur : grades, pseudos, arrivée la plus ancienne, partis ; robots et autres jeux ignorés ; relus toutes les 6 h, version changée seulement si besoin');
 await cron(400); DS.down.membres = 1; for (let k = 0; k < 6; k++) await cron(); p = (await ping()).salon.med; assert.equal(p.err, 403); assert.ok(p.at); await cron(70); for (let k = 0; k < 8; k++) await cron(); assert.equal((await ping()).salon.med.err, 0); step('option du bot coupée : signalé dans /ping, nouvel essai une heure après');
-DS.emo = []; DS.pas = true; await sql("DELETE FROM meta WHERE k = 'dcs:emo'"); for (let k = 0; k < 3; k++) await cron(); assert.equal(DS.emo.length, 0); DS.pas = false; for (let k = 0; k < 12; k++) await cron(); assert.equal(DS.emo.length, 45); assert.equal((await ping()).salon.med.emojis, '45/45'); assert.ok(DS.emo.every(x => /^k_med_[a-z0-9]{2,26}$/.test(x.name)));
+DS.emo = []; DS.pas = true; await sql("DELETE FROM meta WHERE k = 'dcs:emo'"); for (let k = 0; k < 3; k++) await cron(); assert.equal(DS.emo.length, 0); DS.pas = false; for (let k = 0; k < 12; k++) await cron(); assert.equal(DS.emo.filter(x => x.name.startsWith('k_med_')).length, 45); assert.equal((await ping()).salon.med.emojis, '45/45'); assert.ok(DS.emo.every(x => /^k_(med|gr)_[a-z0-9]{2,26}$/.test(x.name)));
 for (const m of MED.m) assert.ok(fs.existsSync(path.join(ROOT, `img/medailles/${m.id}.webp`)), m.id); step('45 icônes créées sur le bot, seulement une fois le site publié');
 
 /* ---------- 9) commandes Discord ---------- */
@@ -262,6 +262,6 @@ assert.deepEqual(tableau('{"a":{"members":[1]},"members":[{"user":{"id":"1"},"n"
 
 /* ---------- 11) refus et secrets ---------- */
 { const body = JSON.stringify({ type: 2, application_id: APP, guild_id: GUILD, data: { name: 'médailles' } }); assert.equal((await post('/discord', body, { 'X-Signature-Ed25519': '00'.repeat(64), 'X-Signature-Timestamp': String(Math.floor(T / 1000)) })).status, 401); }
-assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 16);
+assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 17);
 step('signature, autre serveur, autre commande : refusés ; rien de secret dans /ping');
 console.error = muet; console.log(`${ok} étapes bonnes`);

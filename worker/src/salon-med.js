@@ -26,9 +26,9 @@ import { peutEcrire } from './salon-mot.js';
 import { lienImage } from './med-image.js';
 import { personnes, depuis, didOf, proposer, annuler, remettre, bump, membresCron, VER, DERNIERE, OUVERT } from './medailles.js';
 
-const OFFICIERS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];   // admin, modo, Foxhole GM, Officer FOX
-const LISTE = 25, MENUS = MAX_TO / LISTE;           // joueurs par menu (Discord : 25), menus d'un même message
-const VOIX_MS = 20e3, CHOIX_MS = 30 * 6e4, SALONS_MS = 10 * 6e4, GATE_MS = 6 * 36e5;
+export const OFFICIERS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];   // admin, modo, Foxhole GM, Officer FOX
+export const LISTE = 25; const MENUS = MAX_TO / LISTE;           // joueurs par menu (Discord : 25), menus d'un même message
+export const CHOIX_MS = 30 * 6e4; const VOIX_MS = 20e3, SALONS_MS = 10 * 6e4, GATE_MS = 6 * 36e5;
 const GATEWAY = 'https://gateway.discord.gg/?v=10&encoding=json';   // variable DISCORD_GATEWAY du Worker : autre adresse (banc de test)
 const BRANCHES = [1, 2, 3, 0, 4, 5];                // ordre des suggestions : les plus données d'abord
 // icônes dans le texte de l'annonce : emojis du bot, créés par le Cron
@@ -87,14 +87,14 @@ const T = {
   }
 };
 // passages du Cron (membres du serveur, icônes) : variable MEDAILLES de wrangler.jsonc ; commandes et annonce : le jeton du bot suffit
-const actif = env => !!(String(env.DISCORD_BOT_TOKEN || '').trim() && String(env.MEDAILLES || '').trim());
+export const actif = env => !!(String(env.DISCORD_BOT_TOKEN || '').trim() && String(env.MEDAILLES || '').trim());
 const LIEN = SITE + '#/medailles';
-const lien = (label, url) => ({ type: 2, style: 5, label, url }), bouton = (label, id, style = 2, off = false) => ({ type: 2, style, label, custom_id: id, ...(off ? { disabled: true } : {}) });
-const rang = l => ({ type: 1, components: l }), txt = content => ({ type: 10, content });
+export const lien = (label, url) => ({ type: 2, style: 5, label, url }), bouton = (label, id, style = 2, off = false) => ({ type: 2, style, label, custom_id: id, ...(off ? { disabled: true } : {}) });
+export const rang = l => ({ type: 1, components: l }), txt = content => ({ type: 10, content });
 const icone = m => ({ type: 11, media: { url: `${SITE}img/medailles/${m}.webp` } });   // image de la médaille à droite du texte
-const pseudo = p => md(clean(p.name));
-const officier = i => ((i.member || {}).roles || []).some(r => OFFICIERS.includes(r));
-const guerre = async env => Number(obj(((await metaGet(env, ['war'])).war || {}).v).n) || 0;
+export const pseudo = p => md(clean(p.name));
+export const officier = i => ((i.member || {}).roles || []).some(r => OFFICIERS.includes(r));
+export const guerre = async env => Number(obj(((await metaGet(env, ['war'])).war || {}).v).n) || 0;
 
 /* ---------- /médailles ---------- */
 // carte des médailles d'une personne ; pub : montrée dans le salon (pas de bouton pour la montrer, lien vers sa propre fiche pour chacun)
@@ -132,8 +132,8 @@ function medaille(v) {
   const x = NOMS.find(m => [...m.s, ...m.n].some(n => plat(n) === q)) || NOMS.find(m => m.s.some(n => plat(n).startsWith(q)));
   return x ? x.id : '';
 }
-const option = (i, k) => ((((i.data || {}).options || [])[0] || {}).options || []).find(x => x.name === k);
-const raison = i => str(((option(i, 'raison') || {}).value || '').toString().replace(/\s+/g, ' ').slice(0, MAX_REASON), 0, MAX_REASON);
+export const option = (i, k) => ((((i.data || {}).options || [])[0] || {}).options || []).find(x => x.name === k);
+export const raison = i => str(((option(i, 'raison') || {}).value || '').toString().replace(/\s+/g, ' ').slice(0, MAX_REASON), 0, MAX_REASON);
 
 // réponse après une proposition : pour qui, raison, boutons ; r : { lot, n, again }
 function faite(t, L, m, r, noms, deja, raison) {
@@ -210,7 +210,7 @@ async function gateway(env, run) {
   } finally { try { ws.close(1000, 'fini'); } catch (e) { /* déjà fermée */ } }
 }
 // présents, sans les robots : [[salon, [{ did, name, rank, joined }]], …]
-async function presents(env, run, now) {
+export async function presents(env, run, now) {
   const k = 'med:voix', c = (await metaGet(env, [k]))[k];
   if (c && now - c.at < VOIX_MS) return arr(c.v);
   const t0 = Date.now();
@@ -234,7 +234,7 @@ async function presents(env, run, now) {
 
 /* ---------- /setmédailles vocal ---------- */
 // choix en cours : { by, m, why, ch, all: [did], sel: [[did], …] } (un tableau par menu)
-const paquets = l => Array.from({ length: Math.max(1, Math.min(MENUS, Math.ceil(l.length / LISTE))) }, (_, k) => l.slice(k * LISTE, (k + 1) * LISTE));
+export const paquets = l => Array.from({ length: Math.max(1, Math.min(MENUS, Math.ceil(l.length / LISTE))) }, (_, k) => l.slice(k * LISTE, (k + 1) * LISTE));
 const garder = (env, tok, c, now) => metaPut(env, 'med:v:' + tok, JSON.stringify(c), now);
 async function ecranVocal(env, t, L, tok, c) {
   const dids = [...new Set(c.sel.flat())], P = await all(db(env).prepare('SELECT pid, did, name FROM med_people WHERE did IN (SELECT value FROM json_each(?))').bind(JSON.stringify(dids)));
@@ -316,10 +316,11 @@ export async function voix(env, now) {
   const P = await personnes(env, l.flatMap(x => x[1]), now), noms = await Promise.all(l.map(x => lire(env, run, '/channels/' + x[0]).then(c => c.name, () => '?')));
   return { l: l.map(([, g], k) => [String(noms[k]), g.map(p => P.get(p.did).pid)]).sort((a, b) => b[1].length - a[1].length || byName(a[0], b[0])) };
 }
-// salons où le bot peut écrire, dans l'ordre de Discord : { l: [[id, nom, catégorie]], ch: choisi d'office }
+// salons où le bot peut écrire, dans l'ordre de Discord : { l: [[id, nom, catégorie]], ch: choisi d'office } ; cle : dernier salon choisi par
+// cet outil (promotions : prom:salon), sinon celui des médailles
 const TEXTE = [0, 5];
-export async function salons(env, now) {
-  const m = await metaGet(env, ['med:salons', 'med:salon']), g = m['med:salons'];
+export async function salons(env, now, cle = 'med:salon') {
+  const m = await metaGet(env, ['med:salons', 'med:salon', cle]), g = m['med:salons'];
   let l = g && now - g.at < SALONS_MS ? arr(g.v) : null;
   if (!l) {
     const run = runOf(), [C, R, bot] = await Promise.all([lire(env, run, `/guilds/${GUILD}/channels`), lire(env, run, `/guilds/${GUILD}/roles`), lire(env, run, `/guilds/${GUILD}/members/${APP}`)]);
@@ -327,7 +328,7 @@ export async function salons(env, now) {
     l = C.filter(c => TEXTE.includes(c.type) && peutEcrire(c, bot, R)).sort((a, b) => place(a) - place(b)).map(c => [c.id, c.name, (cat.get(c.parent_id) || {}).name || '']);
     await metaPut(env, 'med:salons', JSON.stringify(l), now).run();
   }
-  const der = (m['med:salon'] || {}).v, pts = c => (/annonce/.test(norm(c[1])) ? 2 : /announce/.test(norm(c[1])) ? 1 : 0) + (/fox/.test(norm(c[1] + c[2])) ? 1 : 0);
+  const der = (m[cle] || m['med:salon'] || {}).v, pts = c => (/annonce/.test(norm(c[1])) ? 2 : /announce/.test(norm(c[1])) ? 1 : 0) + (/fox/.test(norm(c[1] + c[2])) ? 1 : 0);
   const mieux = [...l].sort((a, b) => pts(b) - pts(a))[0];                        // sinon le salon d'annonces, celui de Foxhole d'abord
   return { l, ch: l.some(c => c[0] === der) ? der : mieux && pts(mieux) > 1 ? mieux[0] : '' };
 }
@@ -369,7 +370,7 @@ export function parties(o, gifts, P, K) {
 
 // messages d'une annonce : job = { ch, lot, parts, k (partie en cours), id (son message simple, pas encore en boîte), ids, at } ; job avance à
 // chaque appel réussi, donc un passage coupé reprend où il en était
-async function envoyer(env, run, job) {
+export async function envoyer(env, run, job) {
   while (job.k < job.parts.length) {
     const p = job.parts[job.k], men = { parse: [], users: p.users };
     if (!job.id) {
@@ -380,17 +381,18 @@ async function envoyer(env, run, job) {
     }
     const r = await dc(env, run, 'PATCH', `/channels/${job.ch}/messages/${job.id}`, { flags: V2, content: null, embeds: [], components: [{ type: 17, components: p.kids }], allowed_mentions: men });
     if (!r.ok && r.status !== 404 && r.status !== 400) throw new Error('mise en boîte ' + r.status + ' ' + (await r.text()).slice(0, 160));
-    if (!r.ok) console.error('annonce des médailles, message simple gardé : ' + r.status + ' ' + (await r.text()).slice(0, 300));
+    if (!r.ok) console.error('annonce, message simple gardé : ' + r.status + ' ' + (await r.text()).slice(0, 300));
     job.id = ''; job.k++;
   }
 }
-const garderJob = (env, job, now) => job.k < job.parts.length ? metaPut(env, 'med:job', JSON.stringify(job), now) : db(env).prepare("DELETE FROM meta WHERE k = 'med:job'");
+// cle : annonce à finir (med:job pour les médailles, prom:job pour les promotions)
+export const garderJob = (env, job, now, cle = 'med:job') => job.k < job.parts.length ? metaPut(env, cle, JSON.stringify(job), now) : db(env).prepare('DELETE FROM meta WHERE k = ?').bind(cle);
 // suite d'une annonce, juste après l'envoi puis par le Cron ; ne lève jamais d'erreur
-async function finir(env, run, job, now) {
+export async function finir(env, run, job, now, cle = 'med:job') {
   try { await envoyer(env, run, job); }
-  catch (e) { if (!['budget', 'busy'].includes(e.message)) { job.err = (job.err || 0) + 1; console.error('annonce des médailles : ' + e); } }
-  if (job.err > 5) { console.error('annonce des médailles : abandon après la partie ' + job.k); job.k = job.parts.length; }
-  await garderJob(env, job, now).run().catch(e => console.error('annonce des médailles, suite non gardée : ' + e));
+  catch (e) { if (!['budget', 'busy'].includes(e.message)) { job.err = (job.err || 0) + 1; console.error('annonce : ' + e); } }
+  if (job.err > 5) { console.error('annonce : abandon après la partie ' + job.k); job.k = job.parts.length; }
+  await garderJob(env, job, now, cle).run().catch(e => console.error('annonce, suite non gardée : ' + e));
 }
 
 const DU = `war = ?1 AND state = 'yes'`;
@@ -459,16 +461,16 @@ export async function medCron(env, now, run) {
   if (!g || (!obj(g.v).ok && now - g.at > GATE_MS)) { await presents(env, run, now).catch(e => console.error('salons vocaux : ' + e)); return true; }
   return membresCron(env, run, now);
 }
-// après les salons, avec les appels qui restent : icônes des médailles ajoutées aux emojis du bot (une dizaine par passage)
-export async function medEmojis(env, now, run) {
+// après les salons, avec les appels qui restent : icônes des médailles (ou d'un autre outil : defs) ajoutées aux emojis du bot, une dizaine par passage
+export async function medEmojis(env, now, run, defs = EMO_MED) {
   if (!actif(env) || run.max - run.n < 16) return;
-  const map = obj(((await metaGet(env, ['dcs:emo']))['dcs:emo'] || {}).v).map || {}, noms = Object.keys(EMO_MED);
+  const map = obj(((await metaGet(env, ['dcs:emo']))['dcs:emo'] || {}).v).map || {}, noms = Object.keys(defs);
   if (noms.every(k => map[k])) return;
   if (!noms.some(k => map[k])) {                                                 // site pas encore publié : sans cette vérification, une heure d'attente par icône
     run.n++;
-    if (!(await fetch(SITE + EMO_MED[noms[noms.length - 1]][0], { method: 'HEAD' })).ok) return;
+    if (!(await fetch(SITE + defs[noms[noms.length - 1]][0], { method: 'HEAD' })).ok) return;
   }
-  await emojis(env, run, now, false, EMO_MED);
+  await emojis(env, run, now, false, defs);
 }
 // pour /ping : icônes créées, dernier essai des salons vocaux, annonce en cours (rien de secret)
 export async function medSalonInfo(env) {

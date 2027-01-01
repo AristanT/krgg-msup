@@ -663,3 +663,7 @@ function onInput(e) { const i = e.target.dataset && e.target.dataset.i; if (ui &
 function onChange(e) { if (ui && e.target.dataset && e.target.dataset.i === 'note') note(e.target.value.trim()); }
 function onSubmit(e) { if (ui && e.target.dataset.form === 'note') { e.preventDefault(); note($('input', e.target).value.trim()); } }
 function onKey(e) { if (ui && e.key === 'Escape' && V.sel && PETIT.matches) { e.stopPropagation(); CLIC.ferme(); } }
+
+// partagé avec la page Promotions (js/promotions.js) : mêmes personnes, mêmes dessins, mêmes formats
+const donnees = () => D;
+export { SV, OC, sv, esc, te, nf, fold, tn, tne, liste, fmt, jour, jourL, moisL, heure, cmp, ico, nomM, json, donnees };

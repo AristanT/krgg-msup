@@ -49,12 +49,29 @@ const MAJ = `ON CONFLICT (did) DO UPDATE SET name = excluded.name, rank = exclud
   joined = CASE WHEN joined > 0 AND (excluded.joined = 0 OR joined < excluded.joined) THEN joined ELSE excluded.joined END
   WHERE name <> excluded.name OR rank <> excluded.rank OR here <> 1 OR joined = 0 OR (excluded.joined > 0 AND excluded.joined < joined)`;
 
+// grade que le bot est en train de changer, ou vient de changer (promotions.js) : la personne n'est pas relue, ce qui arrive de Discord date
+// peut-être d'avant ; ?3 : heure de la lecture moins CALME
+const CALME = 12e4;
+const EN_COURS = "(SELECT q.did FROM prom_jobs j JOIN med_people q ON q.pid = j.pid WHERE j.state = 'wait' OR j.done > ?3)";
+// grade changé à la main sur Discord, vu en relisant quelqu'un de déjà connu : noté dans l'historique et le journal des promotions, et les
+// propositions qui n'ont plus d'objet sont retirées. vus : requête des personnes lues (did, rank), un (?1) : son paramètre ; avant la mise à jour
+function aLaMain(d, vus, un, now) {
+  const lot = newId('h', now), W = "IFNULL((SELECT v ->> '$.n' FROM meta WHERE k = 'war'), 0)";
+  return [
+    d.prepare(`INSERT INTO prom_hist (pid, a, b, at, src, war, lot) SELECT p.pid, p.rank, x.rank, ?2, 'main', ${W}, ?4 FROM (${vus}) x JOIN med_people p ON p.did = x.did
+      WHERE p.here = 1 AND p.seen > 0 AND p.rank < ${NO_RANK} AND x.rank < ${NO_RANK} AND p.rank <> x.rank AND p.did NOT IN ${EN_COURS}`).bind(un, now, now - CALME, lot),
+    d.prepare(`INSERT INTO prom_log (at, act, pids, a, b, src, war, lot) SELECT MAX(at), 'main', json_group_array(pid), a, b, 'discord', MAX(war), ?1 FROM prom_hist WHERE lot = ?1 GROUP BY a, b`).bind(lot),
+    d.prepare(`UPDATE prom_props SET state = 'off', x = ?1 WHERE ${OUVERT} AND EXISTS (SELECT 1 FROM prom_hist h WHERE h.lot = ?1 AND h.pid = prom_props.pid AND h.b <= prom_props.r)`).bind(lot)];
+}
+
 // personnes vues sur Discord (commande, salon vocal) : L = [{ did, name, rank, joined }] ; rend une Map did -> { pid, name, rank, joined }
 export async function personnes(env, L, now) {
   await schemaMed(env);
   const d = db(env), js = JSON.stringify(L.map(x => [String(x.did), String(x.name || '?').slice(0, 64), x.rank, Number(x.joined) || 0]));
-  const [w, r] = await d.batch([
-    d.prepare(`INSERT INTO med_people (did, name, rank, joined, here, seen) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, 1, ?2 FROM json_each(?1) WHERE true ${MAJ}`).bind(js, now),
+  const [, , , w, r] = await d.batch([
+    ...aLaMain(d, 'SELECT value ->> 0 AS did, value ->> 2 AS rank FROM json_each(?1)', js, now),
+    d.prepare(`INSERT INTO med_people (did, name, rank, joined, here, seen) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, 1, ?2 FROM json_each(?1)
+      WHERE value ->> 0 NOT IN ${EN_COURS} ${MAJ}`).bind(js, now, now - CALME),
     d.prepare('SELECT pid, did, name, rank, joined FROM med_people WHERE did IN (SELECT value ->> 0 FROM json_each(?1))').bind(js)
   ]);
   if (w.meta && w.meta.changes) await bump(env, now).run();
@@ -65,7 +82,7 @@ export const depuis = (m, u) => ({ did: String((u || m.user || {}).id || ''), na
   rank: rankOf(m.roles), joined: Date.parse(m.joined_at || '') || 0 });
 
 // officier connecté au site : sa fiche, créée au besoin (son grade arrive avec la lecture des membres du serveur)
-async function moi(env, c, now) {
+export async function moi(env, c, now) {
   const d = db(env), q = d.prepare('SELECT pid FROM med_people WHERE did = ?').bind(didOf(c.u.email)), r = await q.first();
   if (r) return r.pid;
   await d.prepare(`INSERT INTO med_people (did, name, rank, here, seen) VALUES (?, ?, ${NO_RANK}, 1, ?) ON CONFLICT (did) DO NOTHING`).bind(didOf(c.u.email), c.u.pseudo || '?', now).run();
@@ -97,7 +114,7 @@ async function mienne(env, c) {
   return raw(`{"p":${(p.results || []).length ? J(p) : 'null'},"g":${J(g)},"ranks":${(m.results || []).length ? J(m) : 'null'}}`);
 }
 
-const entier = (v, min = 1) => { const n = Number(v); if (!Number.isSafeInteger(n) || n < min) throw E('invalid_number'); return n; };
+export const entier = (v, min = 1) => { const n = Number(v); if (!Number.isSafeInteger(n) || n < min) throw E('invalid_number'); return n; };
 
 async function fiche(env, p) {
   const r = await db(env).prepare(`SELECT json_group_array(json_array(gid, m, at, war, who, reason, src)) AS j FROM
@@ -252,13 +269,13 @@ export async function repriseWiki(env, p, now) {
 // fois (meta « med:page », effacée dans le même lot), qui en garde seulement ceux qui ont un grade Foxhole ou déjà une fiche ; rien n'est
 // relu ici (10 ms de calcul par passage, offre gratuite). Robots ignorés
 const PAGES = `(SELECT v FROM meta WHERE k = '${LUS}')`;
-const MEMBRES = `INSERT INTO med_people (did, name, rank, joined, here, seen)
-  SELECT did, name, rank, joined, 1, ?2 FROM (SELECT m.value ->> '$.user.id' AS did,
+const VUS = `SELECT m.value ->> '$.user.id' AS did,
       COALESCE(m.value ->> '$.nick', m.value ->> '$.user.global_name', m.value ->> '$.user.username', '?') AS name,
       IFNULL((SELECT MIN(r.key) FROM json_each(?1) r WHERE r.value IN (SELECT x.value FROM json_each(m.value, '$.roles') x)), ${NO_RANK}) AS rank,
       CAST(IFNULL(strftime('%s', substr(m.value ->> '$.joined_at', 1, 19)), 0) AS INTEGER) * 1000 AS joined
-    FROM json_each(${PAGES}) m WHERE IFNULL(m.value ->> '$.user.bot', 0) <> 1)
-  WHERE rank < ${NO_RANK} OR did IN (SELECT did FROM med_people) ${MAJ}`;
+    FROM json_each(${PAGES}) m WHERE IFNULL(m.value ->> '$.user.bot', 0) <> 1`;
+const MEMBRES = `INSERT INTO med_people (did, name, rank, joined, here, seen) SELECT did, name, rank, joined, 1, ?2 FROM (${VUS})
+  WHERE (rank < ${NO_RANK} OR did IN (SELECT did FROM med_people)) AND did NOT IN ${EN_COURS} ${MAJ}`;
 
 // un pas par passage du Cron : les grades (noms et couleurs), puis une page de membres ; à la fin, ceux qui ont quitté le serveur ; rend true
 // s'il a fait quelque chose
@@ -280,9 +297,10 @@ export async function membresCron(env, run, now) {
       garde({ debut: now, apres: '0', at: st.at || 0, n: 0 })]);
     return true;
   }
-  const [, w, , q] = await d.batch([
+  const [, , , , w, , q] = await d.batch([
     metaPut(env, LUS, texte, now),
-    d.prepare(MEMBRES).bind(ids, st.debut),
+    ...aLaMain(d, VUS, ids, now),
+    d.prepare(MEMBRES).bind(ids, st.debut, now - CALME),
     d.prepare(`UPDATE med_people SET seen = ?1 WHERE seen < ?1 AND did IN (SELECT m.value ->> '$.user.id' FROM json_each(${PAGES}) m)`).bind(st.debut),
     d.prepare(`SELECT json_array_length(v) AS n, json_extract(v, '$[#-1].user.id') AS dernier FROM meta WHERE k = '${LUS}'`),
     d.prepare(`DELETE FROM meta WHERE k = '${LUS}'`)]);

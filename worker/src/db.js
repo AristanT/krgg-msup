@@ -68,7 +68,12 @@ export async function schema(env) {
 // Discord (did) ; who et dby : pid d'un officier ; rank : indice dans RANK_IDS (9 : aucun grade Foxhole) ; here : encore sur le serveur ;
 // src : 'wiki', 'reunion' ou 'direct' pour une médaille, 'site' ou 'discord' pour une proposition ; state : wait, yes ou no (réunion), puis
 // given ou ref (annoncée), off (retirée) ; lot : action qui a créé la ligne ; x : action qui l'a retirée ; hid : ligne du journal annulée
-const MED_V = '1', MED = [
+// Promotions (1er janvier 2027, promotions.js), mêmes personnes et mêmes règles d'écriture : prom_props, propositions (r : grade proposé,
+// r0 : grade du moment ; dby à 0 : refusée d'office, un autre grade du même joueur a été accepté) ; prom_hist, grades obtenus (a : ancien,
+// b : nouveau ; src : 'reunion', 'direct' ou 'main', changé à la main sur Discord, who à 0 ; ann : nouveau Caporal déjà annoncé) ; prom_log,
+// journal ; prom_jobs, rôles que le bot doit changer (state : wait, ok, hand, pseudo à changer à la main, puis gone, haut, change ou err,
+// rien de fait ; u : action annulée par ce changement ; n : essais)
+const MED_V = '2', MED = [
   `CREATE TABLE IF NOT EXISTS med_people (pid INTEGER PRIMARY KEY AUTOINCREMENT, did TEXT NOT NULL UNIQUE, name ${T}, rank INTEGER NOT NULL DEFAULT 9,
     joined ${I}, here ${I}, seen ${I})`,
   `CREATE TABLE IF NOT EXISTS med_given (gid INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, m ${T}, at ${I}, war ${I}, who ${I}, reason ${T}, src ${T}, lot ${T},
@@ -80,7 +85,25 @@ const MED_V = '1', MED = [
   "CREATE UNIQUE INDEX IF NOT EXISTS med_props_one ON med_props (pid, m, who, war) WHERE state = 'wait'",
   'CREATE INDEX IF NOT EXISTS med_props_state ON med_props (state)',
   `CREATE TABLE IF NOT EXISTS med_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at ${I}, who ${I}, act ${T}, pids TEXT NOT NULL DEFAULT '[]', m ${T}, reason ${T},
-    src ${T}, war ${I}, lot ${T}, hid ${I})`
+    src ${T}, war ${I}, lot ${T}, hid ${I})`,
+  `CREATE TABLE IF NOT EXISTS prom_props (id INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, r ${I}, r0 ${I}, reason ${T}, who ${I}, at ${I}, war ${I}, src ${T},
+    state TEXT NOT NULL DEFAULT 'wait', dby ${I}, dat ${I}, lot ${T}, x ${T})`,
+  // une seule proposition en attente par officier, joueur et guerre : la refaire change le grade et la raison
+  "CREATE UNIQUE INDEX IF NOT EXISTS prom_props_one ON prom_props (pid, who, war) WHERE state = 'wait'",
+  'CREATE INDEX IF NOT EXISTS prom_props_state ON prom_props (state)',
+  `CREATE TABLE IF NOT EXISTS prom_hist (hid INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, a ${I}, b ${I}, at ${I}, who ${I}, reason ${T}, src ${T}, war ${I}, lot ${T},
+    off ${I}, x ${T}, ann ${I})`,
+  'CREATE INDEX IF NOT EXISTS prom_hist_pid ON prom_hist (pid)',
+  `CREATE TABLE IF NOT EXISTS prom_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at ${I}, who ${I}, act ${T}, pids TEXT NOT NULL DEFAULT '[]', a ${I}, b ${I}, reason ${T},
+    src ${T}, war ${I}, lot ${T}, hid ${I})`,
+  'CREATE INDEX IF NOT EXISTS prom_log_lot ON prom_log (lot)',
+  `CREATE TABLE IF NOT EXISTS prom_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, a ${I}, b ${I}, state TEXT NOT NULL DEFAULT 'wait', at ${I}, done ${I}, lot ${T},
+    u ${T}, who ${I}, reason ${T}, src ${T}, war ${I}, n ${I}, err ${T})`,
+  'CREATE INDEX IF NOT EXISTS prom_jobs_state ON prom_jobs (state)',
+  'CREATE INDEX IF NOT EXISTS prom_jobs_pid ON prom_jobs (pid)',
+  // première ligne du journal des promotions, au nom de l'officier qui a repris les médailles du wiki : grades déjà lus sur Discord
+  `INSERT INTO prom_log (at, who, act, reason, src, lot) SELECT CAST(strftime('%s', 'now') AS INTEGER) * 1000, IFNULL((SELECT who FROM med_log WHERE act = 'wiki' LIMIT 1), 0), 'imp',
+    (SELECT COUNT(*) FROM med_people WHERE here = 1 AND rank BETWEEN 2 AND 8), 'site', 'imp' WHERE NOT EXISTS (SELECT 1 FROM prom_log)`
 ];
 let MED_READY = null;
 export async function schemaMed(env) {
