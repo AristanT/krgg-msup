@@ -56,6 +56,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
+// véhicule ou structure en crate : la petite boîte orange, sur les cases, les lignes et l'objet ouvert
+const crateTag = o => o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : '';
 const num = v => Math.round(Number(String(v ?? '').replace(/[\s  ]/g, '').replace(',', '.')));
 function ago(ms) {
   const sec = Math.round((ms - now()) / 1000), a = Math.abs(sec), r = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
@@ -249,7 +251,7 @@ function acts(x) {
 function sum(x) {
   const nx = x.lines.filter(l => left(x, l) > 0).sort((a, b) => urg(x, b) - urg(x, a)).slice(0, 9);
   const cell = l => { const o = SK.item(l.key), tg = target(x, l), d = Math.min(done(x, l), tg), u = urg(x, l);
-    return `<span class="sk-s td-sc${u ? ' urg' : ''}" title="${esc(SK.itemName(o))} · ${nf(d)} / ${nf(tg)}"><span class="sk-g"><i style="width:${(tg ? d / tg * 100 : 0).toFixed(1)}%"></i></span>${SK.itemIcon(o)}<b>${nf(tg - d)}</b>${u ? '<span class="td-ud"></span>' : ''}</span>`; };
+    return `<span class="sk-s td-sc${u ? ' urg' : ''}" title="${esc(SK.itemName(o))} · ${nf(d)} / ${nf(tg)}${u ? ' · ' + te('td.urgent') : ''}"><span class="sk-g"><i style="width:${(tg ? d / tg * 100 : 0).toFixed(1)}%"></i></span>${SK.itemIcon(o)}${crateTag(o)}<b>${nf(tg - d)}</b></span>`; };
   return `<article class="td-card t-${x.type}${x.state === 'done' ? ' fin' : ''}" id="tl-${esc(x.id)}">${chead(x)}
     ${nx.length ? `<div class="td-next"><small>${te('td.next')}</small><div>${nx.map(cell).join('')}</div></div>` : `<p class="td-alld">${SV.check}${te('td.allDone')}</p>`}
     <button type="button" class="btn td-open" data-to="${esc(x.id)}">${te('td.open')}<b>${te(x.lines.length === 1 ? 'td.cObj1' : 'td.cObjN', { n: nf(x.lines.length) })}</b>${SV.arrow}</button></article>`;
@@ -277,13 +279,13 @@ function row(x, l) {
   if (s === 'ok') q = `<em class="td-rok">${SV.check}</em>`;
   else if (x.type === 'craft' && can(x)) { const w = l.mpf ? 'm' : 'f', n = nextOrder(x, l, w), tip = t('td.quickT', { w: w === 'm' ? 'MPF' : t('td.facShort'), n: qty(o, n) });
     q = `<button type="button" class="td-rv" data-v="${esc(x.id)}" data-l="${esc(l.key)}" data-q="${n}" title="${esc(tip)}" aria-label="${esc(tip)}">${fimg(w === 'm' ? 'mpf' : 'fac')}+${nf(n)}</button>`; }
-  return `<li class="td-row s-${s}${urg(x, l) ? ' urg' : ''}" data-n="${esc(nm.toLowerCase())}"><button type="button" class="td-rb" data-tx="${esc(k)}" aria-expanded="false">${SK.itemIcon(o)}<span class="td-rn">${esc(nm)}</span><span class="td-rq">${nf(d)}<small>/ ${nf(tg)}</small></span></button>${q}<button type="button" class="td-rc" data-tx="${esc(k)}" tabindex="-1" aria-hidden="true">${SV.chev}</button></li>`;
+  return `<li class="td-row s-${s}${urg(x, l) ? ' urg' : ''}" data-n="${esc(nm.toLowerCase())}"><button type="button" class="td-rb" data-tx="${esc(k)}" aria-expanded="false">${SK.itemIcon(o)}${crateTag(o)}<span class="td-rn">${esc(nm)}</span><span class="td-rq">${nf(d)}<small>/ ${nf(tg)}</small></span></button>${q}<button type="button" class="td-rc" data-tx="${esc(k)}" tabindex="-1" aria-hidden="true">${SV.chev}</button></li>`;
 }
 const can = x => x.state !== 'draft';
 // en-tête d'un objet : un clic déplie ses lignes ; replié, un craft garde sa validation rapide (une commande, ou le nombre écrit)
 function head(x, l, o, tags, body, quick = '') {
   const tg = target(x, l), d = done(x, l), k = x.id + '|' + l.key, on = OPEN.has(k), id = `tdx-${x.id}-${x.lines.indexOf(l)}`, q = `${nf(Math.min(d, tg))}<small>/ ${nf(tg)}</small>`;
-  return `<div class="td-lh"><button type="button" class="td-lt" data-tx="${esc(k)}" aria-expanded="${on}" aria-controls="${esc(id)}">${SK.itemIcon(o)}<span class="td-ln"><b>${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}<span class="vh">${nf(Math.min(d, tg))} / ${nf(tg)}</span></span></button>
+  return `<div class="td-lh"><button type="button" class="td-lt" data-tx="${esc(k)}" aria-expanded="${on}" aria-controls="${esc(id)}">${SK.itemIcon(o)}<span class="td-ln"><b>${crateTag(o)}${esc(SK.itemName(o))}</b>${tags ? `<small>${tags}</small>` : ''}<span class="vh">${nf(Math.min(d, tg))} / ${nf(tg)}</span></span></button>
     ${quick}<button type="button" class="td-le" data-tx="${esc(k)}" tabindex="-1" aria-hidden="true"><span class="td-lq">${q}</span>${SV.chev}</button></div>
     <div class="td-lb"><i style="width:${(tg ? Math.min(1, d / tg) * 100 : 0).toFixed(1)}%"></i></div>
     <div class="td-lx" id="${esc(id)}"${on ? '' : ' hidden'}>${body}</div>`;
@@ -570,10 +572,10 @@ function builder(st) {
       `<button type="button" data-cat="${g}" class="${g === cat ? 'on' : ''}" aria-pressed="${g === cat}" aria-label="${esc(label)}" title="${esc(label)}">${ic}</button>`).join('') + `<span class="sk-catn">${esc(cat ? SK.catLabel(cat) : t('sk.cat.all'))}</span>`;
     const list = shown.filter(o => (!cat || o.cat === cat) && (!f || SK.itemRank(o, f) >= 0)).sort((a, b) => f ? SK.itemRank(a, f) - SK.itemRank(b, f) || a.ord - b.ord : a.ord - b.ord);
     $('#tdg', m.w).innerHTML = list.map(o => {
-      const n = stockOf(st, o.key), gaps = gapsOf(st, o.key), inL = st.lines.some(l => l.key === o.key);
-      const tip = [st.type === 'move' ? t('td.atStart', { n: nf(n) }) : t('td.inStock', { n: nf(n) }), ...gaps.map(g => t('td.gapL', { w: SK.scopeName(g.scope, true), n: nf(g.n), v: nf(g.have), m: nf(g.miss) }))].join(' · ');
-      return `<button type="button" class="sk-s td-it${inL ? ' in' : ''}${gaps.length ? ' gap' : ''}${st.type === 'move' && !n ? ' zero' : ''}" data-pk="${esc(o.key)}" data-tv="${esc(SK.itemName(o))}" data-tip="${esc(tip)}" aria-label="${esc(SK.itemName(o) + ', ' + tip)}">
-        ${SK.itemIcon(o)}${o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : ''}${n ? `<b>${nf(n)}</b>` : ''}${gaps.length ? '<i class="td-gi">!</i>' : ''}${inL ? `<i class="td-ck">${SV.check}</i>` : ''}</button>`;
+      const n = stockOf(st, o.key), gaps = gapsOf(st, o.key), ln = st.lines.find(l => l.key === o.key), hot = !!ln && !!ln.urgent;
+      const tip = [hot ? t('td.urgent') : '', st.type === 'move' ? t('td.atStart', { n: nf(n) }) : t('td.inStock', { n: nf(n) }), ...gaps.map(g => t('td.gapL', { w: SK.scopeName(g.scope, true), n: nf(g.n), v: nf(g.have), m: nf(g.miss) }))].filter(Boolean).join(' · ');
+      return `<button type="button" class="sk-s td-it${ln ? ' in' : ''}${hot ? ' urg' : ''}${gaps.length ? ' gap' : ''}${st.type === 'move' && !n ? ' zero' : ''}" data-pk="${esc(o.key)}" data-tv="${esc(SK.itemName(o))}" data-tip="${esc(tip)}" aria-label="${esc(SK.itemName(o) + ', ' + tip)}">
+        ${SK.itemIcon(o)}${crateTag(o)}${n ? `<b>${nf(n)}</b>` : ''}${gaps.length ? '<i class="td-gi">!</i>' : ''}${ln ? `<i class="td-ck">${SV.check}</i>` : ''}</button>`;
     }).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
   };
   const after = () => { B.dirty = true; lines(); draw(); };
