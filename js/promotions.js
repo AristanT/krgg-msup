@@ -6,6 +6,7 @@
 // en page : js/medailles.js (mêmes personnes). Le bot change une douzaine de rôles par appel : la page demande la suite (suite), le Cron du
 // Worker prend le relais si elle se ferme.
 // Chaque vue a un cadre posé une fois (CADRE : ses champs de saisie) et des morceaux redessinés seuls (data-part, DESSIN).
+import { CONFIG } from './config.js';
 import { t, lang } from './i18n.js';
 import { call, isMock, snap } from './api.js';
 import { mock as demoCall } from './promotions-demo.js';
@@ -186,12 +187,14 @@ function onglets() {
   return `<nav class="md-tabs" aria-label="${te('nav.promos')}">${[['', 'md.t.props', new Set(DATA.props.map(x => `${x.war}:${x.pid}:${x.r}`)).size], ['nouveaux', 'pm.t.news', nouveaux().length], ['membres', 'md.t.members', membres().length], ['journal', 'md.t.log']].map(([v, k, c]) =>
     lien(v && '/' + v, `${te(k)}${c === undefined ? '' : `<small>${nf(c)}</small>`}`, '', v === on ? ' aria-current="page"' : '')).join('')}</nav>`;
 }
-// étape à faire une fois sur Discord : sans ce rôle, le bot ne peut rien changer
+// étapes à faire une fois sur Discord : sans ces droits, le bot ne peut rien changer. Le lien lui crée son rôle (permissions : gérer les rôles,
+// 1 << 28, et les pseudos, 1 << 27), même s'il est déjà sur le serveur ; reste à le placer au-dessus d'Adjudant-chef
+const DROITS = `https://discord.com/oauth2/authorize?client_id=${CONFIG.DISCORD_ID}&scope=bot+applications.commands&permissions=402653184&guild_id=815567975603109909&disable_guild_select=true`;
 function panneauBot() {
   if (!BOT || (BOT.ok && BOT.noms)) return '';
-  const E = [[BOT.roles && BOT.noms, 'pm.bot1'], [BOT.haut, 'pm.bot2'], [BOT.roles && BOT.noms && BOT.haut, 'pm.bot3']];
+  const E = [[BOT.roles && BOT.noms, 'pm.bot1'], [BOT.haut, 'pm.bot2']];
   return `<section class="pm-bot"><span class="pm-ic" aria-hidden="true">${SV.bot}</span><div><h3>${te(BOT.ok ? 'pm.botN' : 'pm.botT')}</h3><p>${te(BOT.ok ? 'pm.botNP' : 'pm.botP')}</p>
-    <ol>${E.map(([ok, k]) => `<li class="${ok ? 'ok' : ''}">${ok ? SV.check : ''}<span>${te(k)}</span></li>`).join('')}</ol></div>${btn('verifie', '', te(VB ? 'md.wait' : 'pm.check'), 'btn ghost', VB ? ' disabled' : '')}</section>`;
+    <ol>${E.map(([ok, k]) => `<li class="${ok ? 'ok' : ''}">${ok ? SV.check : ''}<span>${te(k)}</span></li>`).join('')}</ol></div><div class="pm-botb">${E[0][0] ? '' : `<a class="btn" href="${DROITS}" target="_blank" rel="noopener">${te('pm.botGo')}</a>`}${btn('verifie', '', te(VB ? 'md.wait' : 'pm.check'), 'btn ghost', VB ? ' disabled' : '')}</div></section>`;
 }
 // ce que Discord a refusé au bot : pseudos à changer à la main (la ligne part toute seule une fois le symbole changé), rôles pas changés
 function aLaMain() {

@@ -1,4 +1,4 @@
-// KRGG HOME - relais Discord et commandes /stock, /tech, /home, /wiki, /médailles et /setmédailles (Cloudflare Worker « krgg-relais », offre gratuite).
+// KRGG HOME - relais Discord et commandes /stock, /tech, /home, /wiki, /médailles, /setmédailles et /setpromotion (Cloudflare Worker « krgg-relais », offre gratuite).
 //
 // 1. Relais du script Google (adresse du Worker + ?p=…) : Discord refuse parfois le bot appelé depuis Apps Script (403, code 40333).
 //    Le script passe par ici : lecture seule, serveur KRGG seulement (évènements, salons, rôles, emojis), clé X-KRGG-Key obligatoire.
@@ -23,8 +23,9 @@
 //    Même chose pour les salons des Engine Rooms (skr:er:…) et des todolists (skr:td:…, sku:td:…). Todolists, fenêtres de saisie
 //    (custom_id skm:…, relais 4) : le bouton demande la fenêtre à krgg-api et la renvoie telle quelle à Discord (réponse type 9,
 //    sous 3 s) ; la saisie envoyée (type 5) est transmise comme un clic (« réfléchit… » privé, puis réponse de krgg-api).
-// 5. Médailles Foxhole (relais 5, 31/12/2026) : /médailles (tout le serveur) et /setmédailles (officiers) sont tenues par krgg-api
-//    (worker/src/salon-med.js) : commande, suggestions pendant la frappe et boutons lui sont transmis comme les clics du point 4.
+// 5. Médailles et promotions Foxhole : /médailles (tout le serveur) et /setmédailles (officiers) depuis le relais 5, /setpromotion
+//    (officiers) depuis le relais 6, sont tenues par krgg-api (worker/src/salon-med.js, salon-prom.js) : commande, suggestions pendant
+//    la frappe et boutons lui sont transmis comme les clics du point 4. Depuis le relais 6, toute commande qui n'est pas d'ici (ICI) l'est aussi.
 //    Commandes ajoutées sur le serveur : ouvrir une fois l'adresse du Worker suivie de /interactions après avoir déployé ce fichier (elle
 //    enregistre celles qui manquent et dit ce qui reste à faire), sans relancer botSetup().
 //
@@ -55,7 +56,8 @@ const LANG_CH = { '1447588400797323427': 'fr', '1447588504791154782': 'en' };  /
 const ROLE_FR = ['956853549038444594', '956854351467524096', '884815982663704696'];                          // rôles FR
 const ROLE_EN = ['884815999273164840', '884984044520112169', '956854355926081546', '956853752109891675'];   // rôles EN
 const OPEN = new Set(['home', 'wiki']);   // tout le serveur, pas de salon ni de rang vérifié : qui les voit se règle dans Intégrations
-const LOGI_CMD = new Set(['médailles', 'setmédailles']);   // commandes tenues par krgg-api, qui vérifie tout (signature, serveur, rôles)
+const ICI = new Set(['stock', 'tech', ...OPEN]);   // commandes tenues ici ; les autres le sont par krgg-api, qui vérifie tout (signature, serveur, rôles)
+const OFFICIERS = new Set(['setmédailles', 'setpromotion']);   // commandes montrées aux officiers seulement (officerPerm)
 const WIKI = 'https://krgg.wiki/index.php?title=';
 const WIKI_HOME = { fr: 'Main_Page', en: 'Main_Page_en', de: 'Main_Page_de' };
 const WIKI_DOC = { fr: 'Documentation_%26_formation', en: 'Documentation_and_training' };
@@ -67,7 +69,7 @@ const V2 = 1 << 15;                                         // message en compos
 const IMG_WAIT = 2500;                                      // image pas prête après ce délai : texte d'abord, image ensuite
 const IMG_MAX = 20000;                                      // au-delà, message envoyé sans image (Discord coupe à 30 s)
 const FRESH_H = [12, 24];                                   // pastille de mise à jour : violet, orange après 12 h, rouge après 24 h (comme le site)
-const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=0&guild_id=${GUILD}&disable_guild_select=true`;
+const INVITE = `https://discord.com/oauth2/authorize?client_id=${APP}&scope=bot+applications.commands&permissions=402653184&guild_id=${GUILD}&disable_guild_select=true`;
 const PATHS = new RegExp('^/guilds/' + GUILD + '/(scheduled-events(\\?with_user_count=true)?|channels|roles|emojis)$');
 // emojis du serveur pour le message MSUP (webhook du salon : il ne peut pas utiliser ceux du bot), créés par /setup depuis img/discord/msup
 const MSUP_EMO = [['red', 'gif'], ['orange', 'gif'], ['green', 'gif'], ['dark', 'png'], ['gold', 'png'], ['empty', 'png'],
@@ -189,7 +191,17 @@ const COMMANDS = [
     options: [
       { type: 1, name: 'joueur', name_localizations: tr('player', '玩家'), description: 'Pour un joueur', description_localizations: tr('For one player', '为一名玩家'), options: [
         { type: 6, name: 'joueur', name_localizations: tr('player', '玩家'), required: true, description: 'Qui la mérite', description_localizations: tr('Who deserves it', '谁应获得') }, MEDAL, REASON] },
-      { type: 1, name: 'vocal', name_localizations: tr('voice', '语音'), description: 'Pour tous ceux de ton salon vocal', description_localizations: tr('For everyone in your voice channel', '为你所在语音频道的所有人'), options: [MEDAL, REASON] }] }
+      { type: 1, name: 'vocal', name_localizations: tr('voice', '语音'), description: 'Pour tous ceux de ton salon vocal', description_localizations: tr('For everyone in your voice channel', '为你所在语音频道的所有人'), options: [MEDAL, REASON] }] },
+  { name: 'setpromotion', type: 1, name_localizations: tr('setpromotion', '提名晋升'), default_member_permissions: '0',
+    description: 'Promouvoir un joueur, ou les nouveaux de ton salon vocal', description_localizations: tr('Promote a player, or the newcomers in your voice channel', '晋升一名玩家，或你所在语音频道的新人'),
+    options: [
+      { type: 1, name: 'joueur', name_localizations: tr('player', '玩家'), description: 'Un joueur : tout de suite, ou à la réunion de fin de guerre', description_localizations: tr('One player: right now, or at the end-of-war meeting', '一名玩家：立即，或在战争结束会议上'), options: [
+        { type: 6, name: 'joueur', name_localizations: tr('player', '玩家'), required: true, description: 'Qui monte en grade', description_localizations: tr('Who gets promoted', '谁晋升') },
+        { type: 3, name: 'grade', name_localizations: tr('rank', '军衔'), required: true, autocomplete: true, description: 'Son nouveau grade', description_localizations: tr('Their new rank', '新军衔') },
+        REASON,
+        { type: 3, name: 'quand', name_localizations: tr('when', '时间'), required: false, description: 'Sans choix : tout de suite pour un nouveau, à la réunion pour un membre', description_localizations: tr('If empty: right now for a newcomer, at the meeting for a member', '不选：新人立即晋升，成员等待会议'),
+          choices: [{ name: 'Tout de suite', name_localizations: tr('Right now', '立即'), value: 'now' }, { name: 'À la réunion de fin de guerre', name_localizations: tr('At the end-of-war meeting', '在战争结束会议上'), value: 'reunion' }] }] },
+      { type: 1, name: 'vocal', name_localizations: tr('voice', '语音'), description: 'Passer Caporal les nouveaux de ton salon vocal', description_localizations: tr('Promote the newcomers in your voice channel to Caporal', '将你所在语音频道的新人晋升为 Caporal'), options: [REASON] }] }
 ];
 
 const json = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -225,8 +237,9 @@ async function relay(req, env) {
 /* ---------- 2. commandes Discord ---------- */
 // à augmenter quand ce fichier change ; 2 : requête signée de plus de 5 min refusée (19 décembre 2026) ; 3 : bouton « Publier dans le
 // salon », /stock compact, icône de /tech en taille moyenne (19 décembre 2026) ; 4 : fenêtres de saisie du salon des todolists
-// (skm:, 19 décembre 2026) ; 5 : /médailles et /setmédailles, commandes manquantes enregistrées en ouvrant /interactions (31 décembre 2026)
-const RELAY_REV = 5;
+// (skm:, 19 décembre 2026) ; 5 : /médailles et /setmédailles, commandes manquantes enregistrées en ouvrant /interactions (31 décembre 2026) ;
+// 6 : /setpromotion, et toute commande qui n'est pas d'ici transmise à krgg-api (1er janvier 2027)
+const RELAY_REV = 6;
 let PUB = null;
 async function verify(env, sig, stamp, body) {
   const hex = String(env.DISCORD_PUBLIC_KEY || '').trim();
@@ -267,7 +280,7 @@ async function interactions(req, env, ctx) {
     ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
     return json(cid.startsWith('sku:') ? { type: 6 } : { type: 5, data: { flags: 64 } });   // menu, bouton, saisie : « réfléchit… » privé ; Annuler : mise à jour
   }
-  if ((i.type === 2 || i.type === 4) && LOGI_CMD.has(String((i.data || {}).name).normalize('NFC'))) {
+  if ((i.type === 2 || i.type === 4) && !ICI.has((i.data || {}).name)) {
     if (i.type === 4) return json(await ask(req, env, body, 8) || { type: 8, data: { choices: [] } });   // suggestions pendant la frappe
     ctx.waitUntil(salon(req, env, body, i).catch(e => console.error('salon', e && e.stack || e)));
     return json({ type: 5, data: { flags: 64 } });
@@ -644,7 +657,7 @@ async function msupEmojis(env) {
   }
   return { ok, err };
 }
-// droit Discord que les 4 rôles d'officier ont tous, et aucun autre grade Foxhole : /setmédailles ne s'affiche que chez ceux qui l'ont ;
+// droit Discord que les 4 rôles d'officier ont tous, et aucun autre grade Foxhole : les commandes d'OFFICIERS ne s'affichent que chez ceux qui l'ont ;
 // aucun droit de ce genre : '0', commande masquée, à ouvrir dans Paramètres du serveur > Intégrations
 async function officerPerm(env) {
   const r = await dc(env, 'GET', `/guilds/${GUILD}/roles`);
@@ -654,7 +667,7 @@ async function officerPerm(env) {
   for (const b of [13n, 40n, 17n, 7n, 5n, 28n, 4n, 1n, 2n, 27n, 22n, 23n, 24n, 34n, 33n]) if (has >> b & 1n && !(other >> b & 1n)) return String(1n << b);   // gérer les messages, exclure temporairement…
   return '0';
 }
-const withPerm = async (env, list) => { const p = list.some(c => c.name === 'setmédailles') ? await officerPerm(env) : '0'; return list.map(c => (c.name === 'setmédailles' ? { ...c, default_member_permissions: p } : c)); };
+const withPerm = async (env, list) => { const p = list.some(c => OFFICIERS.has(c.name)) ? await officerPerm(env) : '0'; return list.map(c => (OFFICIERS.has(c.name) ? { ...c, default_member_permissions: p } : c)); };
 // commandes qui manquent sur le serveur, ajoutées sans toucher aux autres ni à leurs réglages d'Intégrations ; rend les lignes affichées par
 // un simple GET de /interactions (résultat gardé 10 min)
 let CMDS = null;
@@ -670,10 +683,9 @@ async function ensure(env) {
     else lines.push(`PROBLEME - /${c.name} refusee par Discord (${p.status}) : ${(await p.text()).slice(0, 200)}`);
   }
   if (!lines.length) lines.push('OK - commandes sur le serveur : ' + have.map(c => '/' + c.name).join(', '));
-  const m = have.find(c => String(c.name).normalize('NFC') === 'setmédailles');
-  if (m && m.default_member_permissions === '0') {
+  for (const m of have.filter(c => OFFICIERS.has(String(c.name).normalize('NFC')) && c.default_member_permissions === '0')) {
     const q = await dc(env, 'GET', `${base}/${m.id}/permissions`), o = q.ok ? (await q.json()).permissions || [] : [];   // déjà ouverte à un rôle dans Intégrations ?
-    if (!o.some(x => x.permission)) lines.push('A FAIRE - Discord : Parametres du serveur > Integrations > KRGG HOME > /setmédailles : ajouter les roles des officiers');
+    if (!o.some(x => x.permission)) lines.push(`A FAIRE - Discord : Parametres du serveur > Integrations > KRGG HOME > /${m.name} : ajouter les roles des officiers`);
   }
   CMDS = { at: Date.now(), lines };
   return lines;
