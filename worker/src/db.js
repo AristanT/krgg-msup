@@ -66,6 +66,7 @@ export async function schema(env) {
 // Médailles Foxhole (31 décembre 2026, medailles.js) : tables à part, créées au premier besoin (meta « med:tables » évite de les redemander à
 // chaque démarrage), et jamais vidées à la fin d'une guerre. pid : numéro d'une personne, envoyé au site à la place de son identifiant
 // Discord (did) ; who et dby : pid d'un officier ; rank : indice dans RANK_IDS (9 : aucun grade Foxhole) ; here : encore sur le serveur ;
+// av : empreinte de la photo Discord, après g (photo de ce serveur) ou u (photo du compte) ;
 // src : 'wiki', 'reunion' ou 'direct' pour une médaille, 'site' ou 'discord' pour une proposition ; state : wait, yes ou no (réunion), puis
 // given ou ref (annoncée), off (retirée) ; lot : action qui a créé la ligne ; x : action qui l'a retirée ; hid : ligne du journal annulée
 // Promotions (1er janvier 2027, promotions.js), mêmes personnes et mêmes règles d'écriture : prom_props, propositions (r : grade proposé,
@@ -73,9 +74,9 @@ export async function schema(env) {
 // b : nouveau ; src : 'reunion', 'direct' ou 'main', changé à la main sur Discord, who à 0 ; ann : nouveau Caporal déjà annoncé) ; prom_log,
 // journal ; prom_jobs, rôles que le bot doit changer (state : wait, ok, hand, pseudo à changer à la main, puis gone, haut, change ou err,
 // rien de fait ; u : action annulée par ce changement ; n : essais)
-const MED_V = '2', MED = [
+const MED_V = '3', MED = [
   `CREATE TABLE IF NOT EXISTS med_people (pid INTEGER PRIMARY KEY AUTOINCREMENT, did TEXT NOT NULL UNIQUE, name ${T}, rank INTEGER NOT NULL DEFAULT 9,
-    joined ${I}, here ${I}, seen ${I})`,
+    joined ${I}, here ${I}, seen ${I}, av ${T})`,
   `CREATE TABLE IF NOT EXISTS med_given (gid INTEGER PRIMARY KEY AUTOINCREMENT, pid ${I}, m ${T}, at ${I}, war ${I}, who ${I}, reason ${T}, src ${T}, lot ${T},
     off ${I}, x ${T})`,
   'CREATE INDEX IF NOT EXISTS med_given_pid ON med_given (pid)',
@@ -110,7 +111,12 @@ export async function schemaMed(env) {
   const d = db(env);
   if (!MED_READY) MED_READY = (async () => {
     const r = await d.prepare("SELECT v FROM meta WHERE k = 'med:tables'").first();
-    if (!r || r.v !== MED_V) await d.batch([...MED.map(s => d.prepare(s)), metaPut(env, 'med:tables', MED_V, 0)]);
+    if (r && r.v === MED_V) return;
+    // version 3 : colonne av (photo Discord) ajoutée à la table déjà en ligne, et membres du serveur relus tout de suite pour la remplir, les
+    // officiers d'abord (membresCron) ; une autre instance du Worker a pu le faire au même moment, la colonne existe alors déjà
+    if (r) await d.batch([d.prepare(`ALTER TABLE med_people ADD COLUMN av ${T}`), d.prepare(`UPDATE meta SET v = '{"at":1,"officiers":1}' WHERE k = 'med:sync'`)])
+      .catch(e => { if (!/duplicate column/i.test(String(e && e.message))) throw e; });
+    await d.batch([...MED.map(s => d.prepare(s)), metaPut(env, 'med:tables', MED_V, 0)]);
   })().catch(e => { MED_READY = null; throw e; });
   return MED_READY;
 }

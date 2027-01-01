@@ -5,7 +5,9 @@
 //   /setmédailles vocal   officiers : propose une médaille pour tous ceux du salon vocal où est l'officier, après avoir retiré ceux qui
 //                         ne doivent pas l'avoir
 //   annonce               fin de guerre, depuis le site : médailles acceptées en réunion, dans le salon choisi par l'officier
-// Commandes et clics (custom_id sku:md:…) reçus par le relais krgg-relais (version 5 ou plus), transmis ici avec la signature de Discord
+// Mêmes commandes en anglais, avec une réponse en anglais : /medals, /setmedals player, /setmedals voice (anglais, plus bas). Joueurs déjà
+// proposés pour la même médaille par d'autres officiers : dit avant et après avoir proposé (« Proposé 3 fois, avec … »).
+// Commandes et clics (custom_id sku:md:…) reçus par le relais krgg-relais (version 6 ou plus), transmis ici avec la signature de Discord
 // (discordRoute de salon.js) ; l'officier est reconnu à ses rôles Discord, les mêmes que les admins de KRGG HOME (DC_ADMINS de Code.gs).
 //
 // Présents d'un salon vocal : Discord ne les donne que par sa « gateway » (WebSocket), pas par une simple requête. Le Worker s'y connecte
@@ -24,7 +26,8 @@ import { db, all, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, APP, SITE, V2, BUDGET, md, cut, ts, byName, langFor, emoKit, emojis, dc, answer, publier, note, lock, unlock, runOf } from './salon.js';
 import { peutEcrire } from './salon-mot.js';
 import { lienImage } from './med-image.js';
-import { personnes, depuis, didOf, proposer, annuler, remettre, bump, membresCron, VER, DERNIERE, OUVERT } from './medailles.js';
+import { personnes, depuis, photoDe, didOf, autres, proposer, annuler, remettre, bump, membresCron, VER, DERNIERE, OUVERT } from './medailles.js';
+import { commandesCron, commandesInfo } from './commandes.js';
 
 export const OFFICIERS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];   // admin, modo, Foxhole GM, Officer FOX
 export const LISTE = 25; const MENUS = MAX_TO / LISTE;           // joueurs par menu (Discord : 25), menus d'un même message
@@ -36,6 +39,12 @@ const EMO_MED = Object.fromEntries(MED.m.filter(m => canGive(MED, m.id)).map(m =
 
 /* ---------- textes ---------- */
 const s = n => n > 1 ? 's' : '';
+// « proposé n fois », aussi pour les promotions (salon-prom.js) ; par : les autres officiers ; k joueurs ; l : leurs noms, si ce n'est pas tout le monde
+export const FOIS = {
+  fr: (n, par, k, l) => `**Proposé${s(k)} ${n} fois**, avec ${par}${l ? ` : ${l}` : ''}`,
+  en: (n, par, k, l) => `**Proposed ${n} times**, with ${par}${l ? `: ${l}` : ''}`,
+  zh: (n, par, k, l) => `**已被提名 ${n} 次**（还有 ${par}）${l ? `：${l}` : ''}`
+};
 const T = {
   fr: {
     no: 'Commande réservée aux officiers.', err: 'Erreur inattendue, réessaie dans un moment.',
@@ -51,6 +60,7 @@ const T = {
     go: n => `Proposer pour ${n} joueur${s(n)}`, all: 'Tout remettre', alone: c => `Il n’y a personne d’autre dans ${c}.`,
     novoice: 'Tu n’es dans aucun salon vocal : rejoins-en un, puis relance la commande.', old: 'Cette liste a expiré : relance /setmédailles vocal.',
     gate: 'Discord ne donne pas la liste des salons vocaux pour le moment. Réessaie dans un instant, ou passe par /setmédailles joueur.',
+    times: FOIS.fr, also: (par, n, k, l) => `**${par}** ${n > 1 ? 'ont' : 'a'} déjà proposé ${l || (k > 1 ? `ces ${k} joueurs` : 'ce joueur')}.`, plus: 'Ta proposition s’ajoute.', more: k => `${k} autre${s(k)}`,
     and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1], quote: r => `« ${r} »`
   },
   en: {
@@ -67,6 +77,7 @@ const T = {
     go: n => `Propose for ${n} player${s(n)}`, all: 'Put everyone back', alone: c => `There is nobody else in ${c}.`,
     novoice: 'You are not in a voice channel: join one, then run the command again.', old: 'This list has expired: run /setmedals voice again.',
     gate: 'Discord is not giving the voice channel list right now. Try again in a moment, or use /setmedals player.',
+    times: FOIS.en, also: (par, n, k, l) => `**${par}** already proposed ${l || (k > 1 ? `these ${k} players` : 'this player')}.`, plus: 'Your proposal is added.', more: k => `${k} other${s(k)}`,
     and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1], quote: r => `“${r}”`
   },
   zh: {
@@ -83,9 +94,21 @@ const T = {
     go: n => `为 ${n} 名玩家提名`, all: '全部恢复', alone: c => `${c} 中没有其他人。`,
     novoice: '你不在任何语音频道中：请先加入一个，然后重新运行命令。', old: '此列表已过期：请重新运行命令。',
     gate: 'Discord 暂时没有提供语音频道列表。请稍后再试，或使用单个玩家的命令。',
+    times: FOIS.zh, also: (par, n, k, l) => `**${par}** 已提名${l || (k > 1 ? `这 ${k} 名玩家` : '该玩家')}。`, plus: '你的提名会一并计入。', more: k => `另外 ${k} 人`,
     and: l => l.join('、'), quote: r => `“${r}”`
   }
 };
+// commandes en anglais, quelle que soit la langue de Discord : leurs noms sont ramenés aux français dès l'arrivée ; la réponse reste en anglais,
+// et après un clic aussi (« :en » à la fin du custom_id des boutons : t.en). Rend [interaction, en anglais ou non]
+const NOMS_EN = { medals: 'médailles', setmedals: 'setmédailles', player: 'joueur', voice: 'vocal', medal: 'médaille', reason: 'raison', rank: 'grade', when: 'quand' };
+export function anglais(i) {
+  const d = i.data || {}, o = d.options || [];
+  if (d.custom_id) return [i, /:en$/.test(d.custom_id)];
+  if (!NOMS_EN[d.name] && !NOMS_EN[(o[0] || {}).name]) return [i, false];
+  const fr = l => l.map(x => ({ ...x, name: NOMS_EN[x.name] || x.name, ...(x.options ? { options: fr(x.options) } : {}) }));
+  return [{ ...i, data: { ...d, name: NOMS_EN[d.name] || d.name, options: fr(o) } }, true];
+}
+export const textes = (T, L, en) => en ? { ...T.en, en: ':en' } : { ...T[L], en: '' };
 // passages du Cron (membres du serveur, icônes) : variable MEDAILLES de wrangler.jsonc ; commandes et annonce : le jeton du bot suffit
 export const actif = env => !!(String(env.DISCORD_BOT_TOKEN || '').trim() && String(env.MEDAILLES || '').trim());
 const LIEN = SITE + '#/medailles';
@@ -110,7 +133,7 @@ async function carte(env, i, t, L, now, pub, montre) {
     kids.push({ type: 12, items: [{ media: { url: lienImage(o.map(x => x.id)) }, description: cut(t.alt(clean(m.name)), 200) }] });
     kids.push(txt(MED.br.map((b, k) => { const l = o.filter(x => x.b === k); return l.length && `**${b[1 + LI[L]]}**\n${l.map(x => short(MED, x.id, L) + (x.n > 1 ? ` ×${x.n}` : '')).join(', ')}`; }).filter(Boolean).join('\n')));
   } else kids.push(txt(t.none));
-  kids.push(rang(pub ? [lien(t.own, LIEN + '/moi')] : [lien(t.open, LIEN + '/moi'), ...(o.length ? [bouton(montre ? t.shown : t.show, 'sku:md:pub', 2, montre)] : [])]));
+  kids.push(rang(pub ? [lien(t.own, LIEN + '/moi')] : [lien(t.open, LIEN + '/moi'), ...(o.length ? [bouton(montre ? t.shown : t.show, 'sku:md:pub' + (t.en && ':' + t.en), 2, montre)] : [])]));
   return kids;
 }
 
@@ -120,7 +143,8 @@ const NOMS = MED.m.filter(m => canGive(MED, m.id)).sort((a, b) => BRANCHES.index
 // choix proposés pendant la frappe : nom et branche, dans la langue de la personne ; nom dans une autre langue aussi reconnu
 export function suggest(env, i) {
   if (!officier(i)) return [];
-  const L = LI[langFor(i)], o = (((i.data || {}).options || [])[0] || {}).options || [], f = o.find(x => x.focused) || {}, q = plat(f.value);
+  let en; [i, en] = anglais(i);
+  const L = LI[en ? 'en' : langFor(i)], o = (((i.data || {}).options || [])[0] || {}).options || [], f = o.find(x => x.focused) || {}, q = plat(f.value);
   const note = m => { const n = plat(m.s[L]); return !q ? 0 : n.startsWith(q) ? 0 : n.includes(q) ? 1 : [...m.s, ...m.n].some(x => plat(x).includes(q)) ? 2 : plat(MED.br[m.b][1 + L]).startsWith(q) ? 3 : 9; };
   return NOMS.map(m => [note(m), m]).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0]).slice(0, 25).map(([, m]) => ({ name: cut(`${m.s[L]} · ${MED.br[m.b][1 + L]}`), value: m.id }));
 }
@@ -135,14 +159,31 @@ function medaille(v) {
 export const option = (i, k) => ((((i.data || {}).options || [])[0] || {}).options || []).find(x => x.name === k);
 export const raison = i => str(((option(i, 'raison') || {}).value || '').toString().replace(/\s+/g, ' ').slice(0, MAX_REASON), 0, MAX_REASON);
 
-// réponse après une proposition : pour qui, raison, boutons ; r : { lot, n, again }
-function faite(t, L, m, r, noms, deja, raison) {
-  const neuf = r.n > r.again;
-  return [{ type: 9, components: [txt(`### ${neuf ? t.added(r.n - r.again) : t.again}\n-# ${neuf ? t.later : t.againT(raison)}\n${t.for(`**${md(short(MED, m, L))}**`, t.and(noms))}${raison ? '\n' + t.quote(md(raison)) : ''}`)], accessory: icone(m) },
-    ...(deja.length || (neuf && r.again) ? [txt([neuf && r.again && t.dont(r.again), deja.length && t.has(t.and(deja), deja.length)].filter(Boolean).map(x => '-# ' + x).join('\n'))] : []),
-    rang([lien(t.list, LIEN), ...(neuf ? [bouton(t.undo, 'sku:md:off:' + r.lot)] : [])])];
+// noms d'une liste, coupée à max caractères : « Mira, Dunmore et 12 autres »
+function court(t, l, max = 600) {
+  let n = 0;
+  for (let c = 0; n < l.length && (c += l[n].length + 2) <= max;) n++;
+  return t.and(n < l.length ? [...l.slice(0, n), t.more(l.length - n)] : l);
+}
+// ce que d'autres officiers ont déjà proposé aux joueurs P, regroupé par officiers : [[officiers], [joueurs]], le plus d'officiers d'abord ; A : autres()
+export function groupes(A, P) {
+  const de = new Map(), G = new Map();
+  A.forEach(x => de.set(x.pid, [...(de.get(x.pid) || []), x]));
+  P.forEach(p => { const l = de.get(p.pid); if (!l) return; const k = l.map(x => x.who).sort().join(); if (!G.has(k)) G.set(k, [l.map(pseudo), []]); G.get(k)[1].push(pseudo(p)); });
+  return [...G.values()].sort((a, b) => b[0].length - a[0].length || b[1].length - a[1].length);
+}
+// « proposé n fois » : une ligne par groupe ; les noms des joueurs seulement si ce n'est pas tout le monde (sur : nombre de joueurs)
+export const lignesFois = (t, G, sur) => G.slice(0, 4).map(([par, l]) => t.times(par.length + 1, t.and(par), l.length, l.length < sur ? court(t, l, 250) : '')).join('\n');
+
+// réponse après une proposition : pour qui, raison, boutons ; r : { lot, n, again } ; G : groupes()
+function faite(t, L, m, r, noms, deja, raison, G) {
+  const neuf = r.n > r.again, fois = lignesFois(t, G, noms.length);
+  return [{ type: 9, components: [txt(`### ${neuf ? t.added(r.n - r.again) : t.again}\n-# ${neuf ? t.later : t.againT(raison)}\n${t.for(`**${md(short(MED, m, L))}**`, court(t, noms, 1200))}${raison ? '\n' + t.quote(md(raison)) : ''}${fois ? '\n' + fois : ''}`)], accessory: icone(m) },
+    ...(deja.length || (neuf && r.again) ? [txt([neuf && r.again && t.dont(r.again), deja.length && t.has(court(t, deja), deja.length)].filter(Boolean).map(x => '-# ' + x).join('\n'))] : []),
+    rang([lien(t.list, LIEN), ...(neuf ? [bouton(t.undo, 'sku:md:off:' + r.lot + t.en)] : [])])];
 }
 // personnes (pid) qui ont déjà la médaille
+const dAutres = async (env, m, P, did, war) => groupes(await autres(env, ['med_props', 'm', m], P.map(p => p.pid), did, war), P);
 const dejaA = async (env, m, pids) => new Set((await all(db(env).prepare('SELECT DISTINCT pid FROM med_given WHERE m = ?1 AND off = 0 AND pid IN (SELECT value FROM json_each(?2))').bind(m, JSON.stringify(pids)))).map(x => x.pid));
 
 async function joueur(env, run, i, t, L, now) {
@@ -150,21 +191,21 @@ async function joueur(env, run, i, t, L, now) {
   const u = (R.users || {})[uid], mb = (R.members || {})[uid];
   if (!m) return note(t.medal);
   if (!u || u.bot) return note(t.bot);
-  const moi = depuis(i.member), lui = mb ? depuis(mb, u) : { did: uid, name: u.global_name || u.username || '?', rank: NO_RANK, joined: 0 };
-  const P = await personnes(env, [moi, lui], now), p = P.get(uid), why = raison(i), deja = (await dejaA(env, m, [p.pid])).size;
-  const r = await proposer(env, { who: P.get(moi.did).pid, to: [p.pid], ms: [m], reason: why, src: 'discord', war: await guerre(env) }, now);
-  return faite(t, L, m, r, [`<@${uid}>`], deja ? [pseudo(p)] : [], why);
+  const moi = depuis(i.member), lui = mb ? depuis(mb, u) : { did: uid, name: u.global_name || u.username || '?', rank: NO_RANK, joined: 0, av: photoDe({}, u) };
+  const P = await personnes(env, [moi, lui], now), p = P.get(uid), why = raison(i), war = await guerre(env), deja = (await dejaA(env, m, [p.pid])).size;
+  const r = await proposer(env, { who: P.get(moi.did).pid, to: [p.pid], ms: [m], reason: why, src: 'discord', war }, now);
+  return faite(t, L, m, r, [`<@${uid}>`], deja ? [pseudo(p)] : [], why, await dAutres(env, m, [p], moi.did, war));
 }
 
 // Annuler ou Remettre une proposition faite sur Discord
 async function bascule(env, i, t, L, lot, remet, now) {
   if (!/^m[a-z0-9]{6,20}$/.test(lot)) return note(t.late);
   const n = await (remet ? remettre : annuler)(env, lot, now);
-  const l = await all(db(env).prepare('SELECT q.m, q.reason, q.state, p.pid, p.did, p.name FROM med_props q JOIN med_people p ON p.pid = q.pid WHERE q.lot = ? ORDER BY q.id').bind(lot));
+  const l = await all(db(env).prepare('SELECT q.m, q.war, q.reason, q.state, p.pid, p.did, p.name FROM med_props q JOIN med_people p ON p.pid = q.pid WHERE q.lot = ? ORDER BY q.id').bind(lot));
   if (!n || !l.length) return note(t.late);
   const noms = l.map(x => l.length > 1 ? pseudo(x) : `<@${x.did}>`);
-  if (remet) { const d = await dejaA(env, l[0].m, l.map(x => x.pid)); return faite(t, L, l[0].m, { lot, n, again: 0 }, noms, l.filter(x => d.has(x.pid)).map(pseudo), l[0].reason); }
-  return [txt(`### ${t.gone(n)}\n-# ${t.for(md(short(MED, l[0].m, L)), t.and(noms))}`), rang([bouton(t.redo, 'sku:md:on:' + lot)])];
+  if (remet) { const d = await dejaA(env, l[0].m, l.map(x => x.pid)); return faite(t, L, l[0].m, { lot, n, again: 0 }, noms, l.filter(x => d.has(x.pid)).map(pseudo), l[0].reason, await dAutres(env, l[0].m, l, depuis(i.member).did, l[0].war)); }
+  return [txt(`### ${t.gone(n)}\n-# ${t.for(md(short(MED, l[0].m, L)), court(t, noms, 1200))}`), rang([bouton(t.redo, 'sku:md:on:' + lot + t.en)])];
 }
 
 /* ---------- présents des salons vocaux ---------- */
@@ -209,7 +250,7 @@ async function gateway(env, run) {
     });
   } finally { try { ws.close(1000, 'fini'); } catch (e) { /* déjà fermée */ } }
 }
-// présents, sans les robots : [[salon, [{ did, name, rank, joined }]], …]
+// présents, sans les robots : [[salon, [{ did, name, rank, joined, av }]], …]
 export async function presents(env, run, now) {
   const k = 'med:voix', c = (await metaGet(env, [k]))[k];
   if (c && now - c.at < VOIX_MS) return arr(c.v);
@@ -238,12 +279,15 @@ export const paquets = l => Array.from({ length: Math.max(1, Math.min(MENUS, Mat
 const garder = (env, tok, c, now) => metaPut(env, 'med:v:' + tok, JSON.stringify(c), now);
 async function ecranVocal(env, t, L, tok, c) {
   const dids = [...new Set(c.sel.flat())], P = await all(db(env).prepare('SELECT pid, did, name FROM med_people WHERE did IN (SELECT value FROM json_each(?))').bind(JSON.stringify(dids)));
-  const d = await dejaA(env, c.m, P.map(p => p.pid)), deja = P.filter(p => d.has(p.pid)).map(pseudo).sort(byName), n = P.length;
+  P.sort((a, b) => byName(clean(a.name), clean(b.name)));
+  const d = await dejaA(env, c.m, P.map(p => p.pid)), deja = P.filter(p => d.has(p.pid)).map(pseudo), n = P.length;
+  const G = await dAutres(env, c.m, P, c.by, await guerre(env)), fois = G.slice(0, 4).map(([par, l]) => t.also(t.and(par), par.length, l.length, l.length < n ? court(t, l, 250) : '')).join('\n');
   return [{ type: 9, components: [txt(`### ${t.for(md(short(MED, c.m, L)), t.players(n))}\n-# ${[t.voice(`<#${c.ch}>`), c.why && t.quote(md(c.why))].filter(Boolean).join(' · ')}`)], accessory: icone(c.m) },
+    ...(fois ? [txt(`${fois}\n${t.plus}`)] : []),
     txt(t.out),
-    ...c.sel.map((l, k) => rang([{ type: 5, custom_id: `sku:md:s${k}:${tok}`, placeholder: t.pick, min_values: 0, max_values: LISTE, default_values: l.map(id => ({ id, type: 'user' })) }])),
+    ...c.sel.map((l, k) => rang([{ type: 5, custom_id: `sku:md:s${k}:${tok}${t.en}`, placeholder: t.pick, min_values: 0, max_values: LISTE, default_values: l.map(id => ({ id, type: 'user' })) }])),
     ...(deja.length ? [txt(cut(`⚠️ ${t.has(t.and(deja), deja.length)}`, 1200))] : []),
-    rang([bouton(cut(t.go(n), 80), 'sku:md:go:' + tok, 1, !n), bouton(t.all, 'sku:md:all:' + tok)])];
+    rang([bouton(cut(t.go(n), 80), 'sku:md:go:' + tok + t.en, 1, !n), bouton(t.all, 'sku:md:all:' + tok + t.en)])];
 }
 async function vocal(env, run, i, t, L, now) {
   const m = medaille((option(i, 'médaille') || {}).value), moi = depuis(i.member);
@@ -266,10 +310,10 @@ async function clicVocal(env, i, t, L, quoi, tok, now) {
     const P = await all(db(env).prepare('SELECT pid, did, name FROM med_people WHERE did IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...c.sel.flat(), moi.did])));
     const avec = P.filter(p => c.sel.flat().includes(p.did)).sort((a, b) => byName(clean(a.name), clean(b.name)));
     if (!avec.length) return ecranVocal(env, t, L, tok, c);
-    const d = await dejaA(env, c.m, avec.map(p => p.pid));
-    const x = await proposer(env, { who: P.find(p => p.did === moi.did).pid, to: avec.map(p => p.pid), ms: [c.m], reason: c.why, src: 'discord', war: await guerre(env) }, now);
+    const d = await dejaA(env, c.m, avec.map(p => p.pid)), war = await guerre(env);
+    const x = await proposer(env, { who: P.find(p => p.did === moi.did).pid, to: avec.map(p => p.pid), ms: [c.m], reason: c.why, src: 'discord', war }, now);
     await db(env).prepare('DELETE FROM meta WHERE k = ?').bind(k).run();
-    return faite(t, L, c.m, x, avec.map(pseudo), avec.filter(p => d.has(p.pid)).map(pseudo), c.why);
+    return faite(t, L, c.m, x, avec.map(pseudo), avec.filter(p => d.has(p.pid)).map(pseudo), c.why, await dAutres(env, c.m, avec, moi.did, war));
   }
   if (quoi === 'all') c.sel = paquets(c.all);
   else {                                                                         // menu : la nouvelle liste remplace la sienne
@@ -286,7 +330,8 @@ async function clicVocal(env, i, t, L, quoi, tok, now) {
 /* ---------- commandes et clics ---------- */
 export async function handle(env, run, i, now) {
   await schemaMed(env);
-  const L = langFor(i), t = T[L], d = i.data || {}, [, , quoi = '', arg = ''] = String(d.custom_id || '').split(':'), rend = kids => answer(env, run, i, kids);
+  let en; [i, en] = anglais(i);
+  const L = en ? 'en' : langFor(i), t = textes(T, L, en), d = i.data || {}, [, , quoi = '', arg = ''] = String(d.custom_id || '').split(':'), rend = kids => answer(env, run, i, kids);
   try {
     if (i.type === 2 && d.name === 'médailles') await rend(await carte(env, i, t, L, now, false, false));
     else if (quoi === 'pub') {
@@ -302,7 +347,7 @@ export async function handle(env, run, i, now) {
   }
   return false;                                                                  // aucun salon à mettre à jour
 }
-export const MED_CLICKS = { re: /^sku:md:/, cmd: ['médailles', 'setmédailles'], handle, suggest };
+export const MED_CLICKS = { re: /^sku:md:/, cmd: ['médailles', 'setmédailles', 'medals', 'setmedals'], handle, suggest };
 
 /* ---------- salons (site) ---------- */
 const lire = async (env, run, path) => { const r = await dc(env, run, 'GET', path); if (!r.ok) throw E(r.status === 403 ? 'discord_denied' : 'discord_down'); return r.json(); };
@@ -459,6 +504,8 @@ export async function medCron(env, now, run) {
   const g = m['med:gate'];
   // liste des salons vocaux : essayée une fois pour rien, pour savoir qu'elle marche avant le premier /setmédailles vocal
   if (!g || (!obj(g.v).ok && now - g.at > GATE_MS)) { await presents(env, run, now).catch(e => console.error('salons vocaux : ' + e)); return true; }
+  // commandes du serveur, à la mise en ligne puis toutes les 6 h
+  if (await commandesCron(env, run, now).catch(e => { console.error('commandes Discord : ' + e); return false; })) return true;
   return membresCron(env, run, now);
 }
 // après les salons, avec les appels qui restent : icônes des médailles (ou d'un autre outil : defs) ajoutées aux emojis du bot, une dizaine par passage
@@ -472,8 +519,8 @@ export async function medEmojis(env, now, run, defs = EMO_MED) {
   }
   await emojis(env, run, now, false, defs);
 }
-// pour /ping : icônes créées, dernier essai des salons vocaux, annonce en cours (rien de secret)
+// pour /ping : icônes créées, dernier essai des salons vocaux, annonce en cours, commandes du serveur (rien de secret)
 export async function medSalonInfo(env) {
   const m = await metaGet(env, ['dcs:emo', 'med:gate', 'med:job']).catch(() => ({})), map = obj((m['dcs:emo'] || {}).v).map || {}, noms = Object.keys(EMO_MED);
-  return { emojis: noms.filter(k => map[k]).length + '/' + noms.length, voix: m['med:gate'] ? obj(m['med:gate'].v) : null, job: !!m['med:job'] };
+  return { emojis: noms.filter(k => map[k]).length + '/' + noms.length, voix: m['med:gate'] ? obj(m['med:gate'].v) : null, job: !!m['med:job'], cmd: await commandesInfo(env) };
 }

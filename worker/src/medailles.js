@@ -20,12 +20,12 @@
 //   medVote { list, v, war }              réunion d'une guerre : yes, no ou wait pour [[pid, médaille], …]
 //   medSalons / medVoix / medAnn          Discord : salons où écrire, salons vocaux, annonce (salon-med.js)
 //   medMine                               sa propre fiche, sans nom d'officier ni raison
-// Le site ne reçoit jamais un identifiant Discord : seulement pid, un numéro propre à cette base.
+// Le site ne reçoit jamais un identifiant Discord : seulement pid, un numéro propre à cette base, et la clé de la photo (GET /photo/…, plus bas).
 
 import MED from '../../data/medailles.json' with { type: 'json' };
 import { NO_RANK, MAX_REASON, MAX_TO, canGive } from '../../js/medcalc.js';
 import { E, raw, str, obj, newId, sha256 } from './util.js';
-import { db, metaGet, metaPut, schemaMed } from './db.js';
+import { db, all, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, dc } from './salon.js';
 
 // grades Foxhole, du plus haut au plus bas (DC_RANKS de Code.gs) ; rank = place dans cette liste
@@ -44,10 +44,10 @@ export const rankOf = roles => { const k = RANK_IDS.findIndex(r => (roles || [])
 // version des données : le site ne relit tout que si elle a changé
 export const bump = (env, now) => metaPut(env, VER, String(now), now);
 
-// mise à jour d'une fiche déjà connue : pseudo et grade du moment, date d'arrivée la plus ancienne (le wiki garde celle d'avant un départ)
-const MAJ = `ON CONFLICT (did) DO UPDATE SET name = excluded.name, rank = excluded.rank, here = 1,
+// mise à jour d'une fiche déjà connue : pseudo, grade et photo du moment, date d'arrivée la plus ancienne (le wiki garde celle d'avant un départ)
+const MAJ = `ON CONFLICT (did) DO UPDATE SET name = excluded.name, rank = excluded.rank, av = excluded.av, here = 1,
   joined = CASE WHEN joined > 0 AND (excluded.joined = 0 OR joined < excluded.joined) THEN joined ELSE excluded.joined END
-  WHERE name <> excluded.name OR rank <> excluded.rank OR here <> 1 OR joined = 0 OR (excluded.joined > 0 AND excluded.joined < joined)`;
+  WHERE name <> excluded.name OR rank <> excluded.rank OR av <> excluded.av OR here <> 1 OR joined = 0 OR (excluded.joined > 0 AND excluded.joined < joined)`;
 
 // grade que le bot est en train de changer, ou vient de changer (promotions.js) : la personne n'est pas relue, ce qui arrive de Discord date
 // peut-être d'avant ; ?3 : heure de la lecture moins CALME
@@ -64,22 +64,24 @@ function aLaMain(d, vus, un, now) {
     d.prepare(`UPDATE prom_props SET state = 'off', x = ?1 WHERE ${OUVERT} AND EXISTS (SELECT 1 FROM prom_hist h WHERE h.lot = ?1 AND h.pid = prom_props.pid AND h.b <= prom_props.r)`).bind(lot)];
 }
 
-// personnes vues sur Discord (commande, salon vocal) : L = [{ did, name, rank, joined }] ; rend une Map did -> { pid, name, rank, joined }
+// personnes vues sur Discord (commande, salon vocal) : L = [{ did, name, rank, joined, av }] ; rend une Map did -> { pid, name, rank, joined }
 export async function personnes(env, L, now) {
   await schemaMed(env);
-  const d = db(env), js = JSON.stringify(L.map(x => [String(x.did), String(x.name || '?').slice(0, 64), x.rank, Number(x.joined) || 0]));
+  const d = db(env), js = JSON.stringify(L.map(x => [String(x.did), String(x.name || '?').slice(0, 64), x.rank, Number(x.joined) || 0, x.av || '']));
   const [, , , w, r] = await d.batch([
     ...aLaMain(d, 'SELECT value ->> 0 AS did, value ->> 2 AS rank FROM json_each(?1)', js, now),
-    d.prepare(`INSERT INTO med_people (did, name, rank, joined, here, seen) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, 1, ?2 FROM json_each(?1)
+    d.prepare(`INSERT INTO med_people (did, name, rank, joined, here, seen, av) SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, 1, ?2, value ->> 4 FROM json_each(?1)
       WHERE value ->> 0 NOT IN ${EN_COURS} ${MAJ}`).bind(js, now, now - CALME),
     d.prepare('SELECT pid, did, name, rank, joined FROM med_people WHERE did IN (SELECT value ->> 0 FROM json_each(?1))').bind(js)
   ]);
   if (w.meta && w.meta.changes) await bump(env, now).run();
   return new Map((r.results || []).map(x => [x.did, x]));
 }
+// photo de profil : celle choisie pour ce serveur, sinon celle du compte ; vide : aucune
+export const photoDe = (m, u) => m.avatar ? 'g' + m.avatar : u.avatar ? 'u' + u.avatar : '';
 // personne d'une interaction Discord (membre signé par Discord)
 export const depuis = (m, u) => ({ did: String((u || m.user || {}).id || ''), name: m.nick || (u || m.user || {}).global_name || (u || m.user || {}).username || '?',
-  rank: rankOf(m.roles), joined: Date.parse(m.joined_at || '') || 0 });
+  rank: rankOf(m.roles), joined: Date.parse(m.joined_at || '') || 0, av: photoDe(m, u || m.user || {}) });
 
 // officier connecté au site : sa fiche, créée au besoin (son grade arrive avec la lecture des membres du serveur)
 export async function moi(env, c, now) {
@@ -89,9 +91,24 @@ export async function moi(env, c, now) {
   return (await q.first()).pid;
 }
 
+/* ---------- photos Discord ---------- */
+// GET /photo/<pid>-<clé>.webp : photo de profil d'une personne, prise chez Discord et rendue telle quelle ; rien n'en est gardé ici, sauf son
+// empreinte (av). La clé, fin de cette empreinte, part avec la liste des joueurs (officiers) ou la fiche (la personne elle-même) : le site n'a ni
+// l'identifiant Discord ni une adresse facile à deviner. Nouvelle photo, nouvelle clé : le navigateur peut garder l'image
+export const CLE = 'substr(p.av, -10)';
+const adresse = (env, p) => `${env.DISCORD_CDN || 'https://cdn.discordapp.com'}/${p.av[0] === 'g' ? `guilds/${GUILD}/users/${p.did}/avatars` : `avatars/${p.did}`}/${p.av.slice(1)}.webp?size=128`;
+export async function photo(env, path) {
+  const x = /^\/photo\/(\d{1,9})-(\w{10})\.webp$/.exec(path);
+  const p = x && await db(env).prepare(`SELECT did, av FROM med_people p WHERE pid = ? AND ${CLE} = ?`).bind(Number(x[1]), x[2]).first();
+  if (!p || !/^[gu]\w+$/.test(p.av)) return null;
+  const r = await fetch(adresse(env, p)), type = r.headers.get('Content-Type') || '';
+  if (!r.ok || !/^image\//.test(type)) return null;
+  return new Response(r.body, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' } });
+}
+
 /* ---------- lecture ---------- */
 // réponses fabriquées en JSON par la base et rendues telles quelles (10 ms de calcul par requête, offre gratuite)
-const GENS = `SELECT json_group_array(json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL(g.m, ''))) AS j FROM med_people p
+const GENS = `SELECT json_group_array(json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL(g.m, ''), ${CLE})) AS j FROM med_people p
   LEFT JOIN (SELECT pid, group_concat(m, ' ') AS m FROM med_given WHERE off = 0 GROUP BY pid) g ON g.pid = p.pid`;
 const PROPS = "SELECT json_group_array(json_array(id, pid, m, reason, who, at, src, state, war)) AS j FROM med_props WHERE " + OUVERT;
 const J = r => ((r.results || [])[0] || {}).j || '[]';
@@ -107,7 +124,7 @@ async function liste(env, c, p, now) {
 async function mienne(env, c) {
   const d = db(env), did = didOf(c.u.email);
   const [p, g, m] = await d.batch([
-    d.prepare('SELECT json_array(pid, name, rank, joined, here) AS j FROM med_people WHERE did = ?').bind(did),
+    d.prepare(`SELECT json_array(pid, name, rank, joined, here, '', ${CLE}) AS j FROM med_people p WHERE did = ?`).bind(did),
     d.prepare(`SELECT json_group_array(json_array(g.m, g.at, g.war, g.src)) AS j FROM med_given g JOIN med_people p ON p.pid = g.pid WHERE p.did = ? AND g.off = 0`).bind(did),
     d.prepare(`SELECT v AS j FROM meta WHERE k = '${RANGS}'`)
   ]);
@@ -159,6 +176,11 @@ export async function proposer(env, o, now) {
   if (!L.length) throw E('med_nobody');
   return { lot, n: L.length, again: L.filter(x => x.lot !== lot).length };
 }
+
+// les autres officiers qui ont déjà proposé la même chose à ces joueurs, pour la même guerre : [{ pid, who, name }], dans l'ordre de leurs
+// propositions ; quoi = [table, colonne, valeur] : une médaille, ou un grade (promotions) ; did : celui qui parle, pas compté
+export const autres = (env, [table, col, v], pids, did, war) => all(db(env).prepare(`SELECT q.pid, q.who, w.name FROM ${table} q JOIN med_people w ON w.pid = q.who
+  WHERE q.${col} = ?1 AND q.war = ?2 AND w.did <> ?3 AND q.${OUVERT} AND q.pid IN (SELECT value FROM json_each(?4)) GROUP BY q.pid, q.who ORDER BY MIN(q.id)`).bind(v, war, did, JSON.stringify(pids)));
 
 // raison d'une proposition : un officier ne change que la sienne ; sur celle d'un autre, il ajoute la sienne (même décision de réunion)
 async function modifier(env, who, p, now) {
@@ -269,17 +291,36 @@ export async function repriseWiki(env, p, now) {
 }
 
 /* ---------- membres du serveur (Cron) ---------- */
-// pseudo, grade et date d'arrivée des membres : la réponse de Discord (300 membres, environ 300 Ko) est donnée telle quelle à la base, une seule
+// pseudo, grade, date d'arrivée et photo des membres : la réponse de Discord (300 membres, environ 300 Ko) est donnée telle quelle à la base, une seule
 // fois (meta « med:page », effacée dans le même lot), qui en garde seulement ceux qui ont un grade Foxhole ou déjà une fiche ; rien n'est
 // relu ici (10 ms de calcul par passage, offre gratuite). Robots ignorés
 const PAGES = `(SELECT v FROM meta WHERE k = '${LUS}')`;
 const VUS = `SELECT m.value ->> '$.user.id' AS did,
       COALESCE(m.value ->> '$.nick', m.value ->> '$.user.global_name', m.value ->> '$.user.username', '?') AS name,
       IFNULL((SELECT MIN(r.key) FROM json_each(?1) r WHERE r.value IN (SELECT x.value FROM json_each(m.value, '$.roles') x)), ${NO_RANK}) AS rank,
-      CAST(IFNULL(strftime('%s', substr(m.value ->> '$.joined_at', 1, 19)), 0) AS INTEGER) * 1000 AS joined
+      CAST(IFNULL(strftime('%s', substr(m.value ->> '$.joined_at', 1, 19)), 0) AS INTEGER) * 1000 AS joined,
+      COALESCE('g' || (m.value ->> '$.avatar'), 'u' || (m.value ->> '$.user.avatar'), '') AS av
     FROM json_each(${PAGES}) m WHERE IFNULL(m.value ->> '$.user.bot', 0) <> 1`;
-const MEMBRES = `INSERT INTO med_people (did, name, rank, joined, here, seen) SELECT did, name, rank, joined, 1, ?2 FROM (${VUS})
+const MEMBRES = `INSERT INTO med_people (did, name, rank, joined, here, seen, av) SELECT did, name, rank, joined, 1, ?2, av FROM (${VUS})
   WHERE (rank < ${NO_RANK} OR did IN (SELECT did FROM med_people)) AND did NOT IN ${EN_COURS} ${MAJ}`;
+
+// juste après l'arrivée des photos (version 3 des tables) : les officiers qui ont déjà fait quelque chose, un par un, sans attendre leur tour dans la
+// liste ; puis, à chaque lecture, une photo demandée à Discord pour rien, pour savoir qu'il les donne au Worker : rend sa réponse (/ping, cdn)
+async function photos(env, run, lire, now) {
+  const d = db(env), L = [];
+  for (const { did } of lire ? await all(d.prepare(`SELECT did FROM med_people WHERE here = 1 AND pid IN (SELECT who FROM med_log UNION SELECT who FROM prom_log UNION SELECT who FROM med_props
+      UNION SELECT who FROM prom_props) ORDER BY rank LIMIT 20`)) : []) {
+    const r = /^\d+$/.test(did) ? await dc(env, run, 'GET', `/guilds/${GUILD}/members/${did}`) : {};
+    if (r.ok) L.push(depuis(await r.json()));
+  }
+  if (L.length) await personnes(env, L, now);
+  const p = await d.prepare("SELECT did, av FROM med_people WHERE here = 1 AND av <> '' ORDER BY rank LIMIT 1").first();
+  if (!p) return 0;
+  run.n++;
+  const r = await fetch(adresse(env, p));
+  if (r.body) await r.body.cancel().catch(() => null);
+  return r.status;
+}
 
 // un pas par passage du Cron : les grades (noms et couleurs), puis une page de membres ; à la fin, ceux qui ont quitté le serveur ; rend true
 // s'il a fait quelque chose
@@ -295,10 +336,11 @@ export async function membresCron(env, run, now) {
   }
   const texte = await r.text();
   if (debut) {
+    const cdn = await photos(env, run, st.officiers, now).catch(e => { console.warn('photos Discord : ' + e); return 0; });
     await d.batch([
       d.prepare(`INSERT INTO meta (k, v, at) SELECT '${RANGS}', (SELECT json_group_array(json_array(n, c)) FROM (SELECT IFNULL(r.value ->> '$.name', '') AS n, IFNULL(r.value ->> '$.color', 0) AS c
         FROM json_each(?2) i LEFT JOIN json_each(?1) r ON r.value ->> '$.id' = i.value ORDER BY i.key)), ?3 WHERE true ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at`).bind(texte, ids, now),
-      garde({ debut: now, apres: '0', at: st.at || 0, n: 0 })]);
+      garde({ debut: now, apres: '0', at: st.at || 0, n: 0, cdn })]);
     return true;
   }
   const [, , , , w, , q] = await d.batch([
@@ -311,18 +353,18 @@ export async function membresCron(env, run, now) {
   let change = w.meta.changes;
   const { n, dernier } = q.results[0], tot = (st.n || 0) + n, fini = n < PAGE;
   if (fini) change += (await d.prepare('UPDATE med_people SET here = 0 WHERE here = 1 AND seen < ?').bind(st.debut).run()).meta.changes;
-  await d.batch([garde(fini ? { next: now + CYCLE, at: now, n: tot } : { ...st, apres: String(dernier), n: tot }), ...(change ? [bump(env, now)] : [])]);
+  await d.batch([garde(fini ? { next: now + CYCLE, at: now, n: tot, cdn: st.cdn } : { ...st, apres: String(dernier), n: tot }), ...(change ? [bump(env, now)] : [])]);
   return true;
 }
 
-// état visible dans /ping : nombre de fiches et de médailles, dernière lecture du serveur
+// état visible dans /ping : nombre de fiches, de médailles et de photos, dernière lecture du serveur, dernière réponse de Discord pour une photo (cdn)
 export async function medInfo(env) {
   try {
     const d = db(env), m = await metaGet(env, ['med:tables', SYNC, WIKI]);
     if (!m['med:tables']) return null;
-    const r = await d.prepare("SELECT (SELECT COUNT(*) FROM med_people) AS p, (SELECT COUNT(*) FROM med_given WHERE off = 0) AS g, (SELECT COUNT(*) FROM med_props WHERE state = 'wait') AS w").first();
+    const r = await d.prepare("SELECT (SELECT COUNT(*) FROM med_people) AS p, (SELECT COUNT(*) FROM med_given WHERE off = 0) AS g, (SELECT COUNT(*) FROM med_props WHERE state = 'wait') AS w, (SELECT COUNT(*) FROM med_people WHERE av <> '') AS f").first();
     const s = obj((m[SYNC] || {}).v);
-    return { people: r.p, given: r.g, waiting: r.w, wiki: !!m[WIKI], members: s.n || 0, at: s.at || 0, err: s.err || 0 };
+    return { people: r.p, given: r.g, waiting: r.w, wiki: !!m[WIKI], members: s.n || 0, at: s.at || 0, err: s.err || 0, photos: r.f, cdn: s.cdn || 0 };
   } catch (e) { return { err: String(e.message).slice(0, 120) }; }
 }
 

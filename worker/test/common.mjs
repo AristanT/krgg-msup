@@ -45,6 +45,27 @@ export function warApi(url) {
   ] };
 }
 
+// commandes du serveur Discord simulées (commandes.js), avec les refus de Discord : nom ou longueur interdits, et nom (traduit ou non) déjà pris au même
+// étage ; traductions rendues seulement à la demande (with_localizations), champs vides à null. Rend [code, réponse]
+export function commandesDiscord(L = []) {
+  const NOM = /^[-_\p{Ll}\p{Lo}\p{N}]{1,32}$/u, non = m => { throw new Error(m); };
+  const etage = l => {
+    const noms = l.map(x => x.name), langues = new Set(l.flatMap(x => Object.keys(x.name_localizations || {}))); if (l.length > 25 || new Set(noms).size < noms.length) non('doublon');
+    for (const g of langues) { const t = l.map(x => (x.name_localizations || {})[g]).filter(Boolean); if (new Set(t).size < t.length || l.some(x => { const v = (x.name_localizations || {})[g]; return v && v !== x.name && noms.includes(v); })) non('nom traduit déjà pris : ' + g); }
+    l.forEach(x => { for (const n of [x.name, ...Object.values(x.name_localizations || {})]) if (!NOM.test(n)) non('nom ' + n); for (const d of [x.description, ...Object.values(x.description_localizations || {})]) if (!d || d.length > 100) non('description ' + d);
+      for (const c of x.choices || []) for (const n of [c.name, ...Object.values(c.name_localizations || {})]) if (!n || n.length > 100) non('choix ' + n); const o = x.options || []; if (o.findIndex(y => !y.required) >= 0 && o.slice(o.findIndex(y => !y.required)).some(y => y.required)) non('option obligatoire après une facultative'); etage(o); });
+  };
+  const rendu = (x, tr) => ({ ...x, name_localizations: tr ? x.name_localizations || null : undefined, description_localizations: tr ? x.description_localizations || null : undefined, ...(x.options ? { options: x.options.map(o => rendu(o, tr)) } : {}) });
+  return { L, rep(m, url, body) {
+    const id = (/\/commands\/(\w+)$/.exec(url.split('?')[0]) || [])[1], tr = /with_localizations=true/.test(url);
+    if (m === 'GET') return [200, L.map(x => rendu(x, tr))];
+    const k = id ? L.findIndex(x => x.id === id) : L.findIndex(x => x.name === body.name); if (id && k < 0) return [404, { code: 10063 }];
+    const x = JSON.parse(JSON.stringify({ default_member_permissions: null, ...(id ? L[k] : {}), ...body, id: k < 0 ? 'c' + (L.length + 1) : L[k].id }));
+    try { etage([...L.filter((y, j) => j !== k), x]); } catch (e) { return [400, { code: 50035, message: e.message }]; }
+    if (k < 0) L.push(x); else L[k] = x; return [k < 0 ? 201 : 200, rendu(x, true)];
+  } };
+}
+
 // réseau du script Google simulé (UrlFetchApp) ; pushes vers le Worker gardés dans S.pushes
 export function fetchSync(url, o, S) {
   if (url === SITE + 'data/map.json') return { code: 200, body: MAP };

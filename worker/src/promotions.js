@@ -29,7 +29,7 @@ import { NO_RANK, MAX_REASON, MAX_TO, clean } from '../../js/medcalc.js';
 import { E, raw, str, obj, newId } from './util.js';
 import { db, all, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, APP, dc, lock, unlock, runOf } from './salon.js';
-import { RANK_IDS, VER, OUVERT, didOf, rankOf, bump, moi, entier, signe } from './medailles.js';
+import { RANK_IDS, VER, OUVERT, CLE, didOf, rankOf, bump, moi, entier, signe } from './medailles.js';
 import { guerre } from './salon-med.js';
 
 const GRADES = RANK_IDS.slice(TOP);                    // rôles que le bot donne ou retire
@@ -58,7 +58,7 @@ const public_ = o => ({ ok: !!o.ok, roles: !!o.roles, noms: !!o.noms, haut: !!o.
 /* ---------- lecture ---------- */
 // fabriquée en JSON par la base, rendue telle quelle (10 ms de calcul par requête, offre gratuite)
 const LU = {
-  gens: `SELECT json_group_array(json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL(g.m, ''), IFNULL(h.at, 0))) AS j FROM med_people p
+  gens: `SELECT json_group_array(json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL(g.m, ''), IFNULL(h.at, 0), ${CLE})) AS j FROM med_people p
     LEFT JOIN (SELECT pid, group_concat(m, ' ') AS m FROM med_given WHERE off = 0 GROUP BY pid) g ON g.pid = p.pid
     LEFT JOIN (SELECT pid, b, MAX(hid) AS hid, at FROM prom_hist WHERE off = 0 GROUP BY pid) h ON h.pid = p.pid AND h.b = p.rank`,
   props: `SELECT json_group_array(json_array(id, pid, r, reason, who, at, src, state, war, dby)) AS j FROM prom_props WHERE ${OUVERT}`,
@@ -78,7 +78,7 @@ async function liste(env, c, p, now) {
 async function mienne(env, c) {
   const d = db(env), did = didOf(c.u.email);
   const [p, h, t] = await d.batch([
-    d.prepare(`SELECT json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL((SELECT group_concat(g.m, ' ') FROM med_given g WHERE g.pid = p.pid AND g.off = 0), '')) AS j FROM med_people p WHERE p.did = ?`).bind(did),
+    d.prepare(`SELECT json_array(p.pid, p.name, p.rank, p.joined, p.here, IFNULL((SELECT group_concat(g.m, ' ') FROM med_given g WHERE g.pid = p.pid AND g.off = 0), ''), 0, ${CLE}) AS j FROM med_people p WHERE p.did = ?`).bind(did),
     d.prepare(`SELECT json_group_array(json_array(a, b, at, war)) AS j FROM (SELECT h.* FROM prom_hist h JOIN med_people p ON p.pid = h.pid WHERE p.did = ? AND h.off = 0 ORDER BY h.hid DESC)`).bind(did),
     d.prepare(LU.t0)]);
   return raw(`{"p":${(p.results || []).length ? J(p) : 'null'},"h":${J(h)},"t0":${J(t)}}`);

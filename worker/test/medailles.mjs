@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { d1 } from './d1.mjs';
-import { USERS, ROOT, KEY, SITE } from './common.mjs';
+import { USERS, ROOT, KEY, SITE, commandesDiscord } from './common.mjs';
 
 const worker = (await import('../src/index.js')).default;
 const { schema } = await import('../src/db.js');
@@ -17,7 +17,7 @@ const { RANK_IDS } = await import('../src/medailles.js');
 const { parties, tableau } = await import('../src/salon-med.js');
 const C = await import('../../js/medcalc.js');
 const MED = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/medailles.json'), 'utf8'));
-const API = 'http://discord.test/api/v10', GW = 'http://gateway.test/', APP = '1580670637133795526', GUILD = '815567975603109909', MIN = 6e4, H = 36e5, J = 864e5;
+const API = 'http://discord.test/api/v10', GW = 'http://gateway.test/', CDN = 'http://photos.test', APP = '1580670637133795526', GUILD = '815567975603109909', MIN = 6e4, H = 36e5, J = 864e5;
 let ok = 0;
 const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
 let T = Date.parse('2026-12-31T20:00:00Z');
@@ -25,7 +25,7 @@ Date.now = () => T;
 const muet = console.error; console.error = () => {}; console.warn = () => {};   // pannes voulues
 
 /* ---------- Discord simulé ---------- */
-const DS = { calls: [], msgs: new Map(), emo: [], next: 7000, down: {}, membres: [], roles: [], voix: null, hooks: [], corps: [] };
+const DS = { calls: [], msgs: new Map(), emo: [], next: 7000, down: {}, membres: [], roles: [], voix: null, hooks: [], corps: [], cmd: commandesDiscord() };
 const res = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const G9 = ['Foxhole GM ⁂', 'Officer FOX ✬', 'Adjudant-chef ≣', 'Adjudant ∷', 'Sergent-chef ≡', 'Sergent ⊟', 'Caporal-chef ◉', 'Caporal ◎', '1er classe ⊙'];
 DS.roles = [{ id: GUILD, name: '@everyone', color: 0, permissions: '3072' }, { id: '11', name: 'bot', color: 0, permissions: '0' }, ...RANK_IDS.map((id, k) => ({ id, name: G9[k], color: 1000 + k, permissions: '0' }))];
@@ -50,15 +50,18 @@ globalThis.fetch = async (url, init = {}) => {
   url = String(url); const m = init.method || 'GET', body = init.body ? JSON.parse(init.body) : null;
   if (url === GW) { assert.equal(init.headers.Upgrade, 'websocket'); DS.calls.push('WS'); return { status: 101, webSocket: new FauxWs() }; }
   if (url.startsWith(SITE)) { DS.calls.push('SITE ' + m + ' ' + url.slice(SITE.length)); if (DS.pas) return new Response('', { status: 404 }); const f = path.join(ROOT, url.slice(SITE.length).replace(/\?.*$/, '')); return fs.existsSync(f) ? new Response(new Uint8Array(fs.readFileSync(f))) : new Response('', { status: 404 }); }
+  if (url.startsWith(CDN)) { DS.calls.push('CDN ' + url.slice(CDN.length)); return DS.cdn ? DS.cdn() : new Response('RIFF', { headers: { 'Content-Type': 'image/webp' } }); }
   assert.ok(url.startsWith(API), 'adresse inattendue : ' + url);
   const full = url.slice(API.length), p = full.replace(/\?.*$/, ''); DS.calls.push(m + ' ' + full);
   if (p.startsWith('/webhooks/')) { DS.hooks.push([m, p.endsWith('@original') ? 'original' : 'suite', body]); return res({ id: '1' }); }
   assert.equal(init.headers.Authorization, 'Bot jeton-du-bot');
   if (p === `/applications/${APP}/emojis`) { if (m === 'GET') return res({ items: DS.emo }); const e = { name: body.name, id: String(DS.next++), animated: false }; DS.emo.push(e); return res(e, 201); }
+  if (p.startsWith(`/applications/${APP}/guilds/${GUILD}/commands`)) { const [c, x] = DS.cmd.rep(m, full, body); return res(x, c); }
   if (p === `/guilds/${GUILD}/members/${APP}`) return res({ roles: ['11'] });
   if (p === `/guilds/${GUILD}/roles`) return res(DS.roles);
   if (p === `/guilds/${GUILD}/channels`) return res(DS.salons);
   if (p === `/guilds/${GUILD}/members`) { if (down('membres')) return res({ message: 'Missing Access' }, 403); const q = new URLSearchParams(full.split('?')[1]), a = BigInt(q.get('after')), l = Number(q.get('limit')); return res(DS.membres.filter(x => BigInt(x.user.id) > a).slice(0, l)); }
+  const g = new RegExp(`^/guilds/${GUILD}/members/(\\d+)$`).exec(p); if (g) { const x = DS.membres.find(y => y.user.id === g[1]); return x ? res(x) : res({ message: 'Unknown Member' }, 404); }
   const c = /^\/channels\/(\d+)(?:\/messages(?:\/(\d+))?)?$/.exec(p); assert.ok(c, 'route inattendue : ' + p);
   if (m === 'GET') return res(DS.salons.find(x => x.id === c[1]) || {});
   DS.corps.push([m, body]);
@@ -74,7 +77,7 @@ const wrapSt = st => ({ sql: st.sql, args: st.args, _st: st, bind: (...a) => wra
 const DB = { prepare: q => wrapSt(RAW.prepare(q)), batch: async l => { Q.n++; l.forEach(s => vu(s.sql)); return RAW.batch(l.map(s => s._st)); } };
 const paire = () => crypto.generateKeyPairSync('ed25519'), pub = k => k.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
 const WK = paire(), DK = paire();
-const env = { DB, LOGI_KEY: KEY, DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: pub(DK), DISCORD_API: API, DISCORD_GATEWAY: GW, MEDAILLES: 'oui', MED_KEY: pub(WK) };
+const env = { DB, LOGI_KEY: KEY, DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: pub(DK), DISCORD_API: API, DISCORD_GATEWAY: GW, DISCORD_CDN: CDN, MEDAILLES: 'oui', MED_KEY: pub(WK) };
 await schema(env);
 const sql = async (q, ...a) => (await RAW.prepare(q).bind(...a).all()).results;
 await sql("INSERT INTO meta (k, v, at) VALUES ('users', ?, 0)", JSON.stringify(Object.values(USERS).map(([, k, n, r]) => [k, n, r])));
@@ -211,6 +214,38 @@ let p = (await ping()).salon.med; assert.equal(p.members, DS.membres.length); as
 const v1 = l.v; for (let k = 0; k < 4; k++) await cron(); assert.equal((await va('ari', 'medList')).v, v1); await cron(360); for (let k = 0; k < 9; k++) await cron(); assert.equal((await va('ari', 'medList')).v, v1, 'relecture sans changement : même version');
 step('membres du serveur : grades, pseudos, arrivée la plus ancienne, partis ; robots et autres jeux ignorés ; relus toutes les 6 h, version changée seulement si besoin');
 await cron(400); DS.down.membres = 1; for (let k = 0; k < 6; k++) await cron(); p = (await ping()).salon.med; assert.equal(p.err, 403); assert.ok(p.at); await cron(70); for (let k = 0; k < 8; k++) await cron(); assert.equal((await ping()).salon.med.err, 0); step('option du bot coupée : signalé dans /ping, nouvel essai une heure après');
+
+/* ---------- 8 bis) photos de profil ---------- */
+// base déjà en ligne (tables version 2, sans photo) : colonne ajoutée, serveur relu tout de suite, les officiers qui ont fait quelque chose d'abord ;
+// une ancienne instance qui remet la version 2 ne casse rien
+{ const neuf = async () => (await import('../src/db.js?v=' + Math.random())).schemaMed(env), meta = async k => ((await sql('SELECT v FROM meta WHERE k = ?', k))[0] || {}).v, av = async n => ((await sql('SELECT av FROM med_people WHERE did = ?', n))[0] || {}).av;
+  const ari = USERS.ari[1].slice(2), h = c => c.repeat(16), pose = (n, o) => { const x = DS.membres.find(y => y.user.id === n); x.avatar = o.g || null; x.user.avatar = o.u || null; };
+  pose(ari, { u: h('d4') }); pose(did(1), { u: h('a1') }); pose(did(2), { g: 'a_' + h('b2'), u: h('c3') });
+  await sql('ALTER TABLE med_people DROP COLUMN av'); await sql("UPDATE meta SET v = '2' WHERE k = 'med:tables'"); await neuf(); assert.deepEqual([await meta('med:tables'), await meta('med:sync')], ['3', '{"at":1,"officiers":1}']); assert.equal(await av(ari), '');
+  await sql("UPDATE meta SET v = '2' WHERE k = 'med:tables'"); await neuf(); assert.equal(await meta('med:tables'), '3');
+  await cron(); if (!DS.calls.some(c => c.endsWith('/roles'))) await cron(); assert.ok(DS.calls.includes(`GET /guilds/${GUILD}/members/${ari}`)); assert.ok(DS.calls.includes(`CDN /avatars/${ari}/${h('d4')}.webp?size=128`)); assert.deepEqual([await av(ari), await av(did(1))], ['u' + h('d4'), '']);
+  for (let k = 0; k < 9; k++) await cron(); assert.deepEqual([await av(did(1)), await av(did(2)), await av(did(6))], ['u' + h('a1'), 'ga_' + h('b2'), '']); p = (await ping()).salon.med; assert.deepEqual([p.photos, p.cdn, p.members], [3, 200, DS.membres.length]);
+  // le site : une clé, jamais l'identifiant ; image rendue telle quelle ; mauvaise clé, autre personne, sans photo, Discord en panne : 404
+  l = await va('ari', 'medList'); const Q = n => l.people.find(x => x[1].includes(n)), voir = async (pid, c) => { DS.calls = []; return worker.fetch(new Request(`http://krgg-api.test/photo/${pid}-${c}.webp`), env); };
+  assert.deepEqual([Q('◎ Mira')[6], Q('Dunmore')[6], Q("O'Neil")[6], (await va('ari', 'medMine')).p[6]], ['a1a1a1a1a1', 'b2b2b2b2b2', '', 'd4d4d4d4d4']);
+  let im = await voir(N.Dunmore, 'b2b2b2b2b2'); assert.equal(im.status, 200); assert.deepEqual(['content-type', 'cache-control'].map(k => im.headers.get(k)), ['image/webp', 'public, max-age=31536000, immutable']); assert.equal(await im.text(), 'RIFF'); assert.deepEqual(DS.calls, [`CDN /guilds/${GUILD}/users/${did(2)}/avatars/a_${h('b2')}.webp?size=128`]);
+  for (const [a, c] of [[N.Dunmore, 'a1a1a1a1a1'], [N.Mira, 'b2b2b2b2b2'], [99999, 'a1a1a1a1a1'], [Q("O'Neil")[0], ''], [N.Mira, '1a1a1a1a1a1']]) { assert.equal((await voir(a, c)).status, 404); assert.deepEqual(DS.calls, []); }
+  for (const f of [() => new Response('non', { status: 404 }), () => new Response('<p>', { headers: { 'Content-Type': 'text/html' } }), () => { throw new Error('coupé'); }]) { DS.cdn = f; assert.equal((await voir(N.Mira, 'a1a1a1a1a1')).status, 404); } DS.cdn = null;
+  step('photos de profil : colonne ajoutée à la base en ligne, officiers d’abord, photo du serveur avant celle du compte ; image par une clé, jamais un identifiant Discord'); }
+
+/* ---------- 8 ter) commandes du serveur ---------- */
+// celles du relais 6 (noms anglais seulement traduits) : corrigées sur place ; les anglaises ajoutées, avec le droit des officiers ; celles du relais jamais touchées
+{ const { COMMANDES } = await import('../src/commandes.js'), tr = (en, zh) => ({ 'en-US': en, 'en-GB': en, 'zh-CN': zh }), L = DS.cmd.L, de = n => L.find(x => x.name === n), noms = l => l.map(x => x.name), cmdCalls = () => DS.calls.filter(c => c.includes('/commands')).map(c => c.replace(/^(\w+) .*\/commands/, '$1 ')), refaire = async () => { await sql("UPDATE meta SET v = json_set(v, '$.next', 0) WHERE k = 'med:cmd'"); let c = []; for (let k = 0; k < 2; k++) { await cron(); c.push(...cmdCalls()); } return c; };
+  assert.deepEqual(noms(L), noms(COMMANDES)); assert.equal(de('setmedals').default_member_permissions, '0'); assert.equal((await ping()).salon.med.cmd.cachee, true);   // serveur vide : toutes ajoutées, personne ne voit celles des officiers
+  const vieille = (id, name, en, zh, o = {}) => ({ id, type: 1, name, name_localizations: tr(en, zh), description: 'x', default_member_permissions: '8192', ...o }), stock = { id: 'r1', type: 1, name: 'stock', description: 'État', default_member_permissions: '0' };
+  L.splice(0, 99, stock, vieille('v1', 'médailles', 'medals', '勋章', { default_member_permissions: null }), vieille('v2', 'setmédailles', 'setmedals', '提名勋章', { options: [{ type: 1, name: 'joueur', name_localizations: tr('player', '玩家'), description: 'x' }] }), vieille('v3', 'setpromotion', 'setpromotion', '提名晋升')); const avant = JSON.stringify(stock);
+  let c = await refaire(); assert.deepEqual(c, ['GET ?with_localizations=true', 'PATCH /v1', 'POST ', 'PATCH /v2', 'POST ', 'PATCH /v3']); assert.deepEqual(noms(L), ['stock', 'médailles', 'setmédailles', 'setpromotion', 'medals', 'setmedals']); assert.equal(JSON.stringify(L[0]), avant);
+  assert.deepEqual(['setmédailles', 'setpromotion', 'setmedals', 'medals', 'médailles'].map(n => de(n).default_member_permissions), ['8192', '8192', '8192', null, null]); assert.deepEqual(noms(de('setpromotion').options), ['joueur', 'vocal', 'player', 'voice']); assert.deepEqual(noms(de('setmedals').options.find(o => o.name === 'player').options), ['player', 'medal', 'reason']); assert.deepEqual(de('setmédailles').name_localizations, { 'zh-CN': '提名勋章' });
+  assert.deepEqual(await refaire(), ['GET ?with_localizations=true']); let p = (await ping()).salon.med.cmd; assert.deepEqual([p.ok, p.err, p.cachee], [true, '', false]);   // rien à changer : une seule lecture
+  L.splice(0, 99, ...L.filter(x => !/medals/.test(x.name))); assert.deepEqual(await refaire(), ['GET ?with_localizations=true', 'POST ', 'POST ']);   // botSetup() relancé : elles reviennent
+  const rep = DS.cmd.rep; DS.cmd.rep = (m, u, b) => m === 'GET' ? rep(m, u, b) : [400, { code: 50035, message: 'refusée' }]; L.pop(); await refaire(); p = (await ping()).salon.med.cmd; assert.equal(p.ok, false); assert.match(p.err, /^\/setmedals 400/); DS.cmd.rep = rep; await cron(60); await cron(); assert.ok((await ping()).salon.med.cmd.ok); assert.equal(L.length, 6);
+  DS.cmd.rep = () => [403, { message: 'Missing Access' }]; await refaire(); assert.equal((await ping()).salon.med.cmd.err, 'liste 403'); DS.cmd.rep = rep; await refaire();
+  step('commandes du serveur : ajoutées et corrigées par le bot, droit des officiers repris, noms acceptés par Discord, celles du relais jamais touchées ; refus visible dans /ping, nouvel essai une heure après'); }
 DS.emo = []; DS.pas = true; await sql("DELETE FROM meta WHERE k = 'dcs:emo'"); for (let k = 0; k < 3; k++) await cron(); assert.equal(DS.emo.length, 0); DS.pas = false; for (let k = 0; k < 12; k++) await cron(); assert.equal(DS.emo.filter(x => x.name.startsWith('k_med_')).length, 45); assert.equal((await ping()).salon.med.emojis, '45/45'); assert.ok(DS.emo.every(x => /^k_(med|gr)_[a-z0-9]{2,26}$/.test(x.name)));
 for (const m of MED.m) assert.ok(fs.existsSync(path.join(ROOT, `img/medailles/${m.id}.webp`)), m.id); step('45 icônes créées sur le bot, seulement une fois le site publié');
 
@@ -222,7 +257,7 @@ async function dc(i, qui = {}) {
   T += 1000; const q = await post('/discord', body, { 'X-Signature-Ed25519': crypto.sign(null, Buffer.from(stamp + body), DK.privateKey).toString('hex'), 'X-Signature-Timestamp': stamp }); const x = await q.text();
   msg = DS.hooks.filter(h => h[1] === 'original').map(h => h[2]).pop(); return { status: q.status, x, t: msg ? JSON.stringify(msg) : '' };
 }
-const OFF = { user: { id: '1001', username: 'kae', global_name: 'Kaelen' }, nick: '✬ Kaelen', roles: ['816614320217260072'] };
+const OFF = { user: { id: '1001', username: 'kae', global_name: 'Kaelen', avatar: 'e5'.repeat(16) }, nick: '✬ Kaelen', roles: ['816614320217260072'] };
 const cmd = (name, options) => ({ type: 2, data: { name, options, resolved: { users: { [did(2)]: { id: did(2), username: 'dun', global_name: 'Dunmore' }, [did(4)]: { id: did(4), username: 'bob', bot: true } }, members: { [did(2)]: { nick: '⊙ Dunmore', roles: [RANK_IDS[8]], joined_at: '2024-05-01T10:00:00Z' }, [did(4)]: { roles: [] } } } } });
 const clic = (custom_id, data = {}) => ({ type: 3, data: { custom_id, component_type: 2, ...data }, message: { flags: 64 } }), bout = k => msg.components[0].components.flatMap(c => c.components || []).find(b => (b.custom_id || '').startsWith(k));
 let d = await dc(cmd('médailles')); assert.equal(d.status, 200); assert.match(d.t, /Tes médailles/); assert.match(d.t, /-# 5 médailles · dans le régiment depuis le <t:\d+:D>/); assert.match(d.t, /Combattant ×2/); assert.match(d.t, /3 ans|Service/); assert.match(d.t, /\/med\/1-[0-9a-f]+\.jpg/); assert.ok(bout('sku:md:pub'));
@@ -236,7 +271,7 @@ let c = await sug(''); assert.equal(c.type, 8); assert.equal(c.data.choices.leng
 assert.deepEqual((await sug('tank')).data.choices.map(x => x.value), ['tankiste']); assert.ok((await sug('médic')).data.choices.some(x => x.value === 'medic')); assert.ok((await sug('MEDIC')).data.choices.some(x => x.value === 'medic')); assert.equal((await sug('a', { roles: [RANK_IDS[4]] })).data.choices.length, 0); assert.equal((await sug('fighter', OFF, { locale: 'en-US' })).data.choices[0].value, 'combattant');
 const jou = (m, uid = did(2), why) => cmd('setmédailles', [{ name: 'joueur', type: 1, options: [{ name: 'joueur', type: 6, value: uid }, { name: 'médaille', type: 3, value: m }, ...(why ? [{ name: 'raison', type: 3, value: why }] : [])] }]);
 d = await dc(jou('fieldcanon')); assert.match(d.t, /réservée aux officiers/); assert.equal((await P()).length, 0);
-d = await dc(jou('fieldcanon', did(2), 'Au canon à chaque défense'), OFF); assert.match(d.t, /Proposition ajoutée/); assert.match(d.t, new RegExp(`pour <@${did(2)}>`)); assert.match(d.t, /« Au canon à chaque défense »/); l = await P(); assert.deepEqual(l.map(x => [x[1], x[2], x[4], x[6]]), [[N.Dunmore, 'fieldcanon', kae, 'discord']]);
+d = await dc(jou('fieldcanon', did(2), 'Au canon à chaque défense'), OFF); assert.match(d.t, /Proposition ajoutée/); assert.match(d.t, new RegExp(`pour <@${did(2)}>`)); assert.match(d.t, /« Au canon à chaque défense »/); l = await P(); assert.deepEqual(l.map(x => [x[1], x[2], x[4], x[6]]), [[N.Dunmore, 'fieldcanon', kae, 'discord']]); assert.equal((await va('ari', 'medList')).people.find(x => x[0] === kae)[6], 'e5e5e5e5e5');
 const an = bout('sku:md:off').custom_id; d = await dc(clic(an), OFF); assert.match(d.t, /Proposition annulée/); assert.equal((await P()).length, 0); d = await dc(clic(bout('sku:md:on').custom_id), OFF); assert.match(d.t, /Proposition ajoutée/); assert.equal((await P()).length, 1); d = await dc(clic(an)); assert.match(d.t, /réservée aux officiers/); assert.equal((await P()).length, 1);
 d = await dc(jou('Field Canon'), OFF); assert.match(d.t, /déjà proposée/); assert.ok(!bout('sku:md:off')); d = await dc(jou('combattant'), OFF); assert.match(d.t, /Déjà obtenue par Dunmore/); d = await dc(jou('xyz'), OFF); assert.match(d.t, /introuvable/); d = await dc(jou('medic', did(4)), OFF); assert.match(d.t, /bot ne reçoit pas/);
 await vote([[N.Dunmore, 'fieldcanon']], 'yes'); d = await dc(clic(an), OFF); assert.match(d.t, /Trop tard/); assert.equal((await P()).length, 2); step('/setmédailles joueur : suggestions, proposition, déjà obtenue, annuler, remettre, trop tard après la réunion, officiers seulement');
@@ -258,10 +293,30 @@ const foule = Array.from({ length: 70 }, (_, k) => vm(String(20000 + k), 'F' + k
 d = await dc(clic(bout('sku:md:go').custom_id), OFF); assert.match(d.t, /70 propositions ajoutées/); assert.ok(msg.components[0].components.length < 38);
 d = await dc(voc('medic'), OFF); const reste = async () => (await sql("SELECT k FROM meta WHERE k = 'med:voix' OR k LIKE 'med:v:%'")).map(x => x.k); assert.ok((await reste()).includes('med:voix')); const nv = (await reste()).length; await cron(); assert.ok(!(await reste()).includes('med:voix'), 'présents effacés par le Cron'); assert.equal((await reste()).length, nv - 1); await cron(40); assert.deepEqual(await reste(), []);
 d = await dc(clic(go), OFF); assert.match(d.t, /expiré/); step('/setmédailles vocal : présents sans robots ni l’officier, retirer, ajouter, tout remettre, proposer, annuler ; seul, hors salon, panne, 70 joueurs');
+
+/* ---------- 10 bis) même médaille proposée par plusieurs officiers ; commandes en anglais ---------- */
+{ const ZEST = { user: { id: '1002', username: 'zest', global_name: 'Zest' }, nick: '✬ Zest', roles: ['816614320217260072'] }, salon = (...ids) => { DS.voix = { voice_states: ids.map(x => vs(x, '501')), members: [...gens, vm('1002', '✬ Zest', ZEST.roles)] }; T += 30e3; };
+  await va('ari', 'medOff', { ids: (await P()).map(x => x[0]) }); assert.equal((await P()).length, 0);
+  salon('1002', did(1), did(2)); d = await dc(voc('marin'), ZEST); assert.ok(!/déjà proposé/.test(d.t)); d = await dc(clic(bout('sku:md:go').custom_id), ZEST); assert.match(d.t, /2 propositions ajoutées/); assert.ok(!/fois/.test(d.t));
+  salon('1001', did(1), did(2)); d = await dc(voc('marin'), OFF); assert.match(d.t, /\*\*Zest\*\* a déjà proposé ces 2 joueurs\.\\nTa proposition s’ajoute\./); d = await dc(voc('medic'), OFF); assert.ok(!/déjà proposé/.test(d.t));   // autre médaille : rien
+  await va('ari', 'medProp', { to: [N.Mira], m: ['marin'], reason: '' }); salon('1001', did(1), did(2), '880'); d = await dc(voc('marin', 'Débarquement'), OFF); assert.match(d.t, /\*\*Zest et Ari\*\* ont déjà proposé Mira\.\\n\*\*Zest\*\* a déjà proposé Dunmore\.\\nTa proposition s’ajoute\./);
+  d = await dc(clic(bout('sku:md:go').custom_id), OFF); assert.match(d.t, /3 propositions ajoutées/); assert.match(d.t, /\*\*Proposé 3 fois\*\*, avec Zest et Ari : Mira\\n\*\*Proposé 2 fois\*\*, avec Zest : Dunmore/); l = (await P()).filter(x => x[2] === 'marin'); assert.deepEqual([N.Mira, N.Dunmore].map(n => l.filter(x => x[1] === n).length), [3, 2]);
+  d = await dc(clic(bout('sku:md:off').custom_id), OFF); assert.match(d.t, /3 propositions annulées/); d = await dc(clic(bout('sku:md:on').custom_id), OFF); assert.match(d.t, /\*\*Proposé 3 fois\*\*, avec Zest et Ari : Mira/);
+  d = await dc(jou('marin'), ZEST); assert.match(d.t, /Tu l’as déjà proposée/); assert.match(d.t, /\*\*Proposé 2 fois\*\*, avec Kaelen"/); await guerre(144); d = await dc(jou('marin'), ZEST); assert.match(d.t, /Proposition ajoutée/); assert.ok(!/fois/.test(d.t)); await guerre(143);   // une autre guerre ne compte pas
+  step('même médaille déjà proposée par d’autres officiers : dit au lancement de la commande et sur la réponse, par joueur ; annuler, remettre ; une autre médaille ou une autre guerre ne compte pas');
+
+  d = await dc(cmd('medals')); assert.match(d.t, /Your medals/); assert.match(d.t, /in the regiment since/); assert.equal(bout('sku:md:pub').custom_id, 'sku:md:pub::en'); d = await dc(clic('sku:md:pub::en')); assert.match(JSON.stringify(DS.hooks[0][2]), /Mira’s medals/); assert.match(d.t, /Visible in the channel/);
+  const sugE = async v => JSON.parse((await dc({ type: 4, data: { name: 'setmedals', options: [{ name: 'player', type: 1, options: [{ name: 'medal', type: 3, value: v, focused: true }] }] } }, OFF)).x).data.choices; assert.equal((await sugE('fighter'))[0].value, 'combattant'); assert.ok((await sugE('')).every(x => C.canGive(MED, x.value) && !x.name.endsWith(' · Militaire')));
+  const jouE = (m, why) => cmd('setmedals', [{ name: 'player', type: 1, options: [{ name: 'player', type: 6, value: did(2) }, { name: 'medal', type: 3, value: m }, ...(why ? [{ name: 'reason', type: 3, value: why }] : [])] }]); d = await dc(jouE('marin')); assert.match(d.t, /for officers only/);
+  d = await dc(jouE('marin', 'Landing'), OFF); assert.match(d.t, /You already proposed it/); assert.match(d.t, /\*\*Proposed 2 times\*\*, with Zest/); assert.match(d.t, /“Landing”/); d = await dc(jouE('pirate'), OFF); assert.match(d.t, /Proposal added/); const off = bout('sku:md:off').custom_id; assert.match(off, /^sku:md:off:m[a-z0-9]+:en$/);
+  d = await dc(clic(off), OFF); assert.match(d.t, /Proposal undone/); d = await dc(clic(bout('sku:md:on').custom_id), OFF); assert.match(d.t, /Proposal added/); assert.match(bout('sku:md:off').custom_id, /:en$/);
+  const vocE = m => cmd('setmedals', [{ name: 'voice', type: 1, options: [{ name: 'medal', type: 3, value: m }] }]); salon('1001', did(1), did(2)); d = await dc(vocE('marin'), OFF); assert.match(d.t, /for 2 players/); assert.match(d.t, /\*\*Zest and Ari\*\* already proposed Mira\./); assert.match(d.t, /Your proposal is added\./);
+  d = await dc(clic(bout('sku:md:s0').custom_id, { component_type: 5, values: [did(2)], resolved: { users: {}, members: {} } }), OFF); assert.match(d.t, /for 1 player\b/); d = await dc(clic(bout('sku:md:all').custom_id), OFF); assert.match(d.t, /Remove those who should not get it/); d = await dc(vocE('tankiste'), OFF); d = await dc(clic(bout('sku:md:go').custom_id), OFF); assert.match(d.t, /2 proposals added/);
+  assert.equal((await va('ari', 'medLog')).l[0][7], 'discord'); step('/medals, /setmedals player et voice : réponses et boutons en anglais, suggestions en anglais, mêmes règles'); }
 assert.deepEqual(tableau('{"a":{"members":[1]},"members":[{"user":{"id":"1"},"n":"]\\"["}]}', 'members', x => !!x[0].user), [{ user: { id: '1' }, n: ']"[' }]); assert.deepEqual(tableau('{}', 'members', () => true), []);
 
 /* ---------- 11) refus et secrets ---------- */
 { const body = JSON.stringify({ type: 2, application_id: APP, guild_id: GUILD, data: { name: 'médailles' } }); assert.equal((await post('/discord', body, { 'X-Signature-Ed25519': '00'.repeat(64), 'X-Signature-Timestamp': String(Math.floor(T / 1000)) })).status, 401); }
-assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 18);
+assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 19);
 step('signature, autre serveur, autre commande : refusés ; rien de secret dans /ping');
 console.error = muet; console.log(`${ok} étapes bonnes`);

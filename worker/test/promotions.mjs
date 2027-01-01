@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { d1 } from './d1.mjs';
-import { USERS, ROOT, KEY, SITE } from './common.mjs';
+import { USERS, ROOT, KEY, SITE, commandesDiscord } from './common.mjs';
 
 const worker = (await import('../src/index.js')).default;
 const { schema } = await import('../src/db.js');
@@ -26,7 +26,7 @@ Date.now = () => T;
 const muet = console.error; console.error = (...a) => { if (process.env.BRUIT) muet(...a); }; console.warn = () => {};   // pannes voulues
 
 /* ---------- Discord simulé ---------- */
-const DS = { calls: [], msgs: new Map(), emo: [], next: 7000, down: {}, gens: new Map(), roles: [], voix: null, hooks: [], raisons: [], bot: ['11'], strict: false, tard: null };
+const DS = { calls: [], msgs: new Map(), emo: [], next: 7000, down: {}, gens: new Map(), roles: [], voix: null, hooks: [], raisons: [], bot: ['11'], strict: false, tard: null, cmd: commandesDiscord() };
 const res = (body, status = 200, h = {}) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...h } });
 DS.roles = [{ id: GUILD, name: '@everyone', position: 0, permissions: '3072' }, { id: '5', name: 'Autre jeu', position: 2, permissions: '0' }, { id: '11', name: 'bot', position: 4, permissions: '0' },
   { id: '77', name: 'KRGG HOME', position: 20, permissions: String((1 << 28) + (1 << 27)) }, { id: '55', name: 'Colonel', position: 24, permissions: '0' },
@@ -64,11 +64,13 @@ globalThis.fetch = async (url, init = {}) => {
   url = String(url); const m = init.method || 'GET', body = init.body ? JSON.parse(init.body) : null;
   if (url === GW) { DS.calls.push('WS'); return { status: 101, webSocket: new FauxWs() }; }
   if (url.startsWith(SITE)) { DS.calls.push('SITE ' + m + ' ' + url.slice(SITE.length)); const f = path.join(ROOT, url.slice(SITE.length).replace(/\?.*$/, '')); return fs.existsSync(f) ? new Response(new Uint8Array(fs.readFileSync(f))) : new Response('', { status: 404 }); }
+  if (url.startsWith('http://photos.test/')) { DS.calls.push('CDN'); return new Response('RIFF', { headers: { 'Content-Type': 'image/webp' } }); }
   assert.ok(url.startsWith(API), 'adresse inattendue : ' + url);
   const full = url.slice(API.length), p = full.replace(/\?.*$/, ''); DS.calls.push(m + ' ' + full);
   if (p.startsWith('/webhooks/')) { DS.hooks.push([m, p.endsWith('@original') ? 'original' : 'suite', body]); return res({ id: '1' }); }
   assert.equal(init.headers.Authorization, 'Bot jeton-du-bot');
   if (p === `/applications/${APP}/emojis`) { if (m === 'GET') return res({ items: DS.emo }); const e = { name: body.name, id: String(DS.next++), animated: false }; DS.emo.push(e); return res(e, 201); }
+  if (p.startsWith(`/applications/${APP}/guilds/${GUILD}/commands`)) { const [c, x] = DS.cmd.rep(m, full, body); return res(x, c); }
   if (p === `/guilds/${GUILD}/members/${APP}`) return res({ roles: DS.bot });
   if (p === `/guilds/${GUILD}/roles`) return down('roles') ? res({ message: 'panne' }, 500) : res(DS.roles);
   if (p === `/guilds/${GUILD}/channels`) return res(DS.salons);
@@ -88,7 +90,7 @@ const vu = sql => { if (Q.casse && sql.includes(Q.casse)) throw new Error('D1 en
 const wrapSt = st => ({ sql: st.sql, args: st.args, _st: st, bind: (...a) => wrapSt(st.bind(...a)), all: async () => (Q.n++, vu(st.sql), st.all()), run: async () => (Q.n++, vu(st.sql), st.run()), first: async c => (Q.n++, vu(st.sql), st.first(c)) });
 const DB = { prepare: q => wrapSt(RAW.prepare(q)), batch: async l => { Q.n++; l.forEach(s => vu(s.sql)); return RAW.batch(l.map(s => s._st)); } };
 const paire = () => crypto.generateKeyPairSync('ed25519'), pub = k => k.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
-const DK = paire(), env = { DB, LOGI_KEY: KEY, DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: pub(DK), DISCORD_API: API, DISCORD_GATEWAY: GW, MEDAILLES: 'oui' };
+const DK = paire(), env = { DB, LOGI_KEY: KEY, DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: pub(DK), DISCORD_API: API, DISCORD_GATEWAY: GW, DISCORD_CDN: 'http://photos.test', MEDAILLES: 'oui' };
 await schema(env);
 const sql = async (q, ...a) => (await RAW.prepare(q).bind(...a).all()).results;
 await sql("INSERT INTO meta (k, v, at) VALUES ('users', ?, 0)", JSON.stringify(Object.values(USERS).map(([, k, n, r]) => [k, n, r])));
@@ -121,16 +123,16 @@ const did = n => '90000' + String(n).padStart(4, '0'), cle = q => USERS[q][1].sl
 const gens = (id, nom, roles, o = {}) => DS.gens.set(id, { user: { id, username: 'u' + id.slice(-4), global_name: null, ...o.user }, nick: nom, roles, joined_at: o.j || '2026-05-01T10:00:00.123000+00:00' });
 const R = RANK_IDS;
 gens(cle('ari'), '⁂ Ari', [R[0]]); gens('1001', '✬ Kaelen', [R[1]]); gens('1002', '⊟ Vosk', [R[5], '5']); gens('1003', '◎ Mira', [R[7]]);
-gens(did(1), '◉ Rourke', [R[6], '5']); gens(did(2), '⊙ Dunmore', ['5', R[8]]); gens(did(3), '⊙ Kun', [R[8]]); gens(did(4), '◎ Haut', [R[7], '55']); gens(did(5), '≣ Sommet', [R[2]]); gens(did(6), 'Autre jeu', ['5']); gens(did(7), '⊙ Sans | 名', [R[8]]); gens(did(8), '◎ Double', [R[7], R[8]]);
+gens(did(1), '◉ Rourke', [R[6], '5'], { user: { avatar: 'a1'.repeat(16) } }); gens(did(2), '⊙ Dunmore', ['5', R[8]]); gens(did(3), '⊙ Kun', [R[8]]); gens(did(4), '◎ Haut', [R[7], '55']); gens(did(5), '≣ Sommet', [R[2]]); gens(did(6), 'Autre jeu', ['5']); gens(did(7), '⊙ Sans | 名', [R[8]]); gens(did(8), '◎ Double', [R[7], R[8]]);
 for (let k = 0; k < 30; k++) gens(did(100 + k), '⊙ Recrue_' + k, [R[8]]);
 for (let k = 0; k < 4; k++) await cron();
 let l = await va('ari', 'promList'); const N = Object.fromEntries(l.people.map(p => [p[1].replace(/^[^\p{L}]+/u, '').split(' ')[0], p[0]])), P = n => l.people.find(p => p[0] === N[n]);
-assert.equal(l.me, N.Ari); assert.equal(l.people.length, 41); assert.equal(N.Autre, undefined); assert.deepEqual(P('Rourke').slice(1), ['◉ Rourke', 6, Date.parse('2026-05-01T10:00:00Z'), 1, '', 0]); assert.equal(P('Double')[2], 7);
+assert.equal(l.me, N.Ari); assert.equal(l.people.length, 41); assert.equal(N.Autre, undefined); assert.deepEqual(P('Rourke').slice(1), ['◉ Rourke', 6, Date.parse('2026-05-01T10:00:00Z'), 1, '', 0, 'a1a1a1a1a1']); assert.equal(P('Double')[2], 7);
 assert.deepEqual([l.props, l.news, l.jobs, l.ann, l.bot], [[], [], [], null, null]); assert.equal(typeof l.t0, 'number');
 for (const a of ['promList', 'promLog', 'promFiche', 'promProp', 'promNow', 'promOff', 'promNote', 'promUndo', 'promRedo', 'promVote', 'promSuite', 'promDroits', 'promVerif', 'promSalons', 'promVoix', 'promAnn']) { await non('vosk', a, { pid: 1, to: [[1, 7]], lot: 'pabcdefgh' }, 'forbidden'); assert.ok(!(await api('rec', a)).ok); }
 await non('ari', 'promTruc', {}, 'unknown_action');
 let r = await va('ari', 'promList', { v: l.v }); assert.deepEqual(r, { same: true, v: l.v, bot: null });
-r = await va('mira', 'promMine'); assert.deepEqual([r.p[1], r.p[2], r.h], ['◎ Mira', 7, []]); assert.ok(!(await api('rec', 'promMine')).ok);
+r = await va('mira', 'promMine'); assert.deepEqual([r.p[1], r.p[2], r.p.length, r.p[7], r.h], ['◎ Mira', 7, 8, '', []]); assert.ok(!(await api('rec', 'promMine')).ok);
 const J_ = async () => (await va('ari', 'promLog')).l, journal = async (n = 1) => (await J_()).slice(0, n).map(x => [x[3], x[4], x[5], x[6], x[7], x[8]]);
 r = await J_(); assert.deepEqual(r.map(x => [x[3], x[7]]), [['imp', '0']]);
 step('officiers seulement ; un membre ne voit que sa fiche ; liste rendue seulement si elle a changé');
@@ -276,6 +278,19 @@ DS.bot = ['11']; await va('ari', 'promDroits', { force: 1 }); d = await dc(jou(d
 d = await dc({ ...jou(did(402), '7'), locale: 'en-US' }, { ...OFF, roles: [...OFF.roles, '884815999273164840'] }); assert.match(d.t, /Promoted: Caporal/); DS.down.change = 1; gens(did(403), '⊙ Tard', [R[8]]); d = await dc(jou(did(403), '7'), OFF); assert.match(d.t, /pas encore changé/); d = await dc(clic(bout('sku:pr:suite').custom_id), OFF); assert.match(d.t, /Promotion faite/); assert.deepEqual(rolesDe(did(403)), [R[7]]);
 step('/setpromotion joueur : grades proposés pendant la frappe, réunion ou tout de suite, annuler, remettre, continuer, refus clairs, trois langues');
 
+/* ---------- 10 bis) même grade proposé par plusieurs officiers ; commandes en anglais ---------- */
+{ gens('1005', '✬ Zest', [R[1]]); gens(did(404), '⊟ Nyx', [R[5]]); const ZEST = { user: { id: '1005', username: 'zest', global_name: 'Zest' }, nick: '✬ Zest', roles: [R[1]] }, guerre = n => sql("UPDATE meta SET v = ? WHERE k = 'war'", JSON.stringify({ n, active: true, start: T - 20 * J, faction: 'W' }));
+  d = await dc(jou(did(404), '4'), OFF); assert.match(d.t, /Proposition ajoutée/); assert.ok(!/fois/.test(d.t)); await va('ari', 'promProp', { to: [[await pid(404), 4]], reason: '' }); d = await dc(jou(did(404), '4', { raison: 'Trois fronts' }), ZEST); assert.match(d.t, /« Trois fronts »\\n\*\*Proposé 3 fois\*\*, avec Kaelen et Ari"/);
+  d = await dc(clic(bout('sku:pr:off').custom_id), ZEST); d = await dc(clic(bout('sku:pr:on').custom_id), ZEST); assert.match(d.t, /\*\*Proposé 3 fois\*\*/); d = await dc(jou(did(404), '3'), ZEST); assert.match(d.t, /Proposition à jour/); assert.ok(!/fois/.test(d.t));   // un autre grade ne compte pas
+  await guerre(144); d = await dc(jou(did(404), '4'), ZEST); assert.ok(!/fois/.test(d.t)); await guerre(143); step('même grade déjà proposé par d’autres officiers : dit sur la réponse, aussi après Remettre ; un autre grade ou une autre guerre ne compte pas');
+
+  const en = (n, rank, o = {}) => cmd('player', { player: n, rank, ...o }, [n]), choix = async v => JSON.parse((await dc({ type: 4, data: { name: 'setpromotion', options: [{ name: 'player', type: 1, options: [{ name: 'player', type: 6, value: did(404) }, { name: 'rank', type: 3, value: v, focused: true }] }] } }, OFF)).x).data.choices;
+  assert.deepEqual((await choix('')).map(x => x.name), ['≡ Sergent-chef · next rank', '∷ Adjudant · skips 1 rank', '≣ Adjudant-chef · skips 2 ranks']); d = await dc(en(did(404), '4')); assert.match(d.t, /for officers only/);
+  d = await dc(en(did(404), '4', { reason: 'Three fronts' }), ZEST); assert.match(d.t, /Proposal updated/); assert.match(d.t, /“Three fronts”\\n\*\*Proposed 3 times\*\*, with Kaelen and Ari"/); await va('ari', 'promOff', { ids: (await V()).props.filter(x => x[2] === 4).map(x => x[0]) });
+  d = await dc(en(did(404), '4'), OFF); assert.match(d.t, /Proposal added/); assert.match(bout('sku:pr:off').custom_id, /^sku:pr:off:p[a-z0-9]+:en$/); d = await dc(clic(bout('sku:pr:off').custom_id), OFF); assert.match(d.t, /Proposal undone/); d = await dc(clic(bout('sku:pr:on').custom_id), OFF); assert.match(d.t, /Proposal added/);
+  DS.down.change = 1; d = await dc(en(did(404), '4', { when: 'now' }), OFF); assert.match(d.t, /not changed yet/); d = await dc(clic(bout('sku:pr:suite').custom_id), OFF); assert.match(d.t, /Promoted: Sergent-chef/); assert.deepEqual(rolesDe(did(404)), [R[4]]); d = await dc(clic(bout('sku:pr:off').custom_id), OFF); assert.match(d.t, /Promotion undone/); assert.deepEqual(rolesDe(did(404)), [R[5]]);
+  step('/setpromotion player : suggestions, réponses et boutons en anglais, mêmes règles'); }
+
 /* ---------- 11) /setpromotion vocal ---------- */
 const vs = (u, ch) => ({ user_id: u, channel_id: ch, session_id: 'a' }); for (let k = 0; k < 6; k++) gens(did(500 + k), '⊙ Voix' + k, [R[8]]);
 const salle = ids => { DS.voix = { voice_states: ids.map(n => vs(n, '501')), members: ids.map(n => qui(n)) }; T += 30e3; };
@@ -286,7 +301,8 @@ d = await dc(clic(go), OFF); assert.match(d.t, /4 nouveaux membres/); assert.mat
 d = await dc(cmd('vocal', {}), OFF); d = await dc(cmd('vocal', {}), OFF); salle(['1001', '1003']); d = await dc(cmd('vocal', {}), OFF); assert.match(d.t, /Aucun nouveau/); salle([did(500)]); d = await dc(cmd('vocal', {}), OFF); assert.match(d.t, /aucun salon vocal/); DS.down.gateway = 1; T += 30e3; d = await dc(cmd('vocal', {}), OFF); assert.match(d.t, /ne donne pas la liste/);
 for (let k = 0; k < 30; k++) gens(did(600 + k), '⊙ Foule' + k, [R[8]]); salle(['1001', ...Array.from({ length: 30 }, (_, k) => did(600 + k))]); d = await dc(cmd('vocal', {}), OFF); assert.match(d.t, /Passer 30 nouveaux/); assert.deepEqual(['s0', 's1', 's2'].map(k => (bout('sku:pr:' + k) || { default_values: [] }).default_values.length), [25, 5, 0]); d = await dc(clic(bout('sku:pr:go').custom_id), OFF); assert.match(d.t, /pas encore changés/); const su = bout('sku:pr:suite').custom_id; d = await dc(clic(su), OFF); let nn = 0; while (bout('sku:pr:suite') && nn++ < 4) d = await dc(clic(su), OFF); assert.match(d.t, /30 nouveaux membres/); assert.ok(Array.from({ length: 30 }, (_, k) => qui(did(600 + k))).every(x => x.roles[0] === R[7]));
 d = await dc(clic(bout('sku:pr:off').custom_id), OFF); assert.match(d.t, /Promotion annulée/); let n11 = 0; while ((await sql("SELECT COUNT(*) AS n FROM prom_jobs WHERE state = 'wait'"))[0].n && n11++ < 6) await cron(); assert.ok(Array.from({ length: 30 }, (_, k) => qui(did(600 + k))).every(x => x.roles[0] === R[8] && x.nick.startsWith('⊙')));
-step('/setpromotion vocal : nouveaux du salon, retirer, ajouter, tout remettre, passer, annuler ; 30 nouveaux par paquets ; salon vide, panne');
+gens(did(700), '⊙ Newbie', [R[8]]); salle(['1001', did(700)]); d = await dc(cmd('voice', { reason: 'Welcome' }), OFF); assert.match(d.t, /Make 1 newcomer Caporal ◎/); assert.match(d.t, /your channel · “Welcome”/); d = await dc(clic(bout('sku:pr:all').custom_id), OFF); assert.match(d.t, /Make Caporal \(1\)/); d = await dc(clic(bout('sku:pr:go').custom_id), OFF); assert.match(d.t, /1 new member\b/); assert.deepEqual(rolesDe(did(700)), [R[7]]);
+step('/setpromotion vocal (en anglais : voice) : nouveaux du salon, retirer, ajouter, tout remettre, passer, annuler ; 30 nouveaux par paquets ; salon vide, panne');
 
 /* ---------- 12) reprise de l'ancienne liste (Google Doc) ---------- */
 const LK = paire(); env.PROM_KEY = pub(LK);
@@ -303,7 +319,7 @@ step('ancienne liste : signature, une seule fois, au nom de l’officier, propos
 
 /* ---------- 13) emojis, ping, journal par pages, secrets ---------- */
 for (let k = 0; k < 20; k++) await cron(); assert.equal(DS.emo.filter(x => x.name.startsWith('k_gr_')).length, 9); assert.ok(DS.emo.every(x => /^[a-z0-9_]{2,32}$/.test(x.name)));
-let p = await ping(); assert.equal(p.rev, 18); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
+let p = await ping(); assert.equal(p.rev, 19); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
 r = await va('ari', 'promLog'); assert.equal(r.n, 300); r = await va('ari', 'promLog', { avant: r.l[2][0] }); assert.ok(r.l.length); await non('ari', 'promLog', { avant: 'x' }, 'invalid_number');
 assert.deepEqual(await sql("SELECT k FROM meta WHERE k LIKE 'prom:v:%' OR k IN ('prom:lock', 'prom:ann', 'prom:job')"), []);
 step('drapeaux ajoutés aux emojis du bot ; /ping ; journal par pages ; rien de secret, rien qui traîne');

@@ -18,8 +18,9 @@
 //   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler), des Engine Rooms (menu
 //                 « Noter un plein », bouton Annuler) et des todolists (Valider, fenêtres de saisie, Annuler), transmis par le relais
 //                 krgg-relais avec la signature de Discord (salon.js, salon-er.js, salon-todo.js) ; et commandes /médailles,
-//                 /setmédailles (salon-med.js) et /setpromotion (salon-prom.js)
+//                 /setmédailles (salon-med.js) et /setpromotion (salon-prom.js), aussi en anglais (commandes.js les ajoute au serveur)
 //   GET  /med/<médailles>.jpg  image de la commande /médailles (med-image.js)
+//   GET  /photo/<pid>-<clé>.webp  photo de profil Discord d'une personne, pour les pages Médailles et Promotions (photo de medailles.js)
 //   POST /medailles  reprise des médaillés du wiki, une seule fois, signée (repriseWiki de medailles.js)
 //   POST /promotions reprise de l'ancienne liste de promotions, une seule fois, signée (repriseListe de promotions.js)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
@@ -49,7 +50,7 @@ import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from 
 import { motCron, motInfo } from './salon-mot.js';
 import { annonce, orderCron, orderInfo } from './salon-order.js';
 import { guildRead, scriptRead } from './membres.js';
-import { medailles, medInfo, repriseWiki } from './medailles.js';
+import { medailles, medInfo, repriseWiki, photo } from './medailles.js';
 import { salons, voix, annoncer, medCron, medEmojis, medSalonInfo, MED_CLICKS } from './salon-med.js';
 import { promotions, promInfo, repriseListe } from './promotions.js';
 import { annoncer as annoncerProm, promCron, EMO_PROM, PROM_CLICKS } from './salon-prom.js';
@@ -72,8 +73,9 @@ export const V = 'etape-2';
 // 15 : membres du serveur et annonces d'un salon lus pour le script Google (scriptRead, membres.js, 30 décembre 2026) ;
 // 16 : médailles Foxhole, page officiers, /médailles, /setmédailles et annonce de fin de guerre (medailles.js, salon-med.js, 31 décembre 2026) ;
 // 17 : promotions des membres, page officiers, /setpromotion, rôles et symboles changés par le bot (promotions.js, salon-prom.js, 1er janvier 2027) ;
-// 18 : reprise de l'ancienne liste de promotions du Google Doc (promotions.js, 1er janvier 2027)
-export const REV = 18;
+// 18 : reprise de l'ancienne liste de promotions du Google Doc (promotions.js, 1er janvier 2027) ; 19 : photos de profil Discord (GET /photo/…),
+// « proposé 3 fois » sur Discord, commandes des médailles et des promotions aussi en anglais, ajoutées par le bot (commandes.js, 1er janvier 2027)
+export const REV = 19;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -152,7 +154,8 @@ export default {
       try { await schema(env); return await discordRoute(env, request, ctx, [ER_CLICKS, TODO_CLICKS, MED_CLICKS, PROM_CLICKS]); }
       catch (err) { console.error('krgg-api /discord : ' + (err && err.stack || err)); return new Response('error', { status: 500 }); }
     }
-    if (path.startsWith('/med/') && request.method === 'GET') return await image(env, path).catch(() => null) || new Response('introuvable', { status: 404 });
+    const img = path.startsWith('/med/') ? image : path.startsWith('/photo/') ? photo : null;
+    if (img && request.method === 'GET') return await img(env, path).catch(() => null) || new Response('introuvable', { status: 404 });
     if (request.method !== 'POST') return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     const now = Date.now();
     let out;

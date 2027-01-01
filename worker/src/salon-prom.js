@@ -4,6 +4,8 @@
 //   /setpromotion vocal   officiers : passe Caporal tous les nouveaux du salon vocal où est l'officier, après avoir retiré ceux qui attendent
 //   annonce               fin de guerre, depuis le site : promotions acceptées en réunion, dans le salon choisi ; le bot change ensuite les
 //                         rôles et les symboles des pseudos (promotions.js)
+// Mêmes commandes en anglais, avec une réponse en anglais : /setpromotion player et /setpromotion voice (anglais de salon-med.js). Même grade
+// déjà proposé par d'autres officiers : dit sur la réponse (« Proposé 3 fois, avec … »).
 // Mêmes outils que les médailles (salon-med.js) : officier reconnu à ses rôles Discord, présents d'un salon vocal lus par la gateway, message
 // simple d'abord (les mentions préviennent) puis mis en boîte. Commandes et clics (custom_id sku:pr:…) reçus par le relais krgg-relais
 // (version 6 ou plus). Table meta : prom:v:<jeton> (choix en cours de /setpromotion vocal, 30 min), prom:salon (dernier salon choisi),
@@ -14,8 +16,8 @@ import { NO_RANK, MAX_MSG, MAX_TO, clean } from '../../js/medcalc.js';
 import { E, norm, obj, newId, str } from './util.js';
 import { db, all, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, SITE, BUDGET, md, cut, byName, langFor, emoKit, emojis, dc, answer, note, lock, unlock, runOf } from './salon.js';
-import { personnes, depuis, bump, VER } from './medailles.js';
-import { officier, actif, lien, bouton, rang, txt, pseudo, guerre, option, raison, presents, paquets, LISTE, CHOIX_MS, salons, envoyer, finir, garderJob } from './salon-med.js';
+import { personnes, depuis, autres, bump, VER } from './medailles.js';
+import { FOIS, anglais, textes, groupes, lignesFois, officier, actif, lien, bouton, rang, txt, pseudo, guerre, option, raison, presents, paquets, LISTE, CHOIX_MS, salons, envoyer, finir, garderJob } from './salon-med.js';
 import { DERNIERE, droits, lotOf, proposer, promouvoir, passer, bilan, annuler, remettre } from './promotions.js';
 
 // dessins des grades dans les textes : emojis du bot, créés par le Cron ; sans eux, le symbole suffit
@@ -42,7 +44,7 @@ const T = {
     news: n => n > 1 ? `${n} nouveaux membres` : '1 nouveau membre', are: (l, n) => `**${l}** ${n > 1 ? 'sont' : 'est'} Caporal ◎. Rôle et symbole changés, accès complet au Discord.`,
     nonew: c => `Aucun nouveau (1er classe ⊙) dans ${c}.`, novoice: 'Tu n’es dans aucun salon vocal : rejoins-en un, puis relance la commande.', old: 'Cette liste a expiré : relance /setpromotion vocal.',
     gate: 'Discord ne donne pas la liste des salons vocaux pour le moment. Réessaie dans un instant, ou passe par /setpromotion joueur.',
-    and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1]
+    times: FOIS.fr, and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1]
   },
   en: {
     no: 'This command is for officers only.', err: 'Unexpected error, try again in a moment.',
@@ -61,7 +63,7 @@ const T = {
     news: n => `${n} new member${s(n)}`, are: (l, n) => `**${l}** ${n > 1 ? 'are' : 'is'} now Caporal ◎. Role and symbol changed, full access to the Discord.`,
     nonew: c => `No newcomer (1er classe ⊙) in ${c}.`, novoice: 'You are not in a voice channel: join one, then run the command again.', old: 'This list has expired: run /setpromotion voice again.',
     gate: 'Discord is not giving the voice channel list right now. Try again in a moment, or use /setpromotion player.',
-    and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]
+    times: FOIS.en, and: l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]
   },
   zh: {
     no: '此命令仅限军官使用。', err: '意外错误，请稍后再试。',
@@ -80,7 +82,7 @@ const T = {
     news: n => `${n} 名新成员`, are: l => `**${l}** 已成为 Caporal ◎。身份组和符号已更改，可完全访问 Discord。`,
     nonew: c => `${c} 中没有新人（1er classe ⊙）。`, novoice: '你不在任何语音频道中：请先加入一个，然后重新运行命令。', old: '此列表已过期：请重新运行命令。',
     gate: 'Discord 暂时没有提供语音频道列表。请稍后再试，或使用单个玩家的命令。',
-    and: l => l.join('、')
+    times: FOIS.zh, and: l => l.join('、')
   }
 };
 
@@ -89,7 +91,8 @@ const plat = x => norm(x);
 // grades proposés pendant la frappe : ceux que le joueur déjà choisi peut recevoir, le suivant d'abord ; joueur pas encore connu : les six
 export async function suggest(env, i) {
   if (!officier(i)) return [];
-  const t = T[langFor(i)], o = (((i.data || {}).options || [])[0] || {}).options || [], f = o.find(x => x.focused) || {}, uid = String((o.find(x => x.name === 'joueur') || {}).value || ''), q = plat(f.value);
+  let en; [i, en] = anglais(i);
+  const t = T[en ? 'en' : langFor(i)], o = (((i.data || {}).options || [])[0] || {}).options || [], f = o.find(x => x.focused) || {}, uid = String((o.find(x => x.name === 'joueur') || {}).value || ''), q = plat(f.value);
   const p = /^\d{1,25}$/.test(uid) ? await db(env).prepare('SELECT rank FROM med_people WHERE did = ?').bind(uid).first().catch(() => null) : null;
   if (p && p.rank <= TOP) return [{ name: cut((p.rank < TOP ? t.vote : t.top)(nomL(p.rank))), value: '0' }];
   const rank = p && monte(p.rank) ? p.rank : 0, l = [];
@@ -105,10 +108,14 @@ function gradeDe(v) {
 const fleche = (K, a, b) => `${K.e('k_gr_' + GR[a][0])}➜ ${K.e('k_gr_' + GR[b][0])}`;
 const kit = async (env, run, now) => emoKit(await emojis(env, run, now, true, EMO_PROM), EMO_PROM);
 
-// réponse : proposition ajoutée ou promotion faite, avec son dessin à droite
+// réponse : proposition ajoutée ou promotion faite, avec son dessin à droite ; x.fois : combien d'officiers proposent ce grade
 function carteProp(t, K, x, neuf, lot) {
-  return [{ type: 9, components: [txt(`### ${neuf ? t.added : t.again}\n-# ${neuf ? t.later : t.againT}\n${fleche(K, x.a, x.b)}${t.for(`**${nomL(x.b)}**`, x.qui)}${x.why ? '\n' + t.quote(md(x.why)) : ''}`)], accessory: dessin(x.b) },
-    rang([lien(t.list, LIEN), ...(neuf ? [bouton(t.undo, 'sku:pr:off:' + lot)] : [])])];
+  return [{ type: 9, components: [txt(`### ${neuf ? t.added : t.again}\n-# ${neuf ? t.later : t.againT}\n${fleche(K, x.a, x.b)}${t.for(`**${nomL(x.b)}**`, x.qui)}${x.why ? '\n' + t.quote(md(x.why)) : ''}${x.fois ? '\n' + x.fois : ''}`)], accessory: dessin(x.b) },
+    rang([lien(t.list, LIEN), ...(neuf ? [bouton(t.undo, 'sku:pr:off:' + lot + t.en)] : [])])];
+}
+// même grade déjà proposé à ce joueur par d'autres officiers
+async function fois(env, t, p, r, did, war) {
+  return lignesFois(t, groupes(await autres(env, ['prom_props', 'r', r], [p.pid], did, war), [p]), 1);
 }
 // r : bilan de la file ; noms : Map pid -> nom affiché
 function carteFaite(t, K, x, r, noms) {
@@ -117,7 +124,7 @@ function carteFaite(t, K, x, r, noms) {
   const tete = x.groupe ? `### ${t.news(faits)}${faits ? '\n' + t.are(l([...noms.keys()].filter(p => !r.no.some(y => y[0] === p) && !(r.attente || []).includes(p))), faits) : ''}`
     : faits ? `### ${t.done(nomL(x.b))}\n-# ${t.role}\n${fleche(K, x.a, x.b)}${t.for(`**${nomL(x.b)}**`, x.qui)}${x.why ? '\n' + t.quote(md(x.why)) : ''}` : `### ${nomL(x.b)}\n${x.qui}`;
   return [{ type: 9, components: [txt(tete + (plus ? '\n' + plus : ''))], accessory: dessin(x.b) },
-    rang([lien(t.log, LIEN + '/journal'), ...(r.left ? [bouton(t.goon, 'sku:pr:suite:' + r.lot, 1)] : []), ...(r.n > r.no.length ? [bouton(t.undo, 'sku:pr:off:' + r.lot)] : [])])];
+    rang([lien(t.log, LIEN + '/journal'), ...(r.left ? [bouton(t.goon, 'sku:pr:suite:' + r.lot + t.en, 1)] : []), ...(r.n > r.no.length ? [bouton(t.undo, 'sku:pr:off:' + r.lot + t.en)] : [])])];
 }
 
 async function joueur(env, run, i, t, now) {
@@ -132,7 +139,7 @@ async function joueur(env, run, i, t, now) {
   if (r >= a) return note(t.is(nom, nomL(a)));
   const why = raison(i), quand = String((option(i, 'quand') || {}).value || ''), tout = quand ? quand === 'now' : a === NOUVEAU, x = { a, b: r, qui: `<@${uid}>`, why };
   const o = { who: P.get(moi.did).pid, to: [[p.pid, r]], reason: why, src: 'discord', war: await guerre(env) }, K = await kit(env, run, now);
-  if (!tout) { const y = await proposer(env, o, now); return carteProp(t, K, x, y.n > y.again, y.lot); }
+  if (!tout) { const y = await proposer(env, o, now); return carteProp(t, K, { ...x, fois: await fois(env, t, p, r, moi.did, o.war) }, y.n > y.again, y.lot); }
   return carteFaite(t, K, x, await promouvoir(env, run, o, now), new Map([[p.pid, x.qui]]));
 }
 
@@ -154,10 +161,10 @@ async function bascule(env, run, i, t, quoi, lot, now) {
     return [txt(`### ${t.undone}\n${t.back(noms(J), nomL(x.a), J.length)}${r.left ? `\n-# ${t.wait(r.left)}` : ''}`), rang([lien(t.log, LIEN + '/journal')])];
   }
   const n = quoi === 'on' ? (await remettre(env, lot, now)).n : quoi === 'off' ? (await annuler(env, run, 0, lot, now)).n : 0;
-  const l = await all(d.prepare('SELECT q.r, q.r0, q.reason, p.did, p.name FROM prom_props q JOIN med_people p ON p.pid = q.pid WHERE q.lot = ? ORDER BY q.id').bind(lot));
+  const l = await all(d.prepare('SELECT q.r, q.r0, q.war, q.reason, p.pid, p.did, p.name FROM prom_props q JOIN med_people p ON p.pid = q.pid WHERE q.lot = ? ORDER BY q.id').bind(lot));
   if (!n || !l.length) return note(t.late);
   const x = { a: l[0].r0, b: l[0].r, qui: noms(l), why: l[0].reason };
-  return quoi === 'on' ? carteProp(t, K, x, true, lot) : [txt(`### ${t.gone}\n-# ${t.for(nomL(x.b), x.qui)}`), rang([bouton(t.redo, 'sku:pr:on:' + lot)])];
+  return quoi === 'on' ? carteProp(t, K, { ...x, fois: await fois(env, t, l[0], x.b, depuis(i.member).did, l[0].war) }, true, lot) : [txt(`### ${t.gone}\n-# ${t.for(nomL(x.b), x.qui)}`), rang([bouton(t.redo, 'sku:pr:on:' + lot + t.en)])];
 }
 
 /* ---------- /setpromotion vocal ---------- */
@@ -167,9 +174,9 @@ function ecranVocal(t, K, tok, c, plus) {
   const n = new Set(c.sel.flat()).size;
   return [{ type: 9, components: [txt(`### ${t.pass(n)}\n-# ${[t.voice(`<#${c.ch}>`), c.why && t.quote(md(c.why))].filter(Boolean).join(' · ')}`)], accessory: dessin(MEMBRE) },
     txt(t.out),
-    ...c.sel.map((l, k) => rang([{ type: 5, custom_id: `sku:pr:s${k}:${tok}`, placeholder: t.pick, min_values: 0, max_values: LISTE, default_values: l.map(id => ({ id, type: 'user' })) }])),
+    ...c.sel.map((l, k) => rang([{ type: 5, custom_id: `sku:pr:s${k}:${tok}${t.en}`, placeholder: t.pick, min_values: 0, max_values: LISTE, default_values: l.map(id => ({ id, type: 'user' })) }])),
     ...(c.k || plus ? [txt([c.k && t.keep(c.k), plus].filter(Boolean).map(x => '-# ' + x).join('\n'))] : []),
-    rang([bouton(cut(t.go(n), 80), 'sku:pr:go:' + tok, 1, !n), bouton(t.all, 'sku:pr:all:' + tok)])];
+    rang([bouton(cut(t.go(n), 80), 'sku:pr:go:' + tok + t.en, 1, !n), bouton(t.all, 'sku:pr:all:' + tok + t.en)])];
 }
 async function vocal(env, run, i, t, now) {
   const moi = depuis(i.member);
@@ -213,7 +220,8 @@ async function clicVocal(env, run, i, t, quoi, tok, now) {
 /* ---------- commandes et clics ---------- */
 export async function handle(env, run, i, now) {
   await schemaMed(env);
-  const t = T[langFor(i)], d = i.data || {}, [, , quoi = '', arg = ''] = String(d.custom_id || '').split(':'), rend = kids => answer(env, run, i, kids);
+  let en; [i, en] = anglais(i);
+  const t = textes(T, langFor(i), en), d = i.data || {}, [, , quoi = '', arg = ''] = String(d.custom_id || '').split(':'), rend = kids => answer(env, run, i, kids);
   try {
     if (!officier(i)) await rend(note(t.no));
     else if (i.type === 2) await rend(((d.options || [])[0] || {}).name === 'vocal' ? await vocal(env, run, i, t, now) : await joueur(env, run, i, t, now));
