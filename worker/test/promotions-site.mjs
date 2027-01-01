@@ -2,7 +2,7 @@
 // sur Code.gs actuel ; Discord (API et gateway) simulé, avec sa hiérarchie des rôles. Lecture des membres au Cron, puis au clic : droits du
 // bot donnés puis vérifiés, un nouveau passé Caporal, annulé, puis deux d'un coup ; proposer à tout un salon vocal et à un joueur cherché ;
 // un 2e officier sur téléphone ajoute sa raison ; réunion, annonce, rôles et pseudos changés sur Discord, pseudo à changer à la main, journal,
-// fiche ; page d'un simple membre. Aucune erreur dans la console, tous les appels prom* vont au Worker, aucun identifiant Discord ne sort.
+// fiche ; photos Discord par le Worker, « Proposé 2 fois », mode d'emploi ; page d'un simple membre. Aucune erreur dans la console, tous les appels prom* vont au Worker, aucun identifiant Discord ne sort.
 // Lancer : PW=/chemin/vers/node_modules/playwright-core node worker/test/promotions-site.mjs   (Chrome : CHROME=/usr/bin/google-chrome ; OUT=dossier des captures)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +28,8 @@ clock.set(Date.now());
 const G = makeGoogle(codeNew(), 'G'), DS = { msgs: [], bot: ['11'], faits: [], emo: [] };
 const ROLES = [{ id: GUILD, name: '@everyone', position: 0, permissions: '3072' }, { id: '11', name: 'bot', position: 4, permissions: '0' }, { id: '77', name: 'KRGG HOME', position: 20, permissions: '402653184' }, { id: '55', name: 'Colonel', position: 24, permissions: '0' },
   ...RANK_IDS.map((id, k) => ({ id, name: nomL(k), position: k < 2 ? 31 - k : 18 - k, permissions: '0', color: 3066993 }))], pos = id => ROLES.find(r => r.id === id).position, haut = l => Math.max(0, ...l.map(pos));
-const mb = (id, nick, ...roles) => ({ user: { id, username: 'u' + id, global_name: null }, nick, roles, joined_at: '2026-05-01T10:00:00.123000+00:00', avatar: null });
+const PERDUE = 'c3'.repeat(16), PHOTOS = { 1001: 'b2'.repeat(16), 1003: PERDUE, [USERS.ari[1].slice(2)]: 'a1'.repeat(16) };   // PERDUE : photo que Discord n'a plus
+const mb = (id, nick, ...roles) => ({ user: { id, username: 'u' + id, global_name: null }, nick, roles, joined_at: '2026-05-01T10:00:00.123000+00:00', avatar: PHOTOS[id] || null });
 const MEMBRES = [mb('1001', '✬ Kaelen', RANK_IDS[1]), mb('1002', '◎ Vosk', RANK_IDS[7]), mb('1003', '⊙ Mira', RANK_IDS[8]), mb('1010', '⊟ Isolde', RANK_IDS[5], '55'), ...Array.from({ length: 24 }, (_, k) => mb(String(2000 + k), `⊙ Joueur ${k}`, RANK_IDS[8])), mb(USERS.ari[1].slice(2), '⁂ Ari', RANK_IDS[0])];
 const SALONS = [{ id: '9', name: 'FOXHOLE', type: 4, position: 1 }, { id: '90', name: 'annonces', type: 5, position: 0, parent_id: '9' }, { id: '91', name: 'général', type: 0, position: 1, parent_id: '9' }, { id: '501', name: 'Op 1', type: 2, position: 2 }].map(c => ({ parent_id: null, permission_overwrites: [], ...c }));
 const lui = id => MEMBRES.find(m => m.user.id === id), vu = id => `${lui(id).nick} ${RANK_IDS.findIndex(r => lui(id).roles.includes(r))}`;
@@ -63,9 +64,10 @@ const srv = http.createServer((req, res) => {
       m = /^\/channels\/(\d+)\/messages/.exec(p); if (m && req.method !== 'GET') { DS.msgs.push([req.method, m[1], b ? JSON.parse(b) : null]); return send({ id: '7700' }); }
       return send({ message: 'inattendu ' + req.method + ' ' + p }, 400);
     }
-    if (u === '/' || u === '/index.html') {   // politique CSP gardée : seules les deux adresses locales sont ajoutées
+    if (u.startsWith('/cdn/')) { if (u.includes(PERDUE)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/webp' }); return fs.createReadStream(path.join(ROOT, 'img/krgg-logo-96.webp')).pipe(res); }
+    if (u === '/' || u === '/index.html') {   // politique CSP gardée, photos comprises : l'adresse du Worker en ligne devient celle du banc
       res.writeHead(200, { 'Content-Type': 'text/html' });
-      return res.end(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace("connect-src 'self'", `connect-src 'self' ${new URL(mf.url).origin}`));
+      return res.end(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replaceAll('https://krgg-api.corentin210698c.workers.dev', new URL(mf.url).origin));
     }
     if (u === '/js/config.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(`export const CONFIG = { API_URL: '/gas', DISCORD_ID: '1', REDIRECT: '/', INTEL_URL: '', LOGI_API: '${mf.url}/', MOCK: false };\n`); }
     const f = path.join(ROOT, u);
@@ -80,7 +82,7 @@ new WebSocketServer({ server: srv }).on('connection', ws => {
 });
 await new Promise(r => srv.listen(0, '127.0.0.1', r)); port = srv.address().port;
 const base = `http://127.0.0.1:${port}`;
-mf = await start({ KEY, script: base + '/gas', war: base + '/war', vars: { DISCORD_BOT_TOKEN: 'jeton', DISCORD_API: base + '/api/v10', DISCORD_GATEWAY: base + '/gw', SITE_URL: base + '/', MEDAILLES: 'oui' } });
+mf = await start({ KEY, script: base + '/gas', war: base + '/war', vars: { DISCORD_BOT_TOKEN: 'jeton', DISCORD_API: base + '/api/v10', DISCORD_GATEWAY: base + '/gw', DISCORD_CDN: base + '/cdn', SITE_URL: base + '/', MEDAILLES: 'oui' } });
 const cron = () => mf.raw('/__cron', 'POST', '', 0, Date.now()), ping = async () => JSON.parse(await mf.raw('/ping', 'GET')).data;
 
 /* ---------- une fenêtre du site ---------- */
@@ -107,7 +109,9 @@ try {
 
   const A = await fenetre('ari', { width: 1440, height: 900 });
   await A.va('#/promotions'); await A.a('[data-part=bot]', 'pas encore le droit'); assert.match(await A.p.locator('.pm-bot a').getAttribute('href'), /oauth2\/authorize\?client_id=1&.*permissions=402653184&guild_id=815567975603109909/); await A.photo('1-sans-droits');
-  await A.va('#/promotions/nouveaux'); await A.a('[data-part=titre]', '25 nouveaux'); assert.ok(await A.p.locator('[data-a=passe]').first().isDisabled(), 'pas de promotion sans les droits');
+  for (const t of ['Nouveaux', 'Proposer une promotion', 'Ouvrir la réunion', '/setpromotion joueur', '/setpromotion player', '/setpromotion vocal', '/setpromotion voice']) await A.a('.md-aide', t);
+  await A.clic('.md-aide [data-a=aide]'); await A.att(async () => await A.n('.md-aide') === 0, 'mode d’emploi fermé');
+  await A.va('#/promotions/nouveaux'); await A.a('[data-part=titre]', '25 nouveaux'); assert.equal(await A.n('.md-aide'), 0); assert.ok(await A.p.locator('[data-a=passe]').first().isDisabled(), 'pas de promotion sans les droits');
   DS.bot = ['11', '77']; await A.clic('[data-a=verifie]'); await A.att(async () => await A.n('.pm-bot') === 0, 'panneau des droits parti'); assert.ok(await A.p.locator('[data-a=passe]').first().isEnabled());
   step('bot sans droits : panneau avec le lien, boutons fermés ; droits donnés puis « Vérifier » : tout s’ouvre');
 
@@ -129,7 +133,8 @@ try {
   const K1 = await K.fin(); assert.ok(K1.appels.includes('promProp'));
   step('2e officier sur téléphone : recherche, sa raison ajoutée à la proposition');
 
-  await A.va('#/promotions/reunion'); await A.att(async () => await A.n('.md-t tbody tr') === 5, '5 lignes à la réunion'); await A.a('#view', 'Tient la ligne');
+  await A.va('#/promotions/reunion'); await A.att(async () => await A.n('.md-t tbody tr') === 5, '5 lignes à la réunion'); await A.a('#view', 'Tient la ligne'); await A.a('.md-fois', 'Proposé 2 fois'); assert.equal(await A.n('.md-fois'), 1);
+  await A.att(async () => { const l = await A.p.evaluate(() => [...document.querySelectorAll('.md-ph')].map(i => i.naturalWidth)); return l.length === 6 && l.every(x => x > 0); }, 'photos des officiers'); assert.equal(await A.ligne('Mira', '.md-av').evaluate(e => e.innerHTML), 'M', 'photo perdue : sa lettre');
   await A.ligne('Joueur 1', '[data-a=non]').click(); await A.a('[data-part=bilan]', '1 promotion décidée sur 5'); await A.clic('[data-a=tout]'); await A.a('[data-part=bilan]', '5 promotions décidées sur 5'); await A.photo('8-reunion');
   await A.att(async () => (await mf.query("SELECT COUNT(DISTINCT pid) AS n FROM prom_props WHERE state = 'yes'"))[0].n === 4, '4 accords dans D1');
   step('réunion : 4 acceptées, 1 refusée, enregistrées dans D1');
@@ -148,7 +153,7 @@ try {
   const A1 = (await A.fin()).appels; for (const x of ['promList', 'promDroits', 'promVoix', 'promNow', 'promUndo', 'promProp', 'promVote', 'promSalons', 'promAnn', 'promLog', 'promFiche']) assert.ok(A1.includes(x), x + ' jamais appelé');
 
   const V = await fenetre('mira', { width: 1280, height: 800 });
-  await V.va('#/promotions'); await V.a('#view', 'Mira'); await V.a('[data-part=parcours]', 'Grade actuel'); await V.a('[data-part=histo]', 'Passé Caporal'); await V.photo('14-membre'); assert.equal(await V.n('.md-tabs'), 0); assert.equal(await V.n('#pmnew'), 0);
+  await V.va('#/promotions'); await V.a('#view', 'Mira'); await V.a('[data-part=parcours]', 'Grade actuel'); await V.a('[data-part=histo]', 'Passé Caporal'); await V.photo('14-membre'); assert.equal(await V.n('.md-tabs'), 0); assert.equal(await V.n('.md-aide, .md-ai'), 0, 'mode d’emploi des officiers chez un membre'); assert.equal(await V.n('#pmnew'), 0);
   await V.va('#/promotions/journal'); await V.p.waitForTimeout(600); assert.equal(await V.n('.md-tabs'), 0); await V.va('#/medailles'); await V.a('#view', 'Mira');
   const V1 = await V.fin(); assert.deepEqual([...new Set(V1.appels)], ['promMine']); const mien = V1.lus.split('\n').filter(x => x.includes('"t0"')).join(''); assert.ok(mien && !/Tient la ligne|Op du soir|Kaelen/.test(mien), 'raison ou officier montré au membre');
   step('simple membre : sa fiche seule, sans raison ni officier, un seul appel (promMine)');

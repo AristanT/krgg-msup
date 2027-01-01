@@ -1,9 +1,10 @@
 // Médailles Foxhole : démo locale (?demo), mêmes règles que le Worker (worker/src/medailles.js, salon-med.js) : propositions, dons, retraits,
-// « Annuler », réunion, journal, annonce. Joueurs inventés, gardés dans le navigateur (krgg.demo.med.v2).
+// « Annuler », réunion, journal, annonce. Joueurs inventés, gardés dans le navigateur (krgg.demo.med.v3).
+import { photoDemo } from './api.js';
 import { canGive, MAX_REASON, MAX_TO, MAX_MSG } from './medcalc.js';
 import { AUTRES } from './promotions-demo.js';
 
-const KEY = 'krgg.demo.med.v2';
+const KEY = 'krgg.demo.med.v3';
 const ME = new URLSearchParams(location.search).get('demo') === 'member' ? 'Vosk' : 'Ari';   // Ari : officier ; Vosk : joueur
 const DAY = 864e5, H = 36e5;
 let M = null;
@@ -56,7 +57,8 @@ function seed(war) {
   [[121, 'Sorrel', 'site', ['Orla'], 'facility', ''], [116, 'Sorrel', 'site', ['Hadley'], 'logisticien', '40 convois de bmat vers le front'],
     [101, 'Kaelen', 'discord', ['Dunmore'], 'fieldcanon', 'Au canon à chaque défense'], [77, 'Sorrel', 'site', ['Hadley'], 'builder', 'Le bunker T3 de Mousetrap'], [76, 'Ari', 'site', ['Hadley'], 'builder', ''],
     [53, 'Sorrel', 'site', ['Rourke'], 'artilleur', 'Trois soirs de suite sur la batterie de 150'], [52, 'Kaelen', 'discord', ['Wren'], 'medic', '61 000 points de soin, 74 réanimations'],
-    [51, 'Kaelen', 'discord', ['Mira', 'Dunmore', 'Rourke', 'Tobin', 'Wren', 'Cassian'], 'combattant', OP], [50, 'Ari', 'site', ['Rourke'], 'chefop', 'A mené l’op de samedi'],
+    [51, 'Kaelen', 'discord', ['Mira', 'Dunmore', 'Rourke', 'Tobin', 'Wren', 'Cassian'], 'combattant', OP], [50.9, 'Sorrel', 'discord', ['Mira', 'Dunmore', 'Rourke', 'Wren'], 'combattant', ''], [50, 'Ari', 'site', ['Rourke'], 'chefop', 'A mené l’op de samedi'],
+    [49, 'Sorrel', 'discord', ['Wren'], 'medic', 'Toujours là pour relever les autres'], [48, 'Ari', 'site', ['Wren'], 'medic', ''],
     [26, 'Ari', 'site', ['Mira'], 'tankiste', 'Six sorties en équipage à Deadlands'], [6, 'Sorrel', 'site', ['Brann'], 'carto', 'Carte du front à jour tous les soirs']].forEach(([h, o, src, to, m, reason], i) => {
     const at = now - h * H, lot = 'mdemo0' + i.toString(36).padStart(2, '0');
     to.forEach(p => M.props.push({ id: ++M.seq, pid: id(p), m, reason, who: id(o), at, src, state: 'wait', war: n, lot, x: '' }));
@@ -77,14 +79,14 @@ const ints = l => { const a = [...new Set((Array.isArray(l) ? l : []).map(int))]
 const lotOf = now => 'm' + now.toString(36) + (++M.seq).toString(36);
 const bump = () => { M.ver++; save(); };
 const row = (now, act, pids, m, reason, src, war, lot) => M.log.push({ id: M.log.reduce((a, l) => Math.max(a, l.id), 0) + 1, at: now, who: me().pid, act, pids, m, reason, src, war, lot, hid: 0 });
-const person = p => [p.pid, p.name, p.rank, p.joined, p.here];
+const person = p => [p.pid, p.name, p.rank, p.joined, p.here], ph = p => photoDemo(p.name, p.pid);
 
 const ACT = {
   medList(D, p) {
     const v = String(M.ver);
     if (p.v && String(p.v) === v) return { same: true, v };
     const own = pid => M.given.filter(g => g.pid === pid && !g.off).map(g => g.m).join(' ');
-    return { v, me: me().pid, people: M.people.map(x => [...person(x), own(x.pid)]), props: M.props.filter(open).map(x => [x.id, x.pid, x.m, x.reason, x.who, x.at, x.src, x.state, x.war]), ranks: RANKS, ann: M.ann };
+    return { v, me: me().pid, people: M.people.map(x => [...person(x), own(x.pid), ph(x)]), props: M.props.filter(open).map(x => [x.id, x.pid, x.m, x.reason, x.who, x.at, x.src, x.state, x.war]), ranks: RANKS, ann: M.ann };
   },
   medFiche(D, p) {
     return { pid: int(p.pid), g: M.given.filter(g => g.pid === Number(p.pid) && !g.off).sort((a, b) => b.gid - a.gid).map(g => [g.gid, g.m, g.at, g.war, g.who, g.reason, g.src]) };
@@ -193,7 +195,7 @@ const ACT = {
 // a : action, p : ses paramètres, c : { D (data/medailles.json), war (guerre du site) }
 export async function mock(a, p, c) {
   seed(c.war);
-  if (a === 'medMine') { const x = me(); return wait({ p: person(x), g: M.given.filter(g => g.pid === x.pid && !g.off).map(g => [g.m, g.at, g.war, g.src]), ranks: RANKS }); }
+  if (a === 'medMine') { const x = me(); return wait({ p: [...person(x), '', ph(x)], g: M.given.filter(g => g.pid === x.pid && !g.off).map(g => [g.m, g.at, g.war, g.src]), ranks: RANKS }); }
   if (ME !== 'Ari') fail('forbidden');
   if (!ACT[a]) fail('unknown_action');
   return wait(ACT[a](c.D, p, Date.now(), c.war));

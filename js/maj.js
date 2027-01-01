@@ -7,8 +7,8 @@ export const MAJ = [
       t: 'Promotions et médailles Foxhole, et KRGG HOME ouvert à toute la guilde',
       p: [
         'Nouvelle page Promotions dans le menu Foxhole : ton grade, ton parcours et la suite. Les officiers proposent des promotions pendant la guerre, la réunion décide, et le bot change le rôle et le symbole de ton pseudo.',
-        'Nouvelle page Médailles dans le menu Foxhole : les tiennes, celles qui te manquent et comment les obtenir. Sur Discord, /médailles montre les tiennes.',
-        'Pendant la guerre, les officiers proposent des médailles. La réunion de fin de guerre décide, puis le bot annonce le résultat sur Discord.',
+        'Nouvelle page Médailles dans le menu Foxhole : les tiennes, celles qui te manquent et comment les obtenir. Sur Discord, /médailles montre les tiennes, et /medals répond en anglais.',
+        'Pendant la guerre, les officiers proposent des médailles. La réunion de fin de guerre décide, puis le bot annonce le résultat sur Discord. Officiers : le mode d’emploi et les commandes sont en haut des deux pages.',
         'Nouvel accueil pour tout le Discord KRGG : jeux, calendrier, annonces et mot du jour. Trois jeux de plus : Guild Wars 3, Dofus et Project Zomboid, avec leurs étiquettes : guilde ou serveur, ouvert ou bientôt.',
         'Un jeu est fermé ? Demande son rôle d’un clic depuis l’accueil.'
       ]
@@ -18,7 +18,7 @@ export const MAJ = [
       p: [
         'New Promotions page in the Foxhole menu: your rank, your path and what comes next. Officers propose promotions during the war, the meeting decides, and the bot changes your role and the symbol in your nickname.',
         'New Medals page in the Foxhole menu: yours, the ones you still need and how to earn them. On Discord, /medals shows yours.',
-        'During the war, officers propose medals. The end-of-war meeting decides, then the bot announces the result on Discord.',
+        'During the war, officers propose medals. The end-of-war meeting decides, then the bot announces the result on Discord. Officers: the guide and the commands are at the top of both pages.',
         'New home page for the whole KRGG Discord: games, calendar, announcements and word of the day. Three more games: Guild Wars 3, Dofus and Project Zomboid, with their labels: guild or server, open or soon.',
         'A game is locked? Ask for its role in one click from the home page.'
       ]
@@ -28,7 +28,7 @@ export const MAJ = [
       p: [
         'Foxhole 菜单新增“晋升”页面：查看你的军衔、晋升历程和下一级。战争期间由军官提名，会议决定，然后机器人更改你的身份组和昵称符号。',
         'Foxhole 菜单新增“勋章”页面：查看你的勋章、还缺少的勋章以及获得方法。在 Discord 上，/勋章 会显示你的勋章。',
-        '战争期间由军官提名勋章，战争结束会议决定，然后机器人在 Discord 上公布结果。',
+        '战争期间由军官提名勋章，战争结束会议决定，然后机器人在 Discord 上公布结果。军官：使用说明和命令就在这两个页面的顶部。',
         '面向整个 KRGG Discord 的全新首页：游戏、日历、公告和每日一词。新增三款游戏：Guild Wars 3、Dofus 和 Project Zomboid，并带有标签：公会或服务器，已开放或即将推出。',
         '某个游戏未开放？在首页一键申请对应的身份组。'
       ]

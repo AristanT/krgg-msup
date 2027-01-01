@@ -12,7 +12,7 @@ import { call, isMock, snap } from './api.js';
 import { mock as demoCall } from './promotions-demo.js';
 import { NO_RANK, SERVICE, MAX_REASON, MAX_TO, MAX_MSG, clean, initial, own } from './medcalc.js';
 import { GR, TOP, MEMBRE, NOUVEAU, ANN, nomG, symG, nomL, monte, saute, pseudoG, annLines, annCount } from './promcalc.js';
-import { SV as MV, OC, sv, esc, te, nf, fold, tn, tne, liste, fmt, jour, jourL, moisL, heure, cmp, ico, nomM, json, donnees } from './medailles.js';
+import { SV as MV, sv, esc, te, nf, fold, tn, tne, liste, court, fmt, jour, jourL, moisL, heure, cmp, ico, nomM, json, donnees, rond, pastille, parQui, fois, aussi, aide, aideOn, aideClic, avecAide } from './medailles.js';
 
 const SV = { ...MV,
   to: sv('<path d="M4.500 12h14M13 6.500l5.500 5.500-5.500 5.500"/>'), grade: sv('<path d="m5 9.500 7-5 7 5M5 14.500l7-5 7 5M5 19.500l7-5 7 5"/>'),
@@ -37,7 +37,7 @@ const NEUF = () => ({
   nf: '', ntri: 'date', nq: '', nn: PAGE, sel: [], fait: null,                    // nouveaux : filtre, tri, recherche, nombre montré, choisis ; fait : dernière action
   to: [], pq: '', why: '', when: '', edit: 0, add: false, go: false,              // proposer : [[pid, grade]] ; when : '' (d'office), now ou later ; edit : proposition modifiée
   mg: 0, mtri: 'anc', mq: '', mn: PAGE, haut: 0, avant: '',                       // membres (haut : défilement, avant : vue quittée)
-  joff: 0, jact: '', jq: '',                                                      // journal
+  joff: 0, jact: '', jq: '', aide: null,                                          // journal ; mode d'emploi (null : ouvert d'office ou non)
   ann: { ch: '', lang: 'fr', fr: null, en: null, ping: true, nv: true, war: 0, sent: null, go: false }   // annonce (fr, en : null, message d'office)
 });
 let V = NEUF();
@@ -56,27 +56,21 @@ const rien = k => `<p class="md-rien">${te(k)}</p>`;
 const drap = (r, px, cls = '') => GR[r] ? `<img class="pm-d ${cls}" src="img/grades/${GR[r][0]}.svg" alt="" width="${px}" height="${px}" loading="lazy">` : '';
 // temps passé depuis une date : jours, puis mois, puis ans
 function duree(ms) { const j = Math.max(0, Math.floor((now() - ms) / JOUR)); return j < 31 ? tn('pm.d', j) : j < 730 ? tn('pm.m', Math.round(j / 30.44)) : tn('pm.y', Math.floor(j / 365.25)); }
-const court = (a, n = 6) => liste(a.length > n ? [...a.slice(0, n - 1), tn('md.nOther', a.length - n + 1)] : a);
 
 /* ---------- personnes ---------- */
-function personne([pid, nom, rank, joined, here, meds = '', since = 0]) {
+function personne([pid, nom, rank, joined, here, meds = '', since = 0, ph = '']) {
   const n = clean(nom), l = own(donnees(), meds, rank < NO_RANK || meds ? joined : 0, now());
-  return { pid, brut: nom, n, f: fold(n), ini: initial(n), rank, joined, here: !!here, l, c: l.reduce((a, x) => a + x.n, 0), g: l.filter(x => x.b !== SERVICE), since };
+  return { pid, brut: nom, n, f: fold(n), ini: initial(n), rank, joined, here: !!here, l, c: l.reduce((a, x) => a + x.n, 0), g: l.filter(x => x.b !== SERVICE), since, ph };
 }
-const P = pid => (DATA && DATA.P.get(Number(pid))) || { pid, brut: '?', n: '?', f: '?', ini: '?', rank: NO_RANK, joined: 0, here: false, l: [], c: 0, g: [], since: 0 };
-const rond = (p, cls = '') => `<span class="md-av${cls}" aria-hidden="true">${esc(p.ini)}</span>`;
+const P = pid => (DATA && DATA.P.get(Number(pid))) || { pid, brut: '?', n: '?', f: '?', ini: '?', rank: NO_RANK, joined: 0, here: false, l: [], c: 0, g: [], since: 0, ph: '' };
 const nbMed = p => p.c ? tn('md.nMed', p.c) : t('md.noMed');
 const mini = p => `<span class="pm-nm" title="${esc(nbMed(p))}">${SV.medal}<span aria-hidden="true">${nf(p.c)}</span><span class="sr">${esc(nbMed(p))}</span></span>`;
 const grade = (r, px = 18) => r < NO_RANK ? `<small class="pm-g">${drap(r, px)}${esc(nomG(r))}</small>` : `<small class="pm-g">${te('md.noRank')}</small>`;
 const fiche_ = p => `#/promotions/fiche/${p.pid}`;
 const qui = (p, bas) => `<div class="md-who">${rond(p)}<span><span class="pm-n"><a href="${fiche_(p)}">${esc(p.n)}</a>${mini(p)}</span>${bas}</span></div>`;
 const arrivee = p => p.joined ? `<small class="md-qd">${te('md.since', { d: moisC(p.joined) })}</small>` : '';
-// officier : même pastille que sur la page Médailles
-function off(pid) {
-  if (!pid) return `<i class="md-of pm-of0" aria-hidden="true">#</i>`;
-  const i = DATA.offs.indexOf(pid), c = OC[(i < 0 ? pid : i) % OC.length];
-  return `<i class="md-of" style="background:${c[0]};color:${c[1]}" aria-hidden="true">${esc(P(pid).ini)}</i>`;
-}
+// officier : même photo ou même pastille que sur la page Médailles ; 0 : Discord
+const off = pid => pid ? pastille(P(pid), DATA.offs.indexOf(pid)) : '<i class="md-of pm-of0" aria-hidden="true">#</i>';
 const estMembre = p => p.here && p.rank >= TOP && p.rank <= MEMBRE, estNouveau = p => p.here && p.rank === NOUVEAU;
 const membres = () => DATA.mb || (DATA.mb = [...DATA.P.values()].filter(estMembre)), nouveaux = () => DATA.nv || (DATA.nv = [...DATA.P.values()].filter(estNouveau));
 // depuis quand ce grade : date notée par l'outil, sinon « avant le … » (jour de mise en place), sinon l'arrivée pour un nouveau
@@ -144,7 +138,7 @@ export function reset() { DATA = null; DP = null; MOI = null; FI = null; JO = nu
 export function mount(el, vue = '', arg = '') {
   const adm = ctx.isAdmin(), v = !adm ? 'moi' : VUES.includes(vue) ? vue : 'props';
   ui = { el, v, a: arg, adm, on: false };
-  el.innerHTML = `<div class="wrap md pm v-${v}" id="pm">${ctx.demoBar()}${adm ? '<div data-part="onglets"></div><div data-part="bot"></div><div data-part="main"></div>' : ''}<div id="pmv" class="md-v"><p class="loading">…</p></div></div>`;
+  el.innerHTML = `<div class="wrap md pm v-${v}" id="pm">${ctx.demoBar()}${adm ? '<div data-part="onglets"></div><div data-part="bot"></div><div data-part="main"></div><div data-part="aide"></div>' : ''}<div id="pmv" class="md-v"><p class="loading">…</p></div></div>`;
   if (!el.dataset.pm) { el.dataset.pm = '1'; RO.observe(el); el.addEventListener('click', onClick); el.addEventListener('input', onInput); el.addEventListener('change', onChange); el.addEventListener('submit', onSubmit); }
   if (adm && !DATA) prime();
   draw(); refresh();
@@ -156,7 +150,7 @@ export function mount(el, vue = '', arg = '') {
 export function unmount() {
   if (ui) { V.avant = ui.v; if (ui.v === 'membres') V.haut = ui.el.scrollTop; if (ui.v === 'proposer') V.edit = 0; }
   if (V.ann.sent && !V.ann.go) Object.assign(V.ann, { sent: null, fr: null, en: null });
-  clearInterval(T); ui = null; V.undo = null; V.add = false;
+  clearInterval(T); ui = null; V.undo = null; V.add = false; V.aide = null;
   if (V.fait && !V.fait.left) V.fait = null;
 }
 export function refresh() {
@@ -178,15 +172,17 @@ function draw() {
   if (!ui || !donnees() || !(ui.adm ? DATA : MOI)) return;
   if (!ui.on) { ui.on = true; $('#pmv', ui.el).innerHTML = CADRE[ui.v](); if (ENTREE[ui.v]) ENTREE[ui.v](); }
   $('#pm', ui.el).classList.toggle('etroit', etroit()); ui.l = tailles();
-  if (ui.adm) { part('onglets', onglets()); part('bot', ['membres', 'fiche', 'moi', 'journal'].includes(ui.v) ? '' : panneauBot()); part('main', ['', 'props', 'nouveaux', 'membres'].includes(ui.v) ? aLaMain() : ''); }
+  if (ui.adm) { part('onglets', onglets()); part('bot', ['membres', 'fiche', 'moi', 'journal'].includes(ui.v) ? '' : panneauBot()); part('main', ['', 'props', 'nouveaux', 'membres'].includes(ui.v) ? aLaMain() : ''); part('aide', aideOn('prom', ui.v, V) ? modeEmploi() : ''); }
   DESSIN[ui.v]();
 }
 const drawIf = v => { if (ui && ui.v === v && ui.on) draw(); };
 function onglets() {
   const on = ['fiche', 'moi'].includes(ui.v) ? 'membres' : ['membres', 'journal', 'nouveaux'].includes(ui.v) ? ui.v : '';
-  return `<nav class="md-tabs" aria-label="${te('nav.promos')}">${[['', 'md.t.props', new Set(DATA.props.map(x => `${x.war}:${x.pid}:${x.r}`)).size], ['nouveaux', 'pm.t.news', nouveaux().length], ['membres', 'md.t.members', membres().length], ['journal', 'md.t.log']].map(([v, k, c]) =>
-    lien(v && '/' + v, `${te(k)}${c === undefined ? '' : `<small>${nf(c)}</small>`}`, '', v === on ? ' aria-current="page"' : '')).join('')}</nav>`;
+  return avecAide(`<nav class="md-tabs" aria-label="${te('nav.promos')}">${[['', 'md.t.props', new Set(DATA.props.map(x => `${x.war}:${x.pid}:${x.r}`)).size], ['nouveaux', 'pm.t.news', nouveaux().length], ['membres', 'md.t.members', membres().length], ['journal', 'md.t.log']].map(([v, k, c]) =>
+    lien(v && '/' + v, `${te(k)}${c === undefined ? '' : `<small>${nf(c)}</small>`}`, '', v === on ? ' aria-current="page"' : '')).join('')}</nav>`, aideOn('prom', ui.v, V));
 }
+const modeEmploi = () => aide([['grade', 'pm.h1', 'pm.t.news'], ['plus', 'pm.h2', 'pm.new'], ['people', 'pm.h3', 'md.meet'], ['send', 'pm.h4']],
+  [['setpromotion joueur', 'setpromotion player', 'pm.hJ'], ['setpromotion vocal', 'setpromotion voice', 'pm.hV']], SV);
 // étapes à faire une fois sur Discord : sans ces droits, le bot ne peut rien changer. Le lien lui crée son rôle (permissions : gérer les rôles,
 // 1 << 28, et les pseudos, 1 << 27), même s'il est déjà sur le serveur ; reste à le placer au-dessus d'Adjudant-chef
 const DROITS = `https://discord.com/oauth2/authorize?client_id=${CONFIG.DISCORD_ID}&scope=bot+applications.commands&permissions=402653184&guild_id=815567975603109909&disable_guild_select=true`;
@@ -237,12 +233,12 @@ function raisons(r) {
   const l = r.l.filter(x => x.reason);
   return !l.length ? `<span class="md-non">${te('md.noWhy')}</span>` : l.map(x => `<span class="md-why">${l.length > 1 ? `<b>${esc(P(x.who).n)}</b> ` : ''}${esc(cite(x.reason))}</span>`).join('');
 }
-// à savoir avant de décider : grades sautés, ou grade obtenu il y a peu
-function note_(p, r) {
-  const s = p.rank < NO_RANK ? saute(p.rank, r) : 0, x = s > 0 ? tn('pm.skip', s) : p.since && p.rank < NOUVEAU && now() - p.since < RECENT ? t('pm.recent', { d: jour(p.since) }) : '';
-  return x ? `<span class="md-deja">${esc(x)}</span>` : '';
+// à savoir avant de décider : combien d'officiers proposent ce grade, grades sautés, ou grade obtenu il y a peu
+function marques(p, g) {
+  const s = p.rank < NO_RANK ? saute(p.rank, g.r) : 0, x = s > 0 ? tn('pm.skip', s) : p.since && p.rank < NOUVEAU && now() - p.since < RECENT ? t('pm.recent', { d: jour(p.since) }) : '';
+  return `<span class="md-mq">${fois(g, 'pm.times')}${x ? `<span class="md-deja">${esc(x)}</span>` : ''}</span>`;
 }
-const passage = (p, r) => { const g = esc(p.rank < NO_RANK ? nomG(p.rank) : t('md.noRank')); return `<div class="pm-pa">${drap(p.rank, 28)}${SV.to}${drap(r, 42)}<span><b>${esc(nomL(r))}</b><small>${te('pm.today', { g }).replace(g, `<span class="pm-un">${g}</span>`)}</small>${note_(p, r)}</span></div>`; };
+const passage = (p, g) => { const a = esc(p.rank < NO_RANK ? nomG(p.rank) : t('md.noRank')); return `<div class="pm-pa">${drap(p.rank, 28)}${SV.to}${drap(g.r, 42)}<span><b>${esc(nomL(g.r))}</b><small>${te('pm.today', { g: a }).replace(a, `<span class="pm-un">${a}</span>`)}</small>${marques(p, g)}</span></div>`; };
 const actes = r => `${r.g.war === ctx.war().n ? btn('modif', cle(r), SV.edit, 'icon-btn', ` aria-label="${te('pm.editN', { n: P(r.g.pid).n })}" title="${te('pm.edit')}"`) : ''}${btn('retire', cle(r), SV.trash, 'icon-btn', ` aria-label="${te('pm.delN', { n: P(r.g.pid).n })}" title="${te('md.del')}"`)}`;
 function decision(r) {
   const s = etat(r.g);
@@ -252,9 +248,9 @@ function tableau(l, reu) {
   const s = reu && !tableauG(), W = s ? ['21%', '29%', 'auto', '216px'] : reu ? ['17%', '24%', 'auto', '18%', '216px'] : ['19%', '27%', '24%', '21%', '9%'];   // réunion : deux boutons ; s : serré, qui propose va sous la raison
   const K = ['md.c.who', 'pm.c.prom', 'md.c.why', ...(s ? [] : ['md.c.by'])].map(te).concat(reu ? te('md.c.dec') : `<span class="sr">${te('md.c.act')}</span>`);
   return `<div class="md-tw"><table class="md-t pm-t"><thead><tr>${K.map((h, i) => `<th scope="col" style="width:${W[i]}">${h}</th>`).join('')}</tr></thead><tbody>${l.map(r => {
-    const p = P(r.g.pid), o = auteurs(r), n = esc(liste(o.map(x => P(x).n))), d = esc(quand(r.l[0], reu));
-    return `<tr class="fin"><td>${qui(p, arrivee(p))}</td><td>${passage(p, r.g.r)}</td><td>${raisons(r)}${s ? `<small class="md-qd">${n} · ${d}</small>` : ''}</td>
-      ${s ? '' : `<td><div class="md-by"><span class="md-ofs">${o.map(off).join('')}</span><span><b>${n}</b><small class="md-qd">${d}</small></span></div></td>`}
+    const p = P(r.g.pid), o = auteurs(r), n = liste(o.map(x => P(x).n)), d = quand(r.l[0], reu);
+    return `<tr class="fin"><td>${qui(p, arrivee(p))}</td><td>${passage(p, r.g)}</td><td>${raisons(r)}${s ? parQui(o.map(off), `${n} · ${d}`) : ''}</td>
+      ${s ? '' : `<td><div class="md-by"><span class="md-ofs">${o.map(off).join('')}</span><span><b>${esc(n)}</b><small class="md-qd">${esc(d)}</small></span></div></td>`}
       <td>${reu ? decision(r) : `<div class="md-act">${actes(r)}</div>`}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
@@ -266,7 +262,7 @@ function cartes(l, reu) {
     const r0 = rs[0], tete = V.tri === 'joueur' ? qui(P(r0.g.pid), grade(P(r0.g.pid).rank)) : V.tri === 'grade' ? `<div class="pm-gt">${drap(r0.g.r, 42)}<h3>${esc(nomG(r0.g.r))} <small>${symG(r0.g.r)}</small></h3></div>` : `<div class="md-by">${off(r0.l[0].who)}<span><b>${esc(P(r0.l[0].who).n)}</b></span></div>`;
     return `<section class="md-card"><header>${tete}</header>${rs.map(r => {
       const o = auteurs(r), p = P(r.g.pid), vers = V.tri === 'grade' ? '' : `<span class="pm-vers">${drap(r.g.r, 22)}<b>${esc(nomL(r.g.r))}</b></span>`;
-      return `<div class="md-l">${V.tri === 'joueur' ? '' : rond(p)}<div class="md-lt"><div class="md-ln">${V.tri === 'joueur' ? vers : `<b><a href="${fiche_(p)}">${esc(p.n)}</a></b>${grade(p.rank)}`}</div>${V.tri === 'officier' ? vers : ''}${note_(p, r.g.r)}${raisons(r)}<small class="md-qd">${V.tri === 'officier' ? '' : esc(liste(o.map(x => P(x).n))) + ' · '}${esc(jour(r.l[0].at))}</small></div>${reu ? decision(r) : `<div class="md-act">${actes(r)}</div>`}</div>`;
+      return `<div class="md-l">${V.tri === 'joueur' ? '' : rond(p)}<div class="md-lt"><div class="md-ln">${V.tri === 'joueur' ? vers : `<b><a href="${fiche_(p)}">${esc(p.n)}</a></b>${grade(p.rank)}`}</div>${V.tri === 'officier' ? vers : ''}${marques(p, r.g)}${raisons(r)}${V.tri === 'officier' ? `<small class="md-qd">${esc(jour(r.l[0].at))}</small>` : parQui(o.map(off), `${liste(o.map(x => P(x).n))} · ${jour(r.l[0].at)}`)}</div>${reu ? decision(r) : `<div class="md-act">${actes(r)}</div>`}</div>`;
     }).join('')}</section>`;
   }).join('')}</div>`;
 }
@@ -544,8 +540,8 @@ const DESSIN = {
       : vo.map(([s, ps]) => { const on = ps.every(p => pris.has(p)); return btn('salon', ps.join('.'), `${SV.voice}<span><b>${esc(s)} <small>${tne('md.nPl', ps.length)}</small></b><span>${esc(liste(ps.map(p => P(p).n)))}</span></span>${on ? SV.check : SV.plus}`, 'md-vo', ` aria-pressed="${on}"`); }).join('')}`);
     part('matrice', matrice());
     part('quand', V.edit ? '' : `<div class="pm-qd" role="radiogroup" aria-label="${te('pm.when')}">${[['later', 'pm.later'], ['now', 'pm.now']].map(([v, k]) => `<label class="md-ra${v === 'now' && !ok ? ' off' : ''}"><input type="radio" name="pmq" data-i="when" value="${v}"${(v === 'now') === mt ? ' checked' : ''}${v === 'now' && !ok ? ' disabled' : ''}><span><b>${te(k)}</b><small>${te(v === 'now' && !ok ? 'pm.nowNo' : k + 'T')}</small></span></label>`).join('')}</div>`);
-    const som = W.map(([p, r]) => P(p).n + ' ' + nomG(r));
-    part('barre', `<p aria-live="polite">${N && !V.edit ? `<b>${tne(mt ? 'pm.nProm' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(N ? court(som, petit ? 2 : 4) : t('md.pickP'))}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${V.edit ? SV.check : SV.grade}<span>${te(V.edit ? 'md.save' : mt ? 'pm.goNow' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
+    const som = W.map(([p, r]) => P(p).n + ' ' + nomG(r)), autres = mt || V.edit ? [] : DATA.props.filter(x => x.war === ctx.war().n && x.who !== DATA.me && W.some(([p, r]) => p === x.pid && r === x.r));
+    part('barre', `<p aria-live="polite">${N && !V.edit ? `<b>${tne(mt ? 'pm.nProm' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(N ? court(som, petit ? 2 : 4) : t('md.pickP'))}${aussi(autres.map(x => P(x.who).n), autres.map(x => P(x.pid).n), petit)}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${V.edit ? SV.check : SV.grade}<span>${te(V.edit ? 'md.save' : mt ? 'pm.goNow' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
   },
   membres() {
     const M = membres(), q = fold(V.mq).trim(), n = new Map(), pr = new Map();
@@ -615,7 +611,7 @@ const DESSIN = {
 const props = ids => { const s = new Set(String(ids).split('.').map(Number)); return DATA.props.filter(x => s.has(x.id)); };
 const aller = h => { location.hash = '#/promotions' + h; };
 const CLIC = {
-  relire: () => { $('#pmv', ui.el).innerHTML = '<p class="loading">…</p>'; refresh(); }, verifie: () => verifier(true), ferme: () => { V.fait = null; draw(); },
+  relire: () => { $('#pmv', ui.el).innerHTML = '<p class="loading">…</p>'; refresh(); }, aide: () => { aideClic('prom', ui.v, V); draw(); focus('aide'); }, verifie: () => verifier(true), ferme: () => { V.fait = null; draw(); },
   async reessaie(v) { try { await promouvoir(v.split('.').map(x => x.split(':').map(Number)), '', ui.v === 'nouveaux' ? 'nouveaux' : 'proposer'); ctx.toast(t('pm.again'), 'ok'); } catch (e) { rate(e); } relire(); },
   tri: v => { V.tri = v; draw(); }, off: v => { V.off = Number(v); draw(); }, war: v => { V.war = Number(v); V.off = 0; V.undo = null; draw(); },
   // modifier : la sienne si elle existe, sinon la sienne s'ajoute à côté de celle de l'autre officier

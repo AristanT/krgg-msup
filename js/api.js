@@ -156,6 +156,9 @@ const DEMO_DC = {
   Talia: ['talia.w', '', '', ['dune', 'dofus'], 90, 1300], Renko: ['renko', pic('#7fd1c7', '#0d3b38'), '', ['mc', 'pz'], 40, 600], Lune: ['lune_7', pic('#a8b4ff', '#1d2350'), '', ['elite', 'eco', 'dofus'], 300, 1700],
   Petra: ['petra', '', '', ['wow', 'gw'], 260, 2200], Osric: ['osric', '', '', ['neuf'], 2, 400], Noa: ['noa', pic('#fd8c26', '#5c1f3a'), '', ['neuf'], 1, 950], Sable: ['sable', '', '', [], 500, 900]
 };
+// photo inventée d'un joueur des démos Médailles et Promotions (n : son numéro) ; un sur sept n'en a pas
+const TEINTES = [['#fd8c26', '#7a2e0b'], ['#3fa7ff', '#123a66'], ['#c084fc', '#3b1260'], ['#45e07f', '#0f4a2a'], ['#f5c518', '#5c3d00'], ['#ff6fae', '#5c1f3a'], ['#7fd1c7', '#0d3b38'], ['#a8b4ff', '#1d2350']];
+export const photoDemo = (nom, n) => DEMO_DC[nom] ? DEMO_DC[nom][1] : n % 7 === 5 ? '' : pic(...TEINTES[n * 5 % TEINTES.length]);
 const dRoles = u => [...((DEMO_DC[u.pseudo] || [])[3] || []), ...(u.plus || [])];   // clés de ses rôles ; plus : rôles donnés pendant la démo
 const dRole = k => { const r = D_RANK[k] || D_ROLE[k]; return r ? { n: r[0], c: r[1] } : null; };
 function dc(u) {

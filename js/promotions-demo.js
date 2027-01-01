@@ -1,10 +1,11 @@
 // Promotions Foxhole : démo locale (?demo), mêmes règles que le Worker (worker/src/promotions.js, salon-prom.js) : propositions, promotions
 // tout de suite, « Annuler », réunion, journal, annonce, rôles changés par paquets. Joueurs inventés (ceux de la présentation validée par Ari),
-// gardés dans le navigateur (krgg.demo.prom.v1) ; un joueur des deux démos a le même numéro ici et dans js/medailles-demo.js.
+// gardés dans le navigateur (krgg.demo.prom.v2) ; un joueur des deux démos a le même numéro ici et dans js/medailles-demo.js.
+import { photoDemo } from './api.js';
 import { MAX_REASON, MAX_TO, MAX_MSG, clean } from './medcalc.js';
 import { TOP, MEMBRE, NOUVEAU, peut, pseudoG, annLines, annCount } from './promcalc.js';
 
-const KEY = 'krgg.demo.prom.v1';
+const KEY = 'krgg.demo.prom.v2';
 const ME = new URLSearchParams(location.search).get('demo') === 'member' ? 'Vosk' : 'Ari';   // Ari : officier ; Vosk : joueur
 const DAY = 864e5, REF = Date.parse('2027-01-01T05:00:00+01:00'), PAR = 12;         // REF : heure des dates écrites ici, ramenées à aujourd'hui
 const HAUT = ['Isolde'];                                // rôle placé au-dessus de celui du bot : Discord refuse leur pseudo
@@ -50,7 +51,7 @@ function seed(war) {
   // propositions de la guerre : joueur, nouveau grade, officiers, date, d'où, raison
   [['Orla', 6, 'Sorrel', '2026-12-19T18:34', 'site', 'Tient les stockpiles toute la guerre'], ['Dunmore', 6, 'Kaelen', '2026-12-21T21:18', 'discord', 'Au canon à chaque défense'], ['Fenn', 2, 'Sorrel', '2026-12-22T19:40', 'site', ''],
     ['Isolde', 4, 'Kaelen', '2026-12-24T17:36', 'discord', 'Toutes les défenses de Deadlands'], ['Isolde', 4, 'Sorrel', '2026-12-24T19:02', 'site', ''], ['Vosk', 5, 'Kaelen', '2026-12-26T22:58', 'discord', 'Présent à chaque op'],
-    ['Cassian', 3, 'Sorrel', '2026-12-27T21:50', 'site', 'Une op menée chaque semaine'], ['Wren', 2, 'Kaelen', '2026-12-28T23:05', 'site', 'Tient la facility depuis trois guerres'], ['Wren', 2, 'Ari', '2026-12-28T23:09', 'site', ''],
+    ['Cassian', 3, 'Sorrel', '2026-12-27T21:50', 'site', 'Une op menée chaque semaine'], ['Wren', 2, 'Kaelen', '2026-12-28T23:05', 'site', 'Tient la facility depuis trois guerres'], ['Wren', 2, 'Ari', '2026-12-28T23:09', 'site', ''], ['Wren', 2, 'Sorrel', '2026-12-29T18:20', 'discord', 'Forme tous les nouveaux logis'],
     ['Rourke', 4, 'Ari', '2026-12-28T23:12', 'site', 'A mené l’op du 28'], ['Mira', 5, 'Ari', '2026-12-29T23:42', 'site', 'Chef de char, forme les nouveaux'], ['Joren', 3, 'Ari', '2026-12-30T18:20', 'site', 'Un équipage de char formé de zéro'],
     ['Kestrel', 5, 'Ari', '2026-12-30T19:02', 'site', 'Mène l’équipe logi depuis deux guerres'], ['Maren', 6, 'Kaelen', '2026-12-30T22:40', 'discord', 'Op du 30, au mortier']].forEach(([n, r, o, d, src, reason], i) => {
     const p = M.people[id(n) - 1], lot = 'pdemo' + i.toString(36).padStart(3, '0');
@@ -69,7 +70,7 @@ const int = v => { const n = Number(v); if (!Number.isSafeInteger(n) || n < 1) f
 const lotOf = now => 'p' + now.toString(36) + (++M.seq).toString(36);
 const bump = () => { M.ver++; save(); };
 const row = (now, act, pids, a, b, reason, src, war, lot) => M.log.push({ id: M.log.reduce((n, l) => Math.max(n, l.id), 0) + 1, at: now, who: me().pid, act, pids, a, b, reason, src, war, lot, hid: 0 });
-const person = p => [p.pid, p.name, p.rank, p.joined, p.here, p.m];
+const person = p => [p.pid, p.name, p.rank, p.joined, p.here, p.m], ph = p => photoDemo(clean(p.name), p.pid);
 const grouper = (l, cle) => { const m = new Map(); l.forEach(x => { const k = cle(x); m.set(k, [...(m.get(k) || []), x]); }); return [...m.values()]; };
 function demande(l) {
   const m = new Map((Array.isArray(l) ? l : []).map(x => [int(x[0]), Number(x[1])]));
@@ -110,7 +111,7 @@ const ACT = {
     const v = String(M.ver);
     if (p.v && String(p.v) === v) return { same: true, v, bot: M.bot };
     const depuis = x => (M.hist.filter(h => h.pid === x.pid && h.b === x.rank && !h.off).pop() || { at: 0 }).at;
-    return { v, me: me().pid, people: M.people.map(x => [...person(x), depuis(x)]), props: M.props.filter(open).map(x => [x.id, x.pid, x.r, x.reason, x.who, x.at, x.src, x.state, x.war, x.dby]),
+    return { v, me: me().pid, people: M.people.map(x => [...person(x), depuis(x), ph(x)]), props: M.props.filter(open).map(x => [x.id, x.pid, x.r, x.reason, x.who, x.at, x.src, x.state, x.war, x.dby]),
       news: nouveaux(Infinity).map(h => [h.pid, h.war]), jobs: M.jobs.filter(j => j.state === 'wait' || (['hand', 'err'].includes(j.state) && j.at > now - 30 * DAY)).map(j => [j.pid, j.b, j.state]), t0: M.t0, ann: M.ann, bot: M.bot };
   },
   promFiche: p => ({ pid: int(p.pid), h: M.hist.filter(h => h.pid === Number(p.pid) && !h.off).sort((a, b) => b.hid - a.hid).map(h => [h.hid, h.a, h.b, h.at, h.war, h.who, h.reason, h.src]) }),
@@ -219,7 +220,7 @@ const ACT = {
 export async function mock(a, p, c) {
   seed(c.war);
   const now = Date.now();
-  if (a === 'promMine') { const x = me(); return wait({ p: person(x), h: M.hist.filter(h => h.pid === x.pid && !h.off).sort((m, n) => n.hid - m.hid).map(h => [h.a, h.b, h.at, h.war]), t0: M.t0 }); }
+  if (a === 'promMine') { const x = me(); return wait({ p: [...person(x), 0, ph(x)], h: M.hist.filter(h => h.pid === x.pid && !h.off).sort((m, n) => n.hid - m.hid).map(h => [h.a, h.b, h.at, h.war]), t0: M.t0 }); }
   if (ME !== 'Ari') fail('forbidden');
   if (!ACT[a]) fail('unknown_action');
   return wait(ACT[a](p, now, c.war));
