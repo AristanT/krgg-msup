@@ -58,7 +58,7 @@ const tn = (k, n, v) => t(k + ((lang() === 'fr' ? n < 2 : n === 1) ? '1' : 'N'),
 const FMT = new Map(), garde = (T, o) => { const k = T.name + locale() + JSON.stringify(o); if (!FMT.has(k)) FMT.set(k, new T(locale(), o)); return FMT.get(k); };
 const liste = a => garde(Intl.ListFormat, { type: 'conjunction' }).format(a);
 const fmt = (ms, o) => { const s = garde(Intl.DateTimeFormat, o).format(ms); return lang() === 'fr' ? s.replace(/^1 /, '1er ') : s; };
-const jour = ms => fmt(ms, { day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() === new Date(now()).getFullYear() ? {} : { year: 'numeric' }) });
+const jour = ms => fmt(ms, { day: 'numeric', month: 'short', ...(Math.abs(now() - ms) < 300 * 864e5 ? {} : { year: 'numeric' }) });   // année : seulement si elle manquerait
 const jourL = ms => fmt(ms, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), moisL = ms => fmt(ms, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const heure = ms => fmt(ms, { hour: '2-digit', minute: '2-digit' });
 const cmp = (a, b) => garde(Intl.Collator, { sensitivity: 'base', numeric: true }).compare(a, b);

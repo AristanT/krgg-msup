@@ -1,8 +1,9 @@
 // Médailles Foxhole : démo locale (?demo), mêmes règles que le Worker (worker/src/medailles.js, salon-med.js) : propositions, dons, retraits,
-// « Annuler », réunion, journal, annonce. Joueurs inventés, gardés dans le navigateur (krgg.demo.med.v1).
+// « Annuler », réunion, journal, annonce. Joueurs inventés, gardés dans le navigateur (krgg.demo.med.v2).
 import { canGive, MAX_REASON, MAX_TO, MAX_MSG } from './medcalc.js';
+import { AUTRES } from './promotions-demo.js';
 
-const KEY = 'krgg.demo.med.v1';
+const KEY = 'krgg.demo.med.v2';
 const ME = new URLSearchParams(location.search).get('demo') === 'member' ? 'Vosk' : 'Ari';   // Ari : officier ; Vosk : joueur
 const DAY = 864e5, H = 36e5;
 let M = null;
@@ -33,7 +34,8 @@ const GENS = [
   ...['Aster', 'Corvin', 'Deke', 'Elsin', 'Fenn', 'Garrick', 'Isolde', 'Joren', 'Kestrel', 'Lorne', 'Maren', 'Nessa', 'Osric', 'Perrin', 'Quill', 'Rhea', 'Soren', 'Thane', 'Ulric', 'Vesper', 'Yara'].map((n, i) => {
     const l = 'combattant logisticien builder farming defense facility artilleur assaut tankiste medic rscorg marin war114 war106 fieldcanon carto recruteur war94'.split(' ');
     return [n, 4 + i % 5, `202${1 + i % 5}-0${1 + i % 9}-1${i % 9}`, i % 7 === 3 ? 0 : 1, l.filter((x, k) => (k * 7 + i * 5) % 11 < 2 + i % 7).join(' ')];
-  })
+  }),
+  ...AUTRES   // mêmes joueurs, mêmes numéros dans la démo des promotions
 ];
 
 function seed(war) {

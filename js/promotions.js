@@ -9,7 +9,7 @@
 import { t, lang } from './i18n.js';
 import { call, isMock, snap } from './api.js';
 import { mock as demoCall } from './promotions-demo.js';
-import { NO_RANK, MAX_REASON, MAX_TO, MAX_MSG, clean, initial, own } from './medcalc.js';
+import { NO_RANK, SERVICE, MAX_REASON, MAX_TO, MAX_MSG, clean, initial, own } from './medcalc.js';
 import { GR, TOP, MEMBRE, NOUVEAU, ANN, nomG, symG, nomL, monte, saute, pseudoG, annLines, annCount } from './promcalc.js';
 import { SV as MV, OC, sv, esc, te, nf, fold, tn, tne, liste, fmt, jour, jourL, moisL, heure, cmp, ico, nomM, json, donnees } from './medailles.js';
 
@@ -43,7 +43,7 @@ let V = NEUF();
 
 /* ---------- outils ---------- */
 const $ = (s, el = document) => el.querySelector(s), now = () => ctx.now(), errText = x => ctx.errText(x), cite = r => t('md.quote', { x: r });
-const jourX = ms => fmt(ms, { day: 'numeric', month: 'long', year: 'numeric' });
+const jourX = ms => fmt(ms, { day: 'numeric', month: 'long', year: 'numeric' }), jourC = ms => fmt(ms, { day: 'numeric', month: 'short', year: 'numeric' }), moisC = ms => fmt(ms, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const btn = (a, v, html, cls = 'btn', plus = '') => `<button type="button" class="${cls}" data-a="${a}" data-v="${esc(v)}"${plus}>${html}</button>`;
 const lien = (h, html, cls = 'btn', plus = '') => `<a class="${cls}" href="#/promotions${h}"${plus}>${html}</a>`;
 const puces = (a, titre, on, l) => `<div class="md-chips" role="group" aria-label="${te(titre)}">${l.map(([v, x, n]) => btn(a, v, `${esc(x)}${n === undefined ? '' : `<small>${nf(n)}</small>`}`, 'md-chip', ` aria-pressed="${String(v) === String(on)}"`)).join('')}</div>`;
@@ -60,9 +60,9 @@ const court = (a, n = 6) => liste(a.length > n ? [...a.slice(0, n - 1), tn('md.n
 /* ---------- personnes ---------- */
 function personne([pid, nom, rank, joined, here, meds = '', since = 0]) {
   const n = clean(nom), l = own(donnees(), meds, rank < NO_RANK || meds ? joined : 0, now());
-  return { pid, brut: nom, n, f: fold(n), ini: initial(n), rank, joined, here: !!here, l, c: l.reduce((a, x) => a + x.n, 0), since };
+  return { pid, brut: nom, n, f: fold(n), ini: initial(n), rank, joined, here: !!here, l, c: l.reduce((a, x) => a + x.n, 0), g: l.filter(x => x.b !== SERVICE), since };
 }
-const P = pid => (DATA && DATA.P.get(Number(pid))) || { pid, brut: '?', n: '?', f: '?', ini: '?', rank: NO_RANK, joined: 0, here: false, l: [], c: 0, since: 0 };
+const P = pid => (DATA && DATA.P.get(Number(pid))) || { pid, brut: '?', n: '?', f: '?', ini: '?', rank: NO_RANK, joined: 0, here: false, l: [], c: 0, g: [], since: 0 };
 const rond = (p, cls = '') => `<span class="md-av${cls}" aria-hidden="true">${esc(p.ini)}</span>`;
 const nbMed = p => p.c ? tn('md.nMed', p.c) : t('md.noMed');
 const mini = p => `<span class="pm-nm" title="${esc(nbMed(p))}">${SV.medal}<span aria-hidden="true">${nf(p.c)}</span><span class="sr">${esc(nbMed(p))}</span></span>`;
@@ -81,7 +81,7 @@ const membres = () => DATA.mb || (DATA.mb = [...DATA.P.values()].filter(estMembr
 // depuis quand ce grade : date notée par l'outil, sinon « avant le … » (jour de mise en place), sinon l'arrivée pour un nouveau
 function depuisG(p) {
   const d = p.since || (p.rank === NOUVEAU ? p.joined : 0);
-  return d ? [p.since ? jourX(d) : jourL(d), duree(d)] : p.joined && p.joined < DATA.t0 ? [t('pm.before', { d: jourX(DATA.t0) }), ''] : ['—', ''];
+  return d ? [jourC(d), duree(d)] : p.joined && p.joined < DATA.t0 ? [t('pm.before', { d: jourC(DATA.t0) }), ''] : ['—', ''];
 }
 const rangA = p => p.since ? 1e15 + p.since : p.joined || 1e14;     // ancienneté dans le grade : sans date d'abord
 
@@ -197,7 +197,7 @@ function panneauBot() {
 function aLaMain() {
   const vu = new Set(), H = [], E = [];
   [...DATA.jobs].reverse().forEach(([pid, b, st]) => { if (st === 'wait' || vu.has(pid)) return; vu.add(pid); const p = P(pid); if (!p.here) return; if (st === 'hand' && p.rank === b && pseudoG(p.brut, b) !== p.brut) H.push(p); if (st === 'err' && p.rank > b) E.push([p, b]); });
-  return `${H.length ? `<p class="pm-main">${SV.hand}<span>${te('pm.hand', { l: liste(H.map(p => `${p.n} (${symG(p.rank)})`)) })}<small>${te('pm.handT')}</small></span></p>` : ''}${E.length ? `<p class="pm-main">${SV.info}<span>${te('pm.fail', { l: liste(E.map(([p, b]) => `${p.n} (${nomG(b)})`)) })}</span>${botOk() ? btn('reessaie', E.map(([p, b]) => p.pid + ':' + b).join('.'), te('md.retry'), 'btn ghost') : ''}</p>` : ''}`;
+  return `${H.length ? `<p class="pm-main">${SV.hand}<span>${te('pm.hand', { l: liste(H.map(p => `${p.n} (${symG(p.rank)})`)) })}<small>${tne('pm.handT', H.length)}</small></span></p>` : ''}${E.length ? `<p class="pm-main">${SV.info}<span>${te('pm.fail', { l: liste(E.map(([p, b]) => `${p.n} (${nomG(b)})`)) })}</span>${botOk() ? btn('reessaie', E.map(([p, b]) => p.pid + ':' + b).join('.'), te('md.retry'), 'btn ghost') : ''}</p>` : ''}`;
 }
 
 /* ---------- propositions et réunion : même tableau ---------- */
@@ -238,14 +238,14 @@ function note_(p, r) {
   const s = p.rank < NO_RANK ? saute(p.rank, r) : 0, x = s > 0 ? tn('pm.skip', s) : p.since && p.rank < NOUVEAU && now() - p.since < RECENT ? t('pm.recent', { g: nomG(p.rank), d: jour(p.since) }) : '';
   return x ? `<span class="md-deja">${esc(x)}</span>` : '';
 }
-const passage = (p, r) => `<div class="pm-pa">${drap(p.rank, 28)}${SV.to}${drap(r, 42)}<span><b>${esc(nomL(r))}</b><small>${te('pm.today', { g: p.rank < NO_RANK ? nomG(p.rank) : t('md.noRank') })}</small>${note_(p, r)}</span></div>`;
+const passage = (p, r) => { const g = esc(p.rank < NO_RANK ? nomG(p.rank) : t('md.noRank')); return `<div class="pm-pa">${drap(p.rank, 28)}${SV.to}${drap(r, 42)}<span><b>${esc(nomL(r))}</b><small>${te('pm.today', { g }).replace(g, `<span class="pm-un">${g}</span>`)}</small>${note_(p, r)}</span></div>`; };
 const actes = r => `${r.g.war === ctx.war().n ? btn('modif', cle(r), SV.edit, 'icon-btn', ` aria-label="${te('pm.editN', { n: P(r.g.pid).n })}" title="${te('pm.edit')}"`) : ''}${btn('retire', cle(r), SV.trash, 'icon-btn', ` aria-label="${te('pm.delN', { n: P(r.g.pid).n })}" title="${te('md.del')}"`)}`;
 function decision(r) {
   const s = etat(r.g);
   return `<div class="md-dec" role="group" aria-label="${te('md.c.dec')}">${btn('non', r.g.k, `${SV.x}${te('md.no')}`, 'md-no', ` aria-pressed="${s === 'no'}"`)}${btn('oui', r.g.k, `${SV.check}${te('md.yes')}`, 'md-ok', ` aria-pressed="${s === 'yes'}"`)}</div>`;
 }
 function tableau(l, reu) {
-  const W = reu ? [18, 23, 19, 20, 20] : [19, 25, 25, 23, 8];
+  const W = reu ? [18, 24, 19, 19, 20] : [19, 27, 24, 21, 9];
   return `<div class="md-tw"><table class="md-t pm-t"><thead><tr>${['md.c.who', 'pm.c.prom', 'md.c.why', 'md.c.by'].map((k, i) => `<th scope="col" style="width:${W[i]}%">${te(k)}</th>`).join('')}<th scope="col" style="width:${W[4]}%">${reu ? te('md.c.dec') : `<span class="sr">${te('md.c.act')}</span>`}</th></tr></thead><tbody>${l.map(r => {
     const p = P(r.g.pid), o = auteurs(r);
     return `<tr class="fin"><td>${qui(p, arrivee(p))}</td><td>${passage(p, r.g.r)}</td><td>${raisons(r)}</td>
@@ -308,14 +308,14 @@ async function suivre(f, r) {
 function fait(vue) {
   const f = V.fait;
   if (!f || f.vue !== vue) return '';
-  const r = f.r, l = ids => court(ids.map(p => P(p).n)), plus = r ? [r.left && f.left ? t('pm.doing', { n: nf(r.n - r.left - r.no.length), t: nf(r.n) }) : '', r.hand.length ? t('pm.handS', { l: l(r.hand) }) : '', r.no.length ? t('pm.noS', { l: l(r.no.map(x => x[0])) }) : '', r.left && !f.left ? t('pm.cron') : ''].filter(Boolean) : [];
+  const r = f.r, l = ids => court(ids.map(p => P(p).n)), plus = r ? [r.left && f.left ? t('pm.doing', { n: nf(r.n - r.left - r.no.length), t: nf(r.n) }) : '', r.hand.length ? t('pm.handS', { l: l(r.hand) }) : r.left || !r.ok ? '' : t('pm.done'), r.no.length ? t('pm.noS', { l: l(r.no.map(x => x[0])) }) : '', r.left && !f.left ? t('pm.cron') : ''].filter(Boolean) : [];
   return `<div class="md-fait" role="status">${SV.check}<span>${esc(f.txt(r))}${plus.map(x => `<small>${esc(x)}</small>`).join('')}</span>${f.lot && !f.left ? btn('defait', f.lot, `${SV.undo}${te('md.undo')}`, f.vers ? 'md-creux' : 'md-blanc') : ''}${f.vers ? lien(f.vers[0], te(f.vers[1]), 'md-blanc') : ''}${btn('ferme', '', SV.x, 'icon-btn pm-fx', ` aria-label="${te('md.close')}"`)}</div>`;
 }
 // promouvoir tout de suite : l = [[pid, grade]] ; vue : où montrer le résultat
 async function promouvoir(l, reason, vue) {
   const r = await ecrire('promNow', { to: l, reason }), noms = ids => court(ids.map(([p, g]) => vue === 'nouveaux' ? P(p).n : P(p).n + ' ' + nomG(g)));
   const f = { vue, lot: r.lot, vers: vue === 'proposer' ? ['/journal', 'pm.seeLog'] : null,
-    txt: b => { const no = new Set(b.no.map(x => x[0])), ok = l.filter(x => !no.has(x[0])); return !ok.length ? t('pm.nothing') : vue === 'nouveaux' ? tn('pm.nowCpl', ok.length, { l: noms(ok) }) : t('pm.nowOk', { l: noms(ok) }); } };
+    txt: b => { const no = new Set(b.no.map(x => x[0])), ok = l.filter(x => !no.has(x[0])); return !ok.length ? t('pm.nothing') : vue === 'nouveaux' ? tn('pm.nowCpl', ok.length, { l: noms(ok) }) : tn('pm.nowOk', ok.length, { l: noms(ok) }); } };
   suivre(f, r).catch(e => rate(e));
 }
 
@@ -330,14 +330,15 @@ function vocal(force = false) {
   }).catch(x => { VO = { t: Date.now(), l: null, busy: false, err: errText(x) }; }).then(() => { drawIf('proposer'); drawIf('nouveaux'); });
 }
 const salonDe = pid => ((VO && VO.l || []).find(x => x[1].includes(pid)) || [''])[0];
-const FN = { '': () => true, voc: p => !!salonDe(p.pid), med: p => p.c > 0, mois: p => p.joined && now() - p.joined > TROIS };
+const FN = { '': () => true, voc: p => !!salonDe(p.pid), med: p => p.g.length > 0, mois: p => p.joined && now() - p.joined > TROIS };
 function listeN() {
   const q = fold(V.nq).trim(), date = p => p.joined || Infinity;
-  return nouveaux().filter(p => FN[V.nf](p) && (!q || p.f.includes(q))).sort({ date: (a, b) => date(a) - date(b) || cmp(a.n, b.n), med: (a, b) => b.c - a.c || date(a) - date(b), nom: (a, b) => cmp(a.n, b.n) }[V.ntri]);
+  return nouveaux().filter(p => FN[V.nf](p) && (!q || p.f.includes(q))).sort({ date: (a, b) => date(a) - date(b) || cmp(a.n, b.n), med: (a, b) => b.g.length - a.g.length || date(a) - date(b), nom: (a, b) => cmp(a.n, b.n) }[V.ntri]);
 }
 const choisis = () => V.sel.filter(x => estNouveau(P(x)) && !enCours(x));
-const icones = (p, n) => p.l.length ? `<span class="pm-ics" role="img" aria-label="${esc(liste(p.l.map(x => nomM(x.id))))}">${p.l.slice(0, n).map(x => ico(x.id, true)).join('')}${p.l.length > n ? `<small>+${nf(p.l.length - n)}</small>` : ''}</span>` : '';
+const icones = (p, n) => p.g.length ? `<span class="pm-ics" role="img" aria-label="${esc(liste(p.g.map(x => nomM(x.id))))}">${p.g.slice(0, n).map(x => ico(x.id, true)).join('')}${p.g.length > n ? `<small>+${nf(p.g.length - n)}</small>` : ''}</span>` : '';
 const voix = p => { const s = salonDe(p.pid); return s ? `<span class="pm-vc">${SV.voice}${esc(s)}</span>` : ''; };
+// (médailles données par les officiers seulement : celles de service suivent la date d'arrivée, déjà affichée)
 // ce qu'on peut faire pour un joueur : proposer le grade suivant, voir sa proposition, attendre le bot
 function acte(p, vite) {
   const g = propDe(p.pid), r = p.rank - 1;
@@ -372,7 +373,7 @@ function caseG(p, r, i) {
 function matrice() {
   const W = V.to.map(([pid, r]) => [P(pid), r]), ote = p => btn('ote', p.pid, SV.x, 'icon-btn', ` aria-label="${te('md.remove', { n: p.n })}" title="${te('md.del')}"`), saut = (p, r) => saute(p.rank, r) > 0 ? `<span class="md-deja">${tne('pm.skip', saute(p.rank, r))}</span>` : '';
   if (!W.length) return rien('md.nobody');
-  return tableauG() ? `<div class="md-tw"><table class="md-t pm-mx"><thead><tr><th scope="col" style="width:23%">${te('md.c.who')}</th>${ECHELLE.map(i => `<th scope="col" style="width:11%">${esc(nomG(i))}</th>`).join('')}</tr></thead><tbody>${W.map(([p, r]) =>
+  return tableauG() ? `<div class="md-tw"><table class="md-t pm-mx"><thead><tr><th scope="col" style="width:28%">${te('md.c.who')}</th>${ECHELLE.map(i => `<th scope="col">${esc(nomG(i))}</th>`).join('')}</tr></thead><tbody>${W.map(([p, r]) =>
     `<tr class="fin"><td><div class="md-who">${rond(p)}<span><b>${esc(p.n)}</b>${saut(p, r)}</span>${ote(p)}</div></td>${ECHELLE.map(i => `<td>${caseG(p, r, i)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
     : `<div class="pm-mc">${W.map(([p, r]) => `<section><div class="md-who">${rond(p)}<span><b>${esc(p.n)}</b><small class="pm-g">${esc(nomG(p.rank))} ${SV.to} <b>${esc(nomL(r))}</b></small>${saut(p, r)}</span>${ote(p)}</div><div class="pm-7">${ECHELLE.map(i => caseG(p, r, i)).join('')}</div></section>`).join('')}</div>`;
 }
@@ -398,11 +399,11 @@ const par = ([, , , , war, who, , src]) => !ui.adm ? '' : src === 'main' ? t('pm
 // parcours : les 7 grades côte à côte ; au téléphone, une échelle du plus haut au plus bas, avec les dates
 function parcours(f) {
   const { p } = f, h = f.h || [], g = ui.adm ? propDe(p.pid) : null, etatG = i => i === p.rank ? 'now' : i > p.rank ? 'past' : g && g.r === i ? 'pr' : 'fut';
-  if (!etroit()) return `<ol class="pm-ech" aria-label="${te('pm.path')}">${ECHELLE.map(i => { const s = etatG(i); return `<li class="${s}">${drap(i, 70)}<b>${esc(nomG(i))}</b><span>${te({ now: 'pm.currentL', past: 'pm.past', pr: 'pm.prop', fut: 'pm.blank' }[s])}</span></li>`; }).join('')}</ol>`;
+  if (!etroit()) return `<ol class="pm-ech" aria-label="${te('pm.path')}">${ECHELLE.map(i => { const s = etatG(i); return `<li class="${s}">${drap(i, 70)}<b>${esc(nomG(i))}</b><span>${s === 'fut' ? '&nbsp;' : te({ now: 'pm.currentL', past: 'pm.past', pr: 'pm.prop' }[s])}</span></li>`; }).join('')}</ol>`;
   return `<ol class="pm-ev" aria-label="${te('pm.path')}">${[...ECHELLE].reverse().map(i => {
     const s = etatG(i), e = h.find(x => x[2] === i), fin = h.find(x => x[1] === i), deb = e ? e[3] : 0, l = [];
     if (s === 'pr') l.push(t('pm.propBy', { l: liste(auteurs(g).map(x => P(x).n)), d: jour(g.l[0].at) }), ...g.l.filter(x => x.reason).map(x => cite(x.reason)));
-    if (s === 'now') l.push(e ? t('pm.from', { d: jourX(deb) }) + (par(e) ? ', ' + par(e) : '') : sansDate(p) && (p.rank === NOUVEAU ? t('pm.from', { d: sansDate(p) }) : sansDate(p)), e && ui.adm && e[6] ? cite(e[6]) : '');
+    if (s === 'now') l.push(e ? ui.adm && e[5] ? t('pm.fromBy', { d: jourX(deb), l: P(e[5]).n }) : t('pm.from', { d: jourX(deb) }) : sansDate(p) && (p.rank === NOUVEAU ? t('pm.from', { d: sansDate(p) }) : sansDate(p)), e && ui.adm && e[6] ? cite(e[6]) : '');
     if (s === 'past' && (deb || i === NOUVEAU) && fin) l.push(t('pm.range', { a: deb ? jourX(deb) : jourL(p.joined), b: jourX(fin[3]) }));
     return `<li class="${s}">${drap(i, s === 'fut' ? 40 : 50)}<span><b>${esc(nomG(i))} <small>${symG(i)}</small></b>${l.filter(Boolean).map((x, k) => `<span class="${k ? 'r' : ''}">${esc(x)}</span>`).join('')}</span></li>`;
   }).join('')}</ol>`;
@@ -519,11 +520,11 @@ const DESSIN = {
   },
   nouveaux() {
     const T = nouveaux().length, l = listeN(), b = l.slice(0, V.nn), s = choisis(), ok = botOk(), petit = PETIT.matches, n = s.length;
-    part('fait', fait('nouveaux')); part('titre', tne('pm.nNews', T));
+    part('fait', fait('nouveaux')); part('titre', tne(petit ? 'pm.nNewsS' : 'pm.nNews', T));
     part('tri', trier('ntri', V.ntri, [['date', t('md.s.date')], ['med', t('nav.medals')], ['nom', t('md.s.name')]]));
     part('filtres', puces('nf', 'pm.byNew', V.nf, [['', t('md.all'), T], ['voc', t(petit ? 'pm.f.vocS' : 'pm.f.voc'), VO && VO.l ? nouveaux().filter(FN.voc).length : undefined], ['med', t('pm.f.med')], ['mois', t('pm.f.old')]]));
     const coche = p => `<input type="checkbox" data-i="sel" value="${p.pid}" aria-label="${te('pm.pick', { n: p.n })}"${s.includes(p.pid) ? ' checked' : ''}${enCours(p.pid) ? ' disabled' : ''}>`, temps = p => p.joined ? duree(p.joined) : t('pm.unknown');
-    part('liste', !b.length ? rien('md.noMem') : etroit() ? `<div class="pm-nl">${b.map(p => `<label class="${s.includes(p.pid) ? 'on' : ''}">${coche(p)}${rond(p)}<span><span class="pm-n"><b>${esc(p.n)}</b>${voix(p)}</span><small>${p.joined ? te('pm.sinceD', { d: moisL(p.joined), t: duree(p.joined) }) : te('pm.unknown')}</small>${propDe(p.pid) ? `<small class="pm-v">${te('pm.proposed', { g: nomG(propDe(p.pid).r) })}</small>` : ''}</span>${icones(p, 3)}</label>`).join('')}</div>`
+    part('liste', !b.length ? rien('md.noMem') : etroit() ? `<div class="pm-nl">${b.map(p => `<label class="${s.includes(p.pid) ? 'on' : ''}">${coche(p)}${rond(p)}<span><span class="pm-n"><b>${esc(p.n)}</b>${voix(p)}</span><small>${p.joined ? te('pm.sinceD', { d: moisC(p.joined), t: duree(p.joined) }) : te('pm.unknown')}</small>${propDe(p.pid) ? `<small class="pm-v">${te('pm.proposed', { g: nomG(propDe(p.pid).r) })}</small>` : ''}</span>${icones(p, 3)}</label>`).join('')}</div>`
       : `<div class="md-tw"><table class="md-t pm-t pm-tn"><thead><tr><th scope="col" style="width:6%"><span class="sr">${te('pm.c.pick')}</span></th><th scope="col" style="width:30%">${te('md.c.who')}</th><th scope="col" style="width:20%">${te('pm.c.time')}</th><th scope="col" style="width:24%">${te('nav.medals')}</th><th scope="col" style="width:20%"><span class="sr">${te('md.c.act')}</span></th></tr></thead><tbody>${b.map(p => `<tr class="fin${s.includes(p.pid) ? ' on' : ''}"><td><label class="pm-ck">${coche(p)}</label></td><td><div class="md-who">${rond(p)}<span class="pm-n"><a href="${fiche_(p)}">${esc(p.n)}</a>${voix(p)}</span></div></td><td>${esc(temps(p))}${p.joined ? `<small class="md-qd">${esc(jourL(p.joined))}</small>` : ''}</td><td>${icones(p, 5) || `<span class="md-non">${te('pm.none')}</span>`}</td><td><div class="pm-fin">${acte(p, true)}</div></td></tr>`).join('')}</tbody></table></div>`);
     part('plus', l.length ? plus(b.length, l.length, 'nplus') : '');
     part('barre', !n ? '' : `<div class="md-bar"><p aria-live="polite"><b>${tne('pm.nSel', n)}</b>${esc((petit ? '' : t('md.colon')) + court(s.map(x => P(x).n), petit ? 3 : 5))}</p>${petit ? '' : btn('decoche', '', te('pm.unpick'), 'btn pm-nu')}${petit ? '' : btn('attend', '', `${SV.people}<span>${te('pm.wait')}</span>`, 'btn ghost', V.go ? ' disabled' : '')}${btn('passeN', '', `${SV.grade}<span>${te('pm.pass', { g: nomG(MEMBRE) })}${n > 1 && !petit ? ` (${nf(n)})` : ''}</span>`, 'btn brass', ok && !V.go ? '' : ' disabled')}</div>`);
@@ -539,7 +540,7 @@ const DESSIN = {
     part('matrice', matrice());
     part('quand', V.edit ? '' : `<div class="pm-qd" role="radiogroup" aria-label="${te('pm.when')}">${[['later', 'pm.later'], ['now', 'pm.now']].map(([v, k]) => `<label class="md-ra${v === 'now' && !ok ? ' off' : ''}"><input type="radio" name="pmq" data-i="when" value="${v}"${(v === 'now') === mt ? ' checked' : ''}${v === 'now' && !ok ? ' disabled' : ''}><span><b>${te(k)}</b><small>${te(v === 'now' && !ok ? 'pm.nowNo' : k + 'T')}</small></span></label>`).join('')}</div>`);
     const som = W.map(([p, r]) => P(p).n + ' ' + nomG(r));
-    part('barre', `<p aria-live="polite">${N && !V.edit ? `<b>${tne(mt ? 'pm.nProm_' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(N ? court(som, 4) : t('md.pickP'))}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${V.edit ? SV.check : SV.grade}<span>${te(V.edit ? 'md.save' : mt ? 'pm.goNow' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
+    part('barre', `<p aria-live="polite">${N && !V.edit ? `<b>${tne(mt ? 'pm.nProm' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(N ? court(som, petit ? 2 : 4) : t('md.pickP'))}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${V.edit ? SV.check : SV.grade}<span>${te(V.edit ? 'md.save' : mt ? 'pm.goNow' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
   },
   membres() {
     const M = membres(), q = fold(V.mq).trim(), n = new Map(), pr = new Map();
@@ -550,10 +551,10 @@ const DESSIN = {
     part('total', tne('md.nMem', M.length));
     part('echelle', `<div class="pm-es" role="group" aria-label="${te('pm.pickG')}">${[2, 3, 4, 5, 6, 7].map(r => btn('mg', r, `${drap(r, 46)}<span><span><b>${esc(nomG(r))}</b> <i>${symG(r)}</i></span><span class="pm-bar" aria-hidden="true"><i style="width:${Math.round(100 * (n.get(r) || 0) / max)}%"></i></span>${pr.get(r) ? `<small>${tne('pm.plus', pr.get(r))}</small>` : ''}</span><strong>${nf(n.get(r) || 0)}</strong>`, 'pm-e', ` aria-pressed="${V.mg === r && !q}"`)).join('')}
       ${lien('/nouveaux', `${drap(NOUVEAU, 46)}<span><b>${esc(nomL(NOUVEAU))}</b><small>${te('pm.inNews')}</small></span><strong>${nf(nouveaux().length)}</strong>`, 'pm-e pm-e0')}</div>`);
-    part('titre', q ? tne('pm.nRes', l.length) : V.mg ? `${nf(l.length)} ${esc(nomL(V.mg))}` : tne('md.nMem', l.length));
+    part('titre', q ? tne('pm.nRes', l.length) : V.mg ? `${nf(l.length)} ${esc(nomL(V.mg))}` : te('md.allM'));
     part('tri', trier('mtri', V.mtri, [['anc', t('pm.s.age')], ['med', t('nav.medals')], ['nom', t('md.s.name')]]));
     part('liste', !b.length ? rien('md.noMem') : etroit() ? `<div class="pm-nl">${b.map(p => `<div>${rond(p)}<span><span class="pm-n"><a href="${fiche_(p)}">${esc(p.n)}</a>${mini(p)}</span>${grade(p.rank)}<small>${esc(depuisG(p).filter(Boolean).join(', '))}</small></span>${acte(p)}</div>`).join('')}</div>`
-      : `<div class="md-tw"><table class="md-t pm-t pm-tm"><thead><tr>${[['md.c.who', 29], ['pm.c.since', 21], ['nav.medals', 12], ['md.s.date', 16]].map(([k, w]) => `<th scope="col" style="width:${w}%">${te(k)}</th>`).join('')}<th scope="col" style="width:22%"><span class="sr">${te('md.c.act')}</span></th></tr></thead><tbody>${b.map(p => { const [d, s] = depuisG(p); return `<tr class="fin"><td><div class="md-who">${rond(p)}<span><a href="${fiche_(p)}">${esc(p.n)}</a>${grade(p.rank)}</span></div></td><td>${esc(d)}${s ? `<small class="md-qd">${esc(s)}</small>` : ''}</td><td>${mini(p)}</td><td>${p.joined ? esc(moisL(p.joined)) : '—'}</td><td><div class="pm-fin">${acte(p)}</div></td></tr>`; }).join('')}</tbody></table></div>`);
+      : `<div class="md-tw"><table class="md-t pm-t pm-tm"><thead><tr>${[['md.c.who', 26], ['pm.c.since', 20], ['nav.medals', 10], ['md.s.date', 13]].map(([k, w]) => `<th scope="col" style="width:${w}%">${te(k)}</th>`).join('')}<th scope="col" style="width:31%"><span class="sr">${te('md.c.act')}</span></th></tr></thead><tbody>${b.map(p => { const [d, s] = depuisG(p); return `<tr class="fin"><td><div class="md-who">${rond(p)}<span><a href="${fiche_(p)}">${esc(p.n)}</a>${grade(p.rank)}</span></div></td><td>${esc(d)}${s ? `<small class="md-qd">${esc(s)}</small>` : ''}</td><td>${mini(p)}</td><td>${p.joined ? esc(moisC(p.joined)) : '—'}</td><td><div class="pm-fin">${acte(p)}</div></td></tr>`; }).join('')}</tbody></table></div>`);
     part('plus', l.length ? plus(b.length, l.length, 'mplus') + (DATA.t0 ? `<p class="pm-pied">${te('pm.dates', { d: jourX(DATA.t0) })}</p>` : '') : '');
   },
   fiche() {
@@ -572,7 +573,7 @@ const DESSIN = {
     part('filtres', puces('joff', 'md.byOff', V.joff, [[0, t('md.all')], ...ofs.map(o => [o, P(o).n])]));
     part('actes', puces('jact', 'md.byAct', V.jact, [['', t('md.a.all')], ['prop', t('md.a.prop')], ['give', t('pm.now')], ['off', t('md.a.off')], ['vote', t('md.a.vote')], ['main', t('pm.a.main')]]));
     const r = l.filter(x => (!V.joff || x.who === V.joff) && (!V.jact || FAMILLE[x.act] === V.jact) && (!q || fold([...x.ps.map(p => P(p).n), x.gr && x.act !== 'imp' ? nomG(x.b) : '', x.txt].join(' ')).includes(q)));
-    const quoi = x => x.act === 'imp' ? `<div class="pm-pa pm-pj"><span class="pm-ic">${SV.grade}</span><b>${te('pm.allG')}</b></div>` : x.gr ? `<div class="pm-pa pm-pj${x.act === 'off' ? ' off' : ''}">${drap(x.a, 26, 'av')}${SV.to}${drap(x.b, 36)}<b>${esc(nomL(x.b))}</b></div>` : `<div class="pm-pa pm-pj"><span class="pm-ic">${SV.grade}</span><b>${tne('pm.nProm_', x.n)}</b></div>`;
+    const quoi = x => x.act === 'imp' ? `<div class="pm-pa pm-pj"><span class="pm-ic">${SV.grade}</span><b>${te('pm.allG')}</b></div>` : x.gr ? `<div class="pm-pa pm-pj${x.act === 'off' ? ' off' : ''}">${drap(x.a, 26, 'av')}${SV.to}${drap(x.b, 36)}<b>${esc(nomL(x.b))}</b></div>` : `<div class="pm-pa pm-pj"><span class="pm-ic">${SV.grade}</span><b>${tne('pm.nProm', x.n)}</b></div>`;
     const aqui = x => x.act === 'imp' ? `<b>${te('md.wholeReg')}</b>` : x.ps.length === 1 ? `<a class="md-lk" href="#/promotions/fiche/${x.ps[0]}">${esc(P(x.ps[0]).n)}</a>` : `<b>${tne('md.nPl', x.ps.length)}</b><small>${esc(court(x.ps.map(p => P(p).n), 12))}</small>`;
     const com = x => x.txt ? `<span class="md-why">${esc(x.cite ? cite(x.txt) : x.txt)}</span>` : ['yes', 'no'].includes(x.act) ? '' : `<span class="md-non">${te('md.noCom')}</span>`, nom = x => x.who ? P(x.who).n : t('md.discord'), verbe = x => `<small class="md-vb ${x.act}">${te('pm.v.' + x.act)}</small>`;
     part('liste', JO.err && !(JO.l || []).length ? `<p class="md-rien">${esc(JO.err)}</p>` : !JO.l ? '<p class="loading">…</p>' : !r.length ? rien('md.none2') : etroit()
@@ -630,7 +631,7 @@ const CLIC = {
   async attend() {
     const s = choisis(); if (!s.length || V.go || trop(s)) return;
     V.go = true; draw();
-    try { const r = await ecrire('promProp', { to: s.map(p => [p, MEMBRE]), reason: '' }); V.sel = []; V.war = ctx.war().n; V.fait = { vue: 'nouveaux', lot: r.again === r.n ? '' : r.lot, vers: ['', 'md.seeProps'], txt: () => tn('pm.meetOk', s.length, { l: court(s.map(p => P(p).n)) }) }; if (!PETIT.matches) ui.el.scrollTop = 0; } catch (e) { rate(e); }
+    try { const r = await ecrire('promProp', { to: s.map(p => [p, MEMBRE]), reason: '' }); V.sel = []; V.war = ctx.war().n; V.fait = { vue: 'nouveaux', lot: r.again ? '' : r.lot, vers: ['', 'md.seeProps'], txt: () => tn('pm.meetOk', s.length, { l: court(s.map(p => P(p).n)) }) }; if (!PETIT.matches) ui.el.scrollTop = 0; } catch (e) { rate(e); }
     V.go = false; draw(); relire();
   },
   // défaire : proposition retirée, ou rôle remis par le bot (par paquets aussi)
@@ -651,8 +652,8 @@ const CLIC = {
     try {
       if (mt) await promouvoir(l, reason, 'proposer');
       else {
-        const r = await ecrire('promProp', { to: l, reason, ...(edit ? { edit: 1 } : {}) }), neuves = r.n - r.again;
-        V.fait = { vue: 'proposer', lot: neuves ? r.lot : '', vers: ['', 'md.seeProps'], txt: () => neuves ? tn('pm.propOk', neuves, { l: noms }) : t('pm.editOk', { l: noms }) };
+        const r = await ecrire('promProp', { to: l, reason, ...(edit ? { edit: 1 } : {}) }), deja = r.again > 0;   // déjà proposés par la même personne : grade et raison à jour, rien à annuler
+        V.fait = { vue: 'proposer', lot: deja ? '' : r.lot, vers: ['', 'md.seeProps'], txt: () => tn(deja ? 'pm.editOk' : 'pm.propOk', r.n, { l: noms }) };
         V.war = ctx.war().n;
       }
       Object.assign(V, { to: [], why: '', when: '', edit: 0 });
