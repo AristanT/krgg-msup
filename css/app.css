@@ -3758,7 +3758,7 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 /* membres : les grades à gauche, du plus haut au plus bas */
 .pm-el{flex:1 1 262px}
 .pm-ml{flex:999 1 790px}
-.pm-ml .md-q{flex-basis:220px}
+.pm-ml .md-q,.v-reunion.pm .md-q{flex-basis:220px}
 .pm-es{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px;margin:0 -10px -8px}
 .pm-e{display:flex;align-items:center;gap:10px;width:100%;min-height:66px;padding:8px 12px 8px 8px;border:2px solid transparent;border-radius:18px;background:none;color:var(--text);font:500 14px/1.35 var(--f-body);text-align:left;text-decoration:none;cursor:pointer}
 .pm-e:hover{background:var(--panel2)}

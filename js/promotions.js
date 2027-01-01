@@ -70,7 +70,7 @@ const mini = p => `<span class="pm-nm" title="${esc(nbMed(p))}">${SV.medal}<span
 const grade = (r, px = 18) => r < NO_RANK ? `<small class="pm-g">${drap(r, px)}${esc(nomG(r))}</small>` : `<small class="pm-g">${te('md.noRank')}</small>`;
 const fiche_ = p => `#/promotions/fiche/${p.pid}`;
 const qui = (p, bas) => `<div class="md-who">${rond(p)}<span><span class="pm-n"><a href="${fiche_(p)}">${esc(p.n)}</a>${mini(p)}</span>${bas}</span></div>`;
-const arrivee = p => p.joined ? `<small class="md-qd">${te('md.since', { d: moisL(p.joined) })}</small>` : '';
+const arrivee = p => p.joined ? `<small class="md-qd">${te('md.since', { d: moisC(p.joined) })}</small>` : '';
 // officier : même pastille que sur la page Médailles
 function off(pid) {
   if (!pid) return `<i class="md-of pm-of0" aria-hidden="true">#</i>`;
@@ -230,7 +230,7 @@ function lignes(all) {
   if (V.tri === 'officier') l = l.flatMap(r => auteurs(r).map(o => ({ g: r.g, l: r.l.filter(x => x.who === o) })));
   return l.sort(V.tri === 'joueur' ? (a, b) => ordre(a, b) || parG(a, b) : V.tri === 'officier' ? (a, b) => cmp(P(a.l[0].who).n, P(b.l[0].who).n) || a.l[0].who - b.l[0].who || parG(a, b) || ordre(a, b) : (a, b) => parG(a, b) || ordre(a, b));
 }
-const quand = x => `${jour(x.at)} · ${heure(x.at)} · ${t(x.src === 'discord' ? 'md.discord' : 'md.site')}`;
+const quand = (x, reu) => [jour(x.at), heure(x.at), !reu && t(x.src === 'discord' ? 'md.discord' : 'md.site')].filter(Boolean).join(' · ');
 const cle = r => r.l.map(x => x.id).join('.');
 function raisons(r) {
   const l = r.l.filter(x => x.reason);
@@ -238,7 +238,7 @@ function raisons(r) {
 }
 // à savoir avant de décider : grades sautés, ou grade obtenu il y a peu
 function note_(p, r) {
-  const s = p.rank < NO_RANK ? saute(p.rank, r) : 0, x = s > 0 ? tn('pm.skip', s) : p.since && p.rank < NOUVEAU && now() - p.since < RECENT ? t('pm.recent', { g: nomG(p.rank), d: jour(p.since) }) : '';
+  const s = p.rank < NO_RANK ? saute(p.rank, r) : 0, x = s > 0 ? tn('pm.skip', s) : p.since && p.rank < NOUVEAU && now() - p.since < RECENT ? t('pm.recent', { d: jour(p.since) }) : '';
   return x ? `<span class="md-deja">${esc(x)}</span>` : '';
 }
 const passage = (p, r) => { const g = esc(p.rank < NO_RANK ? nomG(p.rank) : t('md.noRank')); return `<div class="pm-pa">${drap(p.rank, 28)}${SV.to}${drap(r, 42)}<span><b>${esc(nomL(r))}</b><small>${te('pm.today', { g }).replace(g, `<span class="pm-un">${g}</span>`)}</small>${note_(p, r)}</span></div>`; };
@@ -248,11 +248,12 @@ function decision(r) {
   return `<div class="md-dec" role="group" aria-label="${te('md.c.dec')}">${btn('non', r.g.k, `${SV.x}${te('md.no')}`, 'md-no', ` aria-pressed="${s === 'no'}"`)}${btn('oui', r.g.k, `${SV.check}${te('md.yes')}`, 'md-ok', ` aria-pressed="${s === 'yes'}"`)}</div>`;
 }
 function tableau(l, reu) {
-  const W = reu ? [18, 24, 19, 19, 20] : [19, 27, 24, 21, 9];
-  return `<div class="md-tw"><table class="md-t pm-t"><thead><tr>${['md.c.who', 'pm.c.prom', 'md.c.why', 'md.c.by'].map((k, i) => `<th scope="col" style="width:${W[i]}%">${te(k)}</th>`).join('')}<th scope="col" style="width:${W[4]}%">${reu ? te('md.c.dec') : `<span class="sr">${te('md.c.act')}</span>`}</th></tr></thead><tbody>${l.map(r => {
-    const p = P(r.g.pid), o = auteurs(r);
-    return `<tr class="fin"><td>${qui(p, arrivee(p))}</td><td>${passage(p, r.g.r)}</td><td>${raisons(r)}</td>
-      <td><div class="md-by"><span class="md-ofs">${o.map(off).join('')}</span><span><b>${esc(liste(o.map(x => P(x).n)))}</b><small class="md-qd">${esc(quand(r.l[0]))}</small></span></div></td>
+  const s = reu && !tableauG(), W = s ? ['21%', '29%', 'auto', '216px'] : reu ? ['17%', '24%', 'auto', '18%', '216px'] : ['19%', '27%', '24%', '21%', '9%'];   // réunion : deux boutons ; s : serré, qui propose va sous la raison
+  const K = ['md.c.who', 'pm.c.prom', 'md.c.why', ...(s ? [] : ['md.c.by'])].map(te).concat(reu ? te('md.c.dec') : `<span class="sr">${te('md.c.act')}</span>`);
+  return `<div class="md-tw"><table class="md-t pm-t"><thead><tr>${K.map((h, i) => `<th scope="col" style="width:${W[i]}">${h}</th>`).join('')}</tr></thead><tbody>${l.map(r => {
+    const p = P(r.g.pid), o = auteurs(r), n = esc(liste(o.map(x => P(x).n))), d = esc(quand(r.l[0], reu));
+    return `<tr class="fin"><td>${qui(p, arrivee(p))}</td><td>${passage(p, r.g.r)}</td><td>${raisons(r)}${s ? `<small class="md-qd">${n} · ${d}</small>` : ''}</td>
+      ${s ? '' : `<td><div class="md-by"><span class="md-ofs">${o.map(off).join('')}</span><span><b>${n}</b><small class="md-qd">${d}</small></span></div></td>`}
       <td>${reu ? decision(r) : `<div class="md-act">${actes(r)}</div>`}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
