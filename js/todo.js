@@ -58,6 +58,8 @@ const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').repla
 const big = o => o.cat === 'Vehicles' || o.cat === 'Structures';
 // véhicule ou structure en crate : la petite boîte orange, sur les cases, les lignes et l'objet ouvert
 const crateTag = o => o.crate && big(o) ? `<i class="sk-cr">${SV.crate}</i>` : '';
+// objet urgent : étiquette « URGENT » accrochée sous sa case (choix d'Ari, 1er janvier 2027), rien de posé sur l'icône ni sur la boîte
+const URG = () => `<i class="td-uw">${te('td.urgent')}</i>`;
 const num = v => Math.round(Number(String(v ?? '').replace(/[\s  ]/g, '').replace(',', '.')));
 function ago(ms) {
   const sec = Math.round((ms - now()) / 1000), a = Math.abs(sec), r = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
@@ -251,7 +253,7 @@ function acts(x) {
 function sum(x) {
   const nx = x.lines.filter(l => left(x, l) > 0).sort((a, b) => urg(x, b) - urg(x, a)).slice(0, 9);
   const cell = l => { const o = SK.item(l.key), tg = target(x, l), d = Math.min(done(x, l), tg), u = urg(x, l);
-    return `<span class="sk-s td-sc${u ? ' urg' : ''}" title="${esc(SK.itemName(o))} · ${nf(d)} / ${nf(tg)}${u ? ' · ' + te('td.urgent') : ''}"><span class="sk-g"><i style="width:${(tg ? d / tg * 100 : 0).toFixed(1)}%"></i></span>${SK.itemIcon(o)}${crateTag(o)}<b>${nf(tg - d)}</b></span>`; };
+    return `<span class="sk-s td-sc${u ? ' urg' : ''}" title="${esc(SK.itemName(o))} · ${nf(d)} / ${nf(tg)}${u ? ' · ' + te('td.urgent') : ''}"><span class="sk-g"><i style="width:${(tg ? d / tg * 100 : 0).toFixed(1)}%"></i></span>${SK.itemIcon(o)}${crateTag(o)}<b>${nf(tg - d)}</b>${u ? URG() : ''}</span>`; };
   return `<article class="td-card t-${x.type}${x.state === 'done' ? ' fin' : ''}" id="tl-${esc(x.id)}">${chead(x)}
     ${nx.length ? `<div class="td-next"><small>${te('td.next')}</small><div>${nx.map(cell).join('')}</div></div>` : `<p class="td-alld">${SV.check}${te('td.allDone')}</p>`}
     <button type="button" class="btn td-open" data-to="${esc(x.id)}">${te('td.open')}<b>${te(x.lines.length === 1 ? 'td.cObj1' : 'td.cObjN', { n: nf(x.lines.length) })}</b>${SV.arrow}</button></article>`;
@@ -575,7 +577,7 @@ function builder(st) {
       const n = stockOf(st, o.key), gaps = gapsOf(st, o.key), ln = st.lines.find(l => l.key === o.key), hot = !!ln && !!ln.urgent;
       const tip = [hot ? t('td.urgent') : '', st.type === 'move' ? t('td.atStart', { n: nf(n) }) : t('td.inStock', { n: nf(n) }), ...gaps.map(g => t('td.gapL', { w: SK.scopeName(g.scope, true), n: nf(g.n), v: nf(g.have), m: nf(g.miss) }))].filter(Boolean).join(' · ');
       return `<button type="button" class="sk-s td-it${ln ? ' in' : ''}${hot ? ' urg' : ''}${gaps.length ? ' gap' : ''}${st.type === 'move' && !n ? ' zero' : ''}" data-pk="${esc(o.key)}" data-tv="${esc(SK.itemName(o))}" data-tip="${esc(tip)}" aria-label="${esc(SK.itemName(o) + ', ' + tip)}">
-        ${SK.itemIcon(o)}${crateTag(o)}${n ? `<b>${nf(n)}</b>` : ''}${gaps.length ? '<i class="td-gi">!</i>' : ''}${ln ? `<i class="td-ck">${SV.check}</i>` : ''}</button>`;
+        ${SK.itemIcon(o)}${crateTag(o)}${n ? `<b>${nf(n)}</b>` : ''}${gaps.length ? '<i class="td-gi">!</i>' : ''}${ln ? `<i class="td-ck">${SV.check}</i>` : ''}${hot ? URG() : ''}</button>`;
     }).join('') || `<p class="empty">${te('sk.noMatch')}</p>`;
   };
   const after = () => { B.dirty = true; lines(); draw(); };

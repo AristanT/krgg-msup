@@ -809,7 +809,7 @@ img[src*="img/types/"],img[src*="img/bunker/"],img[src$="img/msup.png"],img[src$
 .modal{position:fixed;inset:0;background:rgba(10,9,8,.72);display:grid;place-items:center;z-index:1900;padding:20px}
 .mbox{width:min(460px,100%)}
 .mbox .in{padding:24px 26px}
-.mbox .sk-s.in{padding:0}   /* case d'un objet déjà choisi, dans une fenêtre : son icône reste centrée */
+.mbox .sk-s.in{padding:0;max-height:none;overflow:visible}   /* « in » est aussi la case d'un objet déjà choisi : icône centrée, étiquette entière */
 .mbox p{color:var(--text2);margin:10px 0 0}
 .mbox .minput{margin-top:16px}
 .macts{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
@@ -2431,10 +2431,10 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .td-next>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:5px;padding:10px;border-radius:16px;background:rgba(0,0,0,.32)}
 .td-sc{cursor:default;color:#fff}.td-sc .sk-i{--s:34px}.td-sc>b{font-size:12px}
 .td-sc .sk-g i{background:var(--tc)}
-/* urgent : toute la case en rouge (celui de Stockpile all sous 5 % d'un objectif), rien de posé sur l'icône ni sur la boîte */
-.td-sc.urg,.td-it.urg{background:radial-gradient(circle at 50% 40%,#c2352a,#80201a 72%)}
-.td-it.urg:hover{background:radial-gradient(circle at 50% 40%,#d6443a,#932a22 72%)}
-.td-sc.urg{--tc:#ffc2ba;box-shadow:inset 0 0 0 1.5px #ff6b5f,inset 0 -10px 18px rgba(0,0,0,.25)}
+/* urgent : étiquette accrochée sous la case, rien de posé sur l'icône ni sur la boîte */
+.td-sc.urg,.td-it.urg{margin-bottom:14px;border-radius:10px 10px 0 0}
+.td-sc.urg{box-shadow:inset 0 0 0 1.5px #f0463a}
+.td-uw{position:absolute;left:0;right:0;top:calc(100% - 1px);height:15px;border-radius:0 0 8px 8px;background:#f0463a;color:#fff;font:800 9px/15px var(--f-body);letter-spacing:.03em;text-align:center;text-transform:uppercase;white-space:nowrap}
 /* boîte des véhicules et structures en crates : dans la case, et devant le nom sur une ligne */
 .td-sc>.sk-cr{left:4px;width:16px;height:16px}
 .td-sc:has(>.sk-g)>.sk-cr{top:12px}
