@@ -495,7 +495,7 @@ const DESSIN = {
       return btn('med', m.id, `${ico(m.id)}<span>${coupe(m.s[li()])}</span>${n ? `<em>${W.length > 1 ? te('md.nHave', { n: nf(n), t: nf(W.length) }) : te('md.have')}</em>` : ''}`, 'md-tl', ` aria-pressed="${x}"`);
     }).join('')}</div></section>`).join('')}</div>` : rien('md.noM'));
     // déjà proposées par d'autres officiers pendant cette guerre : la sienne s'ajoute
-    const autres = V.now ? [] : DATA.props.filter(x => x.war === ctx.war().n && x.who !== DATA.me && V.pour.includes(x.pid) && ms.includes(x.m));
+    const autres = V.now ? [] : V.pour.flatMap(p => DATA.props.filter(x => x.pid === p && x.war === ctx.war().n && x.who !== DATA.me && ms.includes(x.m)));
     const deux = W.filter(p => ms.some(m => p.has.has(m))).map(p => p.n), quoi = N ? t('md.for', { m: liste(ms.map(nomM)), l: W.length > 6 ? tn('md.nPl', W.length) : liste(W.map(p => p.n)) }) : t(W.length ? 'md.pickM' : 'md.pickP');
     part('barre', `<p aria-live="polite">${N ? `<b>${tne(V.now ? 'md.nMed' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(quoi)}${N && deux.length ? `<small>${te(deux.length > 1 ? 'md.haveN' : 'md.have1', { n: nf(deux.length), l: court(deux) })}</small>` : ''}${aussi(autres.map(x => P(x.who).n), autres.map(x => P(x.pid).n + (ms.length > 1 ? ` (${nomM(x.m)})` : '')), petit)}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${SV.plus}<span>${te(V.now ? 'md.giveB' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
   },

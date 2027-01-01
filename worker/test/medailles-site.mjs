@@ -113,8 +113,9 @@ try {
   assert.match(await K.txt('#view'), /D.j. obtenue|2e fois|déjà/i, 'déjà obtenue signalée');
   await K.clic('[data-a=modif]'); await K.p.fill('.md-mb textarea', 'Tient la ligne'); await K.clic('.md-mb .btn.brass'); await K.a('.md-l', 'Tient la ligne'); await K.photo('4-tel');
   step('2e officier sur téléphone : recherche, « déjà obtenue », raison changée');
-  await K.va('#/medailles/proposer'); await K.a('#view', 'Op 1'); await K.clic('[data-a=salon]'); await K.clic('.md-w .md-tl[data-v=combattant]'); await K.a('.md-au', 'Déjà proposé par Ari : Joueur 0, Mira et Vosk'); await K.photo('4-deja'); await K.clic('[data-a=envoie]');
-  await K.a('.md-fait', '3 propositions'); await K.att(async () => await K.n('.md-l') === 6 && await K.n('.md-fois') === 3, '6 cartes, dont 3 proposées deux fois'); await K.a('.md-fois', 'Proposée 2 fois'); await K.photo('4-deux-fois');
+  await K.va('#/medailles/proposer'); await K.a('#view', 'Op 1'); await K.clic('[data-a=salon]'); await K.clic('.md-w .md-tl[data-v=combattant]'); await K.a('.md-au', 'Déjà proposé par Ari : Vosk, Mira et Joueur 0'); await K.photo('4-deja'); await K.clic('[data-a=envoie]');
+  await K.a('.md-fait', '2 propositions ajoutées'); await K.a('.md-fait', 'déjà fait 1 autre');   // sa raison pour Mira compte déjà
+  await K.va('#/medailles'); await K.p.fill('[data-i=q]', ''); await K.att(async () => await K.n('.md-l') === 6 && await K.n('.md-fois') === 3, '6 cartes, dont 3 proposées deux fois'); await K.a('.md-fois', 'Proposée 2 fois'); await K.photo('4-deux-fois');
   const K1 = await K.fin(); assert.ok(K1.includes('medEdit'));
   step('même salon, même médaille : « Déjà proposé par Ari » avant l’envoi, « Proposée 2 fois » après, sans ligne en double');
 

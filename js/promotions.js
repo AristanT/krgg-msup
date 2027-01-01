@@ -540,7 +540,7 @@ const DESSIN = {
       : vo.map(([s, ps]) => { const on = ps.every(p => pris.has(p)); return btn('salon', ps.join('.'), `${SV.voice}<span><b>${esc(s)} <small>${tne('md.nPl', ps.length)}</small></b><span>${esc(liste(ps.map(p => P(p).n)))}</span></span>${on ? SV.check : SV.plus}`, 'md-vo', ` aria-pressed="${on}"`); }).join('')}`);
     part('matrice', matrice());
     part('quand', V.edit ? '' : `<div class="pm-qd" role="radiogroup" aria-label="${te('pm.when')}">${[['later', 'pm.later'], ['now', 'pm.now']].map(([v, k]) => `<label class="md-ra${v === 'now' && !ok ? ' off' : ''}"><input type="radio" name="pmq" data-i="when" value="${v}"${(v === 'now') === mt ? ' checked' : ''}${v === 'now' && !ok ? ' disabled' : ''}><span><b>${te(k)}</b><small>${te(v === 'now' && !ok ? 'pm.nowNo' : k + 'T')}</small></span></label>`).join('')}</div>`);
-    const som = W.map(([p, r]) => P(p).n + ' ' + nomG(r)), autres = mt || V.edit ? [] : DATA.props.filter(x => x.war === ctx.war().n && x.who !== DATA.me && W.some(([p, r]) => p === x.pid && r === x.r));
+    const som = W.map(([p, r]) => P(p).n + ' ' + nomG(r)), autres = mt || V.edit ? [] : W.flatMap(([p, r]) => DATA.props.filter(x => x.pid === p && x.r === r && x.war === ctx.war().n && x.who !== DATA.me));
     part('barre', `<p aria-live="polite">${N && !V.edit ? `<b>${tne(mt ? 'pm.nProm' : 'md.nProp', N)}${te('md.colon')}</b>` : ''}${esc(N ? court(som, petit ? 2 : 4) : t('md.pickP'))}${aussi(autres.map(x => P(x.who).n), autres.map(x => P(x.pid).n), petit)}</p>${petit ? '' : lien('', te('md.cancel'), 'btn ghost')}${btn('envoie', '', `${V.edit ? SV.check : SV.grade}<span>${te(V.edit ? 'md.save' : mt ? 'pm.goNow' : 'md.proposeB')}</span>`, 'btn brass', N && !V.go ? '' : ' disabled')}`);
   },
   membres() {
