@@ -29,7 +29,8 @@ import { NO_RANK, MAX_REASON, MAX_TO, clean } from '../../js/medcalc.js';
 import { E, raw, str, obj, newId } from './util.js';
 import { db, all, metaGet, metaPut, schemaMed } from './db.js';
 import { GUILD, APP, dc, lock, unlock, runOf } from './salon.js';
-import { RANK_IDS, VER, OUVERT, didOf, rankOf, bump, moi, entier } from './medailles.js';
+import { RANK_IDS, VER, OUVERT, didOf, rankOf, bump, moi, entier, signe } from './medailles.js';
+import { guerre } from './salon-med.js';
 
 const GRADES = RANK_IDS.slice(TOP);                    // rôles que le bot donne ou retire
 const LIGNES = 300, PAR = 12, ESSAIS = 5;              // lignes du journal par demande, joueurs par passage, essais d'un même changement
@@ -292,6 +293,23 @@ export async function remettre(env, lot, now) {
   const d = db(env), r = await d.prepare("UPDATE OR IGNORE prom_props SET state = 'wait', x = '' WHERE x = ?1 AND lot = ?1 AND state = 'off'").bind(lot).run(), n = r.meta.changes;
   if (n) await d.batch([d.prepare('UPDATE prom_log SET hid = 0 WHERE lot = ?').bind(lot), bump(env, now)]);
   return { n };
+}
+
+/* ---------- reprise de l'ancienne liste ---------- */
+// POST /promotions { data, sig } : promotions notées avant dans un Google Doc, ajoutées une seule fois à la demande d'Ari (1er janvier 2027), au
+// nom de l'officier qui les propose. Des propositions seulement : aucun rôle ne change sur Discord. Les noms ne passent pas par ce dépôt public ;
+// sig : comme la reprise des médailles (signe), ici seulement la clé publique. data = { at : heure de la signature, 10 min au plus, by : pid de
+// l'officier, to : [[pid, grade], …] } ; sans to : les joueurs, pour retrouver chacun (rien n'est écrit). Refusée dès qu'une reprise a été faite
+const CLE_LISTE = '69d114797763c0a7b0db9e508f7c10b029d3d6a216ba38c3a2cfde0f37a80500', REPRISE = 'prom:liste';
+export async function repriseListe(env, p, now) {
+  const x = JSON.parse(await signe(p, String(env.PROM_KEY || CLE_LISTE)));          // PROM_KEY : autre clé publique (banc de test)
+  if (!(Math.abs(now - x.at) < 6e5)) throw E('forbidden');
+  await schemaMed(env);
+  if ((await metaGet(env, [REPRISE]))[REPRISE]) throw E('med_done');
+  if (!x.to) return raw((await db(env).prepare('SELECT json_group_array(json_array(pid, name, rank, here)) AS j FROM med_people').first()).j);
+  const r = await proposer(env, { who: entier(x.by), to: x.to, reason: '', src: 'gdoc', war: await guerre(env) }, now);
+  await metaPut(env, REPRISE, r.lot, now).run();
+  return r;
 }
 
 /* ---------- avant l'annonce ---------- */

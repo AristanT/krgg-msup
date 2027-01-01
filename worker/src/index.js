@@ -21,6 +21,7 @@
 //                 /setmédailles (salon-med.js) et /setpromotion (salon-prom.js)
 //   GET  /med/<médailles>.jpg  image de la commande /médailles (med-image.js)
 //   POST /medailles  reprise des médaillés du wiki, une seule fois, signée (repriseWiki de medailles.js)
+//   POST /promotions reprise de l'ancienne liste de promotions, une seule fois, signée (repriseListe de promotions.js)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
 // sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js). Avant eux, une fois par jour à
 // midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js) ; et les annonces de commandes
@@ -50,7 +51,7 @@ import { annonce, orderCron, orderInfo } from './salon-order.js';
 import { guildRead, scriptRead } from './membres.js';
 import { medailles, medInfo, repriseWiki } from './medailles.js';
 import { salons, voix, annoncer, medCron, medEmojis, medSalonInfo, MED_CLICKS } from './salon-med.js';
-import { promotions, promInfo } from './promotions.js';
+import { promotions, promInfo, repriseListe } from './promotions.js';
 import { annoncer as annoncerProm, promCron, EMO_PROM, PROM_CLICKS } from './salon-prom.js';
 import { image } from './med-image.js';
 
@@ -70,8 +71,9 @@ export const V = 'etape-2';
 // 14 : nouvelle commande Facilities annoncée dans le salon « facilities » (salon-order.js, 29 décembre 2026) ;
 // 15 : membres du serveur et annonces d'un salon lus pour le script Google (scriptRead, membres.js, 30 décembre 2026) ;
 // 16 : médailles Foxhole, page officiers, /médailles, /setmédailles et annonce de fin de guerre (medailles.js, salon-med.js, 31 décembre 2026) ;
-// 17 : promotions des membres, page officiers, /setpromotion, rôles et symboles changés par le bot (promotions.js, salon-prom.js, 1er janvier 2027)
-export const REV = 17;
+// 17 : promotions des membres, page officiers, /setpromotion, rôles et symboles changés par le bot (promotions.js, salon-prom.js, 1er janvier 2027) ;
+// 18 : reprise de l'ancienne liste de promotions du Google Doc (promotions.js, 1er janvier 2027)
+export const REV = 18;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -160,6 +162,7 @@ export default {
       if (!req || typeof req !== 'object') throw new Error('invalid_text');
       if (path === '/google') out = { ok: true, data: await fromGoogle(env, req, now) };
       else if (path === '/medailles') out = { ok: true, data: await repriseWiki(env, req, now) };
+      else if (path === '/promotions') out = { ok: true, data: await repriseListe(env, req, now) };
       else if (path === '/' || path === '/api') out = { ok: true, data: await route(env, req, now, request.headers.get('CF-Connecting-IP'), ctx) };
       else return send(JSON.stringify({ ok: false, error: 'unknown_action' }), 404);
     } catch (err) {

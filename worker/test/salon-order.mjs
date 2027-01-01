@@ -83,7 +83,7 @@ const passe = async (qui = 'mira', o = {}) => { const r = await api(qui, cmd(o))
 assert.match(CONFIG, new RegExp(`"ORDER_CHANNEL": "${CH}"`)); assert.ok(orderReady(env));
 await cron(); let s = await etat();
 assert.deepEqual(DS.emo.map(e => e.name), ['k_tool_order']); assert.deepEqual(s, { ready: true, droits: true, attente: 0, last: null }); assert.equal(DS.msgs.length, 0);
-assert.equal(await cron(), 0); assert.equal((await ping()).rev, 17); { const t = JSON.stringify(await ping()); assert.ok(!t.includes('jeton') && !t.includes(KEY)); }
+assert.equal(await cron(), 0); assert.equal((await ping()).rev, 18); { const t = JSON.stringify(await ping()); assert.ok(!t.includes('jeton') && !t.includes(KEY)); }
 step('icône créée, droit d’écrire vérifié, rien d’envoyé, puis plus aucun appel ; rien de secret dans /ping');
 
 /* ---------- 2) une nouvelle commande ---------- */

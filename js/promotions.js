@@ -230,7 +230,8 @@ function lignes(all) {
   if (V.tri === 'officier') l = l.flatMap(r => auteurs(r).map(o => ({ g: r.g, l: r.l.filter(x => x.who === o) })));
   return l.sort(V.tri === 'joueur' ? (a, b) => ordre(a, b) || parG(a, b) : V.tri === 'officier' ? (a, b) => cmp(P(a.l[0].who).n, P(b.l[0].who).n) || a.l[0].who - b.l[0].who || parG(a, b) || ordre(a, b) : (a, b) => parG(a, b) || ordre(a, b));
 }
-const quand = (x, reu) => [jour(x.at), heure(x.at), !reu && t(x.src === 'discord' ? 'md.discord' : 'md.site')].filter(Boolean).join(' · ');
+const ORIGINE = { discord: 'md.discord', gdoc: 'pm.gdoc' }, origine = x => ORIGINE[x.src] || 'md.site';   // gdoc : ancienne liste, reprise le 1er janvier 2027
+const quand = (x, reu) => [jour(x.at), heure(x.at), !reu && t(origine(x))].filter(Boolean).join(' · ');
 const cle = r => r.l.map(x => x.id).join('.');
 function raisons(r) {
   const l = r.l.filter(x => x.reason);
@@ -582,7 +583,7 @@ const DESSIN = {
     const com = x => x.txt ? `<span class="md-why">${esc(x.cite ? cite(x.txt) : x.txt)}</span>` : ['yes', 'no'].includes(x.act) ? '' : `<span class="md-non">${te('md.noCom')}</span>`, nom = x => x.who ? P(x.who).n : t('md.discord'), verbe = x => `<small class="md-vb ${x.act}">${te('pm.v.' + x.act)}</small>`;
     part('liste', JO.err && !(JO.l || []).length ? `<p class="md-rien">${esc(JO.err)}</p>` : !JO.l ? '<p class="loading">…</p>' : !r.length ? rien('md.none2') : etroit()
       ? `<div class="md-cards">${r.map(x => `<section class="md-card md-cj"><div class="md-by">${off(x.who)}<span><b>${esc(nom(x))}</b>${verbe(x)}</span><small class="md-qd">${esc(jour(x.at))} · ${esc(heure(x.at))}</small></div>${quoi(x)}<div class="md-aq">${aqui(x)}</div>${x.txt ? com(x) : ''}</section>`).join('')}</div>`
-      : `<div class="md-tw"><table class="md-t pm-t md-tj"><thead><tr>${[['md.c.qui', 22], ['pm.c.new', 22], ['md.c.who', 18], ['md.c.com', 25], ['md.c.when', 13]].map(([k, w]) => `<th scope="col" style="width:${w}%">${te(k)}</th>`).join('')}</tr></thead><tbody>${r.map(x => `<tr class="fin"><td><div class="md-by">${off(x.who)}<span><b>${esc(nom(x))}</b>${verbe(x)}</span></div></td><td>${quoi(x)}</td><td class="md-aq">${aqui(x)}</td><td>${com(x)}</td><td><span class="md-d1">${esc(jour(x.at))} · ${esc(heure(x.at))}</span><small class="md-qd">${te(x.src === 'discord' ? 'md.discord' : 'md.site')}</small></td></tr>`).join('')}</tbody></table></div>`);
+      : `<div class="md-tw"><table class="md-t pm-t md-tj"><thead><tr>${[['md.c.qui', 22], ['pm.c.new', 22], ['md.c.who', 18], ['md.c.com', 25], ['md.c.when', 13]].map(([k, w]) => `<th scope="col" style="width:${w}%">${te(k)}</th>`).join('')}</tr></thead><tbody>${r.map(x => `<tr class="fin"><td><div class="md-by">${off(x.who)}<span><b>${esc(nom(x))}</b>${verbe(x)}</span></div></td><td>${quoi(x)}</td><td class="md-aq">${aqui(x)}</td><td>${com(x)}</td><td><span class="md-d1">${esc(jour(x.at))} · ${esc(heure(x.at))}</span><small class="md-qd">${te(origine(x))}</small></td></tr>`).join('')}</tbody></table></div>`);
     part('plus', JO.l && !JO.fin ? `<div class="md-pg">${btn('ancien', '', te(JO.busy ? 'md.wait' : 'md.older'), 'btn ghost', JO.busy ? ' disabled' : '')}</div>` : '');
   },
   annonce() {

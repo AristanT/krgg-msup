@@ -246,10 +246,14 @@ async function voter(env, who, p, now) {
 // data = { by: [did, pseudo], l: [[did, pseudo, date d'arrivée (ms), [médailles]], …] }
 const CLE_WIKI = '7717287aaeca5bf37ec5f590a6f0b537b3281317244121e027c0a6a02b7d0e4a';
 const octets = h => new Uint8Array((String(h).match(/[0-9a-f]{2}/gi) || []).map(b => parseInt(b, 16)));
-export async function repriseWiki(env, p, now) {
-  const data = String(p.data || ''), hex = String(env.MED_KEY || CLE_WIKI);   // MED_KEY : autre clé publique (banc de test)
-  const cle = await crypto.subtle.importKey('raw', octets(hex), { name: 'Ed25519' }, false, ['verify']);
+// rend data si sa signature est bonne pour cette clé publique
+export async function signe(p, hex) {
+  const data = String(p.data || ''), cle = await crypto.subtle.importKey('raw', octets(hex), { name: 'Ed25519' }, false, ['verify']);
   if (!/^[0-9a-f]{128}$/.test(String(p.sig || '')) || !await crypto.subtle.verify('Ed25519', cle, octets(p.sig), new TextEncoder().encode(await sha256(data)))) throw E('forbidden');
+  return data;
+}
+export async function repriseWiki(env, p, now) {
+  const data = await signe(p, String(env.MED_KEY || CLE_WIKI));   // MED_KEY : autre clé publique (banc de test)
   await schemaMed(env);
   if ((await metaGet(env, [WIKI]))[WIKI]) throw E('med_done');
   const d = db(env), x = JSON.parse(data);

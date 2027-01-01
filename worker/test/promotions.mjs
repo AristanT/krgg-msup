@@ -288,9 +288,22 @@ for (let k = 0; k < 30; k++) gens(did(600 + k), '⊙ Foule' + k, [R[8]]); salle(
 d = await dc(clic(bout('sku:pr:off').custom_id), OFF); assert.match(d.t, /Promotion annulée/); let n11 = 0; while ((await sql("SELECT COUNT(*) AS n FROM prom_jobs WHERE state = 'wait'"))[0].n && n11++ < 6) await cron(); assert.ok(Array.from({ length: 30 }, (_, k) => qui(did(600 + k))).every(x => x.roles[0] === R[8] && x.nick.startsWith('⊙')));
 step('/setpromotion vocal : nouveaux du salon, retirer, ajouter, tout remettre, passer, annuler ; 30 nouveaux par paquets ; salon vide, panne');
 
-/* ---------- 12) emojis, ping, journal par pages, secrets ---------- */
+/* ---------- 12) reprise de l'ancienne liste (Google Doc) ---------- */
+const LK = paire(); env.PROM_KEY = pub(LK);
+const reprise = async (o, k = LK) => { const data = JSON.stringify(o); return JSON.parse(await (await post('/promotions', { data, sig: crypto.sign(null, Buffer.from(crypto.createHash('sha256').update(data).digest('hex')), k.privateKey).toString('hex') })).text()); };
+assert.equal((await reprise({ at: T }, DK)).error, 'forbidden'); assert.equal((await reprise({ at: T - 11 * MIN })).error, 'forbidden'); assert.equal(JSON.parse(await (await post('/promotions', { data: '{}' })).text()).error, 'forbidden');
+const tous = (await reprise({ at: T })).data, lui = (await va('ari', 'promList')).me, chef = tous.find(x => x[2] < 2 && x[0] !== lui && x[3])[0], [f1, f2] = ['⊙ Foule1', '⊙ Foule2'].map(n => tous.find(x => x[1] === n)[0]);
+assert.ok(tous.length > 40 && tous.every(x => x.length === 4) && !/90000\d{4}/.test(JSON.stringify(tous)));
+const rep = (await reprise({ at: T, by: chef, to: [[f1, 7], [f2, 6], [chef, 4]] })).data; assert.equal(rep.n, 2); assert.deepEqual(DS.calls, []);   // proposés seulement : Discord n'est même pas appelé
+const gd = (await va('ari', 'promList')).props.filter(x => x[6] === 'gdoc'); assert.deepEqual(gd.map(x => [x[1], x[2], x[3], x[4], x[7], x[8]]), [[f1, 7, '', chef, 'wait', 143], [f2, 6, '', chef, 'wait', 143]]);
+assert.deepEqual((await sql("SELECT act, who, src, a, b FROM prom_log WHERE src = 'gdoc' ORDER BY b")).map(x => [x.act, x.who, x.src, x.a, x.b]), [['prop', chef, 'gdoc', 8, 6], ['prop', chef, 'gdoc', 8, 7]]);
+assert.equal((await reprise({ at: T })).error, 'med_done'); assert.equal((await reprise({ at: T, by: chef, to: [[f1, 5]] })).error, 'med_done');
+assert.equal((await va('ari', 'promUndo', { lot: rep.lot })).n, 2); assert.equal((await va('ari', 'promList')).props.filter(x => x[6] === 'gdoc').length, 0);
+step('ancienne liste : signature, une seule fois, au nom de l’officier, propositions seulement, annulable d’un coup');
+
+/* ---------- 13) emojis, ping, journal par pages, secrets ---------- */
 for (let k = 0; k < 20; k++) await cron(); assert.equal(DS.emo.filter(x => x.name.startsWith('k_gr_')).length, 9); assert.ok(DS.emo.every(x => /^[a-z0-9_]{2,32}$/.test(x.name)));
-let p = await ping(); assert.equal(p.rev, 17); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
+let p = await ping(); assert.equal(p.rev, 18); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
 r = await va('ari', 'promLog'); assert.equal(r.n, 300); r = await va('ari', 'promLog', { avant: r.l[2][0] }); assert.ok(r.l.length); await non('ari', 'promLog', { avant: 'x' }, 'invalid_number');
 assert.deepEqual(await sql("SELECT k FROM meta WHERE k LIKE 'prom:v:%' OR k IN ('prom:lock', 'prom:ann', 'prom:job')"), []);
 step('drapeaux ajoutés aux emojis du bot ; /ping ; journal par pages ; rien de secret, rien qui traîne');
