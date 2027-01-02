@@ -159,7 +159,6 @@ function route_(req) {
   if (String(a).indexOf('mot') === 0) return mot_(u, a, req);     // mot du jour : mots, parties finies et classement
   // la suite : partie Foxhole, membres valides
   if (!fox_(u)) throw new Error('forbidden');
-  if (LOGI_RE.test(String(a))) return logiForward_(req); // logistique : sur Cloudflare ; appel d'un ancien site garde par un navigateur, transmis
   if (a === 'list') return list_(u, req);
   if (a === 'update') return update_(u, req);
   if (a === 'link') return link_(u, req);
@@ -1942,15 +1941,15 @@ function motJourOk_(req) {
 /* ---------- Logistique (Cloudflare) ----------
    Stockpile all, Todolist et Commande Facilities sont sur le Worker Cloudflare krgg-api (dossier worker du repo, base D1 krgg) depuis le
    16 decembre 2026 (page Obsidian « Migration Cloudflare ») : le site lui envoie directement les actions stock*, todo* et order*
-   (LOGI_API dans js/config.js). Une de ces actions qui arrive encore ici (ancien site garde par un navigateur) lui est transmise (logiForward_).
+   (LOGI_API dans js/config.js). Une de ces actions qui arriverait encore ici est refusee comme les actions inconnues (la transmission
+   de l'ancien site, logiForward_, a ete retiree le 2 janvier 2027 : le cache des navigateurs est passe a la version Cloudflare depuis longtemps).
    Le Worker fait verifier la session des membres ici (action logiWho) et recoit la guerre et les comptes (cle, pseudo, role) :
    dans la reponse de logiWho, et envoyes par logiPush_ apres un changement (debut ou fin de guerre, faction, role d'un membre).
    Le bot Discord (/stock) lit les stockpiles dans le Worker (stockData_, partie « Bot Discord »).
    Cle partagee : propriete du script LOGI_KEY = secret LOGI_KEY du Worker (logiCle() la cree et l'affiche dans le journal).
    Ancien Sheet « KRGG HOME - Stockpiles » : plus lu ni ecrit, garde intact. */
 const LOGI_URL = 'https://krgg-api.corentin210698c.workers.dev';
-const LOGI_V = 3;                       // 2 : bascule possible (transmission au Worker) ; 3 : ancienne logistique retiree de ce script ; rendu par doGet
-const LOGI_RE = /^(stock|todo|order)/;  // actions de la logistique
+const LOGI_V = 4;                       // 3 : ancienne logistique retiree de ce script ; 4 : transmission de l'ancien site (logiForward_) retiree ; rendu par doGet
 
 function logiKey_() { return prop_('LOGI_KEY'); }
 
@@ -1986,17 +1985,6 @@ function logiPush_() {
   } catch (e) { console.warn('Logistique (Cloudflare) : ' + e); }
 }
 function logiAfter_(out) { logiPush_(); return out; }
-
-// appel de l'ancien site transmis au Worker tel quel (session comprise) : meme reponse que si le site l'avait appele lui-meme
-function logiForward_(req) {
-  let r;
-  try { r = UrlFetchApp.fetch(LOGI_URL + '/', { method: 'post', contentType: 'text/plain', payload: JSON.stringify(req), muteHttpExceptions: true }); } catch (e) { throw new Error('network'); }
-  let j = null;
-  try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
-  if (!j || typeof j !== 'object') throw new Error('network');
-  if (!j.ok) throw new Error(String(j.error || 'network'));
-  return j.data;
-}
 
 // appel du Worker par ce script (adresse /google, cle LOGI_KEY dans body) : donnees, ou erreur avec le message du Worker
 function logiPost_(body) {

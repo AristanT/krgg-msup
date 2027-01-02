@@ -5,14 +5,13 @@
 // Adresses :
 //   GET  /ping    installation : version (v, rev), base liée (db) et clé partagée avec Google (key) présentes, jamais leurs valeurs
 //   POST /        appels du site : { action, session, ... } (session vérifiée par le script Google, voir auth.js) ;
-//                 après la bascule, aussi les appels de l'ancien site transmis par le script Google (logiForward_ de Code.gs) ;
+//                 stockList, todoList et orderList : version v du site -> { same } si rien n'a changé (stock.js, todo.js, order.js) ;
 //                 stockSalon, erSalon et todoSalon : salon Discord remis à jour juste après une saisie (envoyés par js/api.js) ;
 //                 guildRead : membres du serveur Discord et leurs rôles, compte propriétaire seulement (membres.js) ;
 //                 med* : médailles Foxhole, officiers seulement, sauf medMine (medailles.js ; Discord : salon-med.js) ;
 //                 prom* : promotions des membres, officiers seulement, sauf promMine (promotions.js ; Discord : salon-prom.js)
 //   POST /google  appels du script Google, clé LOGI_KEY :
 //                 { war, users }  guerre et comptes après un changement (logiPush_ de Code.gs)
-//                 { import }      transfert du Sheet des stockpiles (étape 2, exportLogistique() de Code.gs, voir import.js)
 //                 { read: 'stock' } stockpiles, objectifs et types d'hexagone pour le bot Discord /stock (stockData_ de Code.gs)
 //                 { read: 'discord', path } membres du serveur ou annonces d'un salon, pour l'accueil et les pages des jeux (membres.js)
 //   POST /discord clics des salons Discord des stockpiles (menu « Noter un refresh », bouton Annuler), des Engine Rooms (menu
@@ -21,8 +20,8 @@
 //                 /setmédailles (salon-med.js) et /setpromotion (salon-prom.js), aussi en anglais (commandes.js les ajoute au serveur)
 //   GET  /med/<médailles>.jpg  image de la commande /médailles (med-image.js)
 //   GET  /photo/<pid>-<clé>.webp  photo de profil Discord d'une personne, pour les pages Médailles et Promotions (photo de medailles.js)
-//   POST /medailles  reprise des médaillés du wiki, une seule fois, signée (repriseWiki de medailles.js)
-//   POST /promotions reprise de l'ancienne liste de promotions, une seule fois, signée (repriseListe de promotions.js)
+//   POST /medailles et /promotions  reprises du wiki et de l'ancienne liste, faites et verrouillées en ligne (méta), signées Ed25519 ;
+//                 gardées : c'est par elles que les bancs medailles*, promotions* et medailles-site sèment leurs données (clés de test)
 // Cron (wrangler.jsonc, toutes les 5 min) : messages des trois salons à jour, appels réseau partagés (chacun passe en premier un coup
 // sur trois) ; celui des todolists seulement s'il y a quelque chose à faire (todoCron de salon-todo.js). Avant eux, une fois par jour à
 // midi, heure de Paris : classement de la veille du mot du jour dans deux salons (motCron de salon-mot.js) ; et les annonces de commandes
@@ -43,7 +42,6 @@ import { stock, readStock } from './stock.js';
 import { todo } from './todo.js';
 import { order } from './order.js';
 import { engine } from './engine.js';
-import { importStep } from './import.js';
 import { syncChannel, discordRoute, lastSync, ready, runOf, CALLS } from './salon.js';
 import { syncEngineChannel, lastEngineSync, erReady, ER_CLICKS } from './salon-er.js';
 import { syncTodoChannel, lastTodoSync, todoReady, todoCron, TODO_CLICKS } from './salon-todo.js';
@@ -58,7 +56,7 @@ import { image } from './med-image.js';
 
 export const V = 'etape-2';
 // numéro du Worker, à augmenter à chaque changement pour voir passer la nouvelle version dans /ping (v reste etape-2 :
-// exportLogistique() de Code.gs l'attend). 1 : codes des stockpiles à 6 chiffres (16 décembre 2026) ;
+// repère historique de la migration, affiché par /ping). 1 : codes des stockpiles à 6 chiffres (16 décembre 2026) ;
 // 2 : salon Discord des stockpiles (18 décembre 2026) ; 3 : carte et salon Discord des Engine Rooms (18 décembre 2026) ;
 // 4 : salon des Engine Rooms, 10 pleins au plus par clic (18 décembre 2026) ;
 // 5 : sessions mal formées refusées sans rien lire, frein sur les sessions inconnues refusées (auth.js, 19 décembre 2026) ;
@@ -77,8 +75,10 @@ export const V = 'etape-2';
 // « proposé 3 fois » sur Discord, commandes des médailles et des promotions aussi en anglais, ajoutées par le bot (commandes.js, 1er janvier 2027) ;
 // 20 : « Tout valider » d'une todolist « Déplacer », site et salon Discord (todo.js, salon-todo.js, 2 janvier 2027) ; 21 : salon des todolists
 // refait dès la mise en ligne quand sa présentation change (FORME de salon-todo.js) ; 22 : « Qui a aidé ? » dans « Tout valider » (aides.js),
-// un seul message Discord par déplacement (2 janvier 2027)
-export const REV = 22;
+// un seul message Discord par déplacement (2 janvier 2027) ;
+// 23 : stockList, todoList et orderList répondent { same } quand rien n'a changé (moins de lectures D1), et retrait d'import.js,
+// le transfert du Sheet des stockpiles, terminé le 16 décembre 2026 (2 janvier 2027)
+export const REV = 23;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
@@ -129,7 +129,6 @@ export async function route(env, req, now, ip, ctx) {
 // appel du script Google (clé LOGI_KEY)
 async function fromGoogle(env, req, now) {
   if (!keyOk(env, req.key)) throw E('forbidden');
-  if (req.import) return importStep(env, req.import);
   if (req.read === 'stock') return readStock(env);
   if (req.read === 'discord') return scriptRead(env, req.path);
   return google(env, req, now);

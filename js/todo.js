@@ -111,10 +111,11 @@ export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
   const g = WG;
-  DP = Promise.all([SK.catalog(), makers(), call('todoList')]).then(([cat, mk, d]) => {
+  DP = Promise.all([SK.catalog(), makers(), call('todoList', DATA && DATA.v ? { v: DATA.v } : {})]).then(([cat, mk, d]) => {
     CL = cat.list; MK = mk; DP = null;
     if (DATA && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
-    DATA = { t: Date.now(), off: d.now - Date.now(), admin: !!d.admin, war: d.war || {}, lists: d.lists || [] };
+    if (d.same && DATA) { DATA.t = Date.now(); DATA.off = d.now - Date.now(); return DATA; }   // rien n'a changé depuis la version v
+    DATA = { t: Date.now(), off: d.now - Date.now(), v: String(d.v || ''), admin: !!d.admin, war: d.war || {}, lists: d.lists || [] };
     snap.set('td', d, { off: DATA.off });
     return DATA;
   }).catch(e => { DP = null; throw e; });
@@ -127,7 +128,7 @@ export function prime() {
   return Promise.all([SK.catalog(), makers()]).then(([cat, mk]) => {
     if (DATA) return false;
     CL = cat.list; MK = mk;
-    DATA = { t: 0, off: o.off || 0, admin: !!o.d.admin, war: o.d.war || {}, lists: o.d.lists || [] };
+    DATA = { t: 0, off: o.off || 0, v: String(o.d.v || ''), admin: !!o.d.admin, war: o.d.war || {}, lists: o.d.lists || [] };
     return true;
   }).catch(() => false);
 }
@@ -197,7 +198,8 @@ function render() {
   // ne pas effacer un nombre en cours de saisie (la page est redessinée toutes les minutes)
   const typing = document.activeElement && box.contains(document.activeElement) && document.activeElement.matches('.td-f input, .td-qa input, .td-find input') && document.activeElement.value;
   if (typing) return;
-  const L = DATA.lists, admin = DATA.admin;
+  // le script les masquait en les retirant de sa réponse ; avec { same }, la réponse ne bouge plus : masquées ici, même règle (30 min)
+  const L = DATA.lists.filter(x => x.state !== 'done' || Date.now() + (DATA.off || 0) - x.doneAt < 30 * 6e4), admin = DATA.admin;
   const seen = L.filter(x => x.state !== 'draft' || admin);
   const top = `${ctx.demoBar()}
     <section class="td-rule"><span class="td-rule-tag">${SV.warn}${te('td.rule')}</span><p>${te('td.ruleT')}</p></section>

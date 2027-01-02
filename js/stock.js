@@ -336,9 +336,10 @@ export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
   const g = WG;
-  DP = Promise.all([catalog(), call('stockList')]).then(([, d]) => {
+  DP = Promise.all([catalog(), call('stockList', DATA && DATA.v ? { v: DATA.v } : {})]).then(([, d]) => {
     DP = null;
     if (DATA && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
+    if (d.same && DATA) { DATA.t = Date.now(); DATA.off = d.now - Date.now(); return DATA; }   // rien n'a changé depuis la version v
     shape(d); snap.set('sk', d, { off: DATA.off });
     return DATA;
   }).catch(e => { DP = null; throw e; });
@@ -367,7 +368,7 @@ function pileOf(p) {
 function shape(d) {
   // old : script Google pas encore mis à jour (objectifs globaux seulement, pas de type de stockpile)
   // noHex : script Google d'avant le 12/12/2026 (ni type par hexagone, ni refresh, ni créateur)
-  const D = { t: Date.now(), off: d.now - Date.now(), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {}, old: !Array.isArray(d.goals),
+  const D = { t: Date.now(), off: d.now - Date.now(), v: String(d.v || ''), piles: d.piles.map(pileOf), goals: [], admin: !!d.admin, war: d.war || {}, old: !Array.isArray(d.goals),
     noHex: !Array.isArray(d.hexes), hexes: hexMap(d.hexes), members: Array.isArray(d.members) ? d.members.map(String).filter(Boolean) : [], expire: Number(d.expire) || EXPIRE_H };
   DATA = D; setGoals(d.goals); hexRoles();
   return D;

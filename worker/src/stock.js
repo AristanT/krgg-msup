@@ -4,7 +4,7 @@
 // code de 1 à 5 chiffres complété par des 0 devant (code6 : 0 perdus par le Sheet avant la bascule).
 
 import { E, num, str, norm, newId, raw, rawObj, obj, code6 } from './util.js';
-import { db, all } from './db.js';
+import { db, all, metaPut, metaV, version } from './db.js';
 import { whoOf, members } from './auth.js';
 import { town, geoMeta, region } from './geo.js';
 
@@ -49,9 +49,9 @@ const hexesOut = rows => rows.filter(r => r.hex).map(r => ({ hex: String(r.hex),
 export async function stock(env, c, a, req, now) {
   if (STOCK_ROLES.indexOf(c.u.role) < 0) throw E('forbidden');
   const admin = c.u.role === 'admin';
-  if (a === 'stockList') return stockList(env, c, now);
+  if (a === 'stockList') return stockList(env, c, req, now);
   if (a === 'stockSave') return stockSave(env, c, req, now);
-  if (a === 'stockEdit') return stockEdit(env, c, req);
+  if (a === 'stockEdit') return stockEdit(env, c, req, now);
   if (a === 'stockHistory') return stockHistory(env, c, req, now);
   if (a === 'stockRefresh') return stockRefresh(env, c, req, now);
   if (a === 'stockHex') return stockHex(env, c, req, now);
@@ -61,8 +61,11 @@ export async function stock(env, c, a, req, now) {
   throw E('unknown_action');
 }
 
-async function stockList(env, c, now) {
+// version v envoyée par le site : { same } sans relire les stockpiles quand rien n'a changé depuis (1 ligne lue au lieu de toutes)
+async function stockList(env, c, req, now) {
   const d = db(env);
+  const v = await metaV(env, 'skv');
+  if (req && req.v && String(req.v) === v) return { same: true, v, now };
   const [pr, gr, hr] = await d.batch([
     d.prepare('SELECT * FROM piles ORDER BY rowid'),
     d.prepare('SELECT ikey, scope, n FROM goals ORDER BY rowid'),
@@ -71,7 +74,7 @@ async function stockList(env, c, now) {
   let piles = (pr.results || []).map(pileOf);
   if (piles.some(p => !p.place)) piles = await migrate(env, piles, now);
   const who = whoOf(c.names);
-  const head = JSON.stringify({ now, war: c.war, goals: goalsOut(gr.results || []), hexes: hexesOut(hr.results || []), members: members(c.list),
+  const head = JSON.stringify({ now, v, war: c.war, goals: goalsOut(gr.results || []), hexes: hexesOut(hr.results || []), members: members(c.list),
     expire: STOCK_EXPIRE_H, admin: c.u.role === 'admin' });
   return raw(head.slice(0, -1) + ',"piles":[' + piles.map(p => pubRaw(p, who)).join(',') + ']}');
 }
@@ -97,6 +100,7 @@ export async function readStock(env) {
 // stockpiles enregistrés avant la colonne lieu : ville recalculée une fois (nouvel essai plus tard si l'API Foxhole ne répond pas)
 async function migrate(env, piles, now) {
   const d = db(env), meta = await geoMeta(env, now), tabs = new Set(piles.map(p => p.tab));
+  let touched = false;
   for (const p of piles) {
     if (p.place) continue;
     const t = await town(env, p.hex, p.x, p.y, now, meta);
@@ -106,8 +110,9 @@ async function migrate(env, piles, now) {
     q.town = t || q.town || q.hex;
     retab(q, tabs);
     const r = await updatePile(d, q).run();
-    if (r.meta && r.meta.changes) { if (q.tab !== p.tab) tabs.delete(p.tab); Object.assign(p, q); p.ver++; tabs.add(p.tab); }
+    if (r.meta && r.meta.changes) { if (q.tab !== p.tab) tabs.delete(p.tab); Object.assign(p, q); p.ver++; tabs.add(p.tab); touched = true; }
   }
+  if (touched) await metaPut(env, 'skv', version(now), now).run();
   return piles;
 }
 
@@ -173,6 +178,7 @@ async function stockSave(env, c, req, now) {
       out.push({ ok: false, error: String((err && err.message) || err) });
     }
   }
+  if (out.some(o => o && o.ok)) await metaPut(env, 'skv', version(now), now).run();
   return out;
 }
 
@@ -249,7 +255,7 @@ async function rmwPile(d, id, fn) {
 }
 
 // créateur en jeu, code d'accès (stockpile réservé) et note ; type changé seulement s'il est envoyé (il se règle par hexagone)
-async function stockEdit(env, c, req) {
+async function stockEdit(env, c, req, now) {
   const code = code6(str(req.code, 0, 20));
   const note = str(req.note, 0, 200);
   const creator = req.creator === undefined ? null : str(req.creator, 0, 40);
@@ -261,6 +267,7 @@ async function stockEdit(env, c, req) {
     if (creator !== null) p.creator = creator;
     if (role !== null) p.role = role;
   });
+  await metaPut(env, 'skv', version(now), now).run();
   return pubObj(p, whoOf(c.names));
 }
 
@@ -280,6 +287,7 @@ async function stockRefresh(env, c, req, now) {
       p.refreshBy = u.email;
     }
   });
+  await metaPut(env, 'skv', version(now), now).run();
   return pubObj(p, whoOf(c.names));
 }
 
@@ -292,9 +300,10 @@ async function stockHex(env, c, req, now) {
   const res = await d.batch([
     d.prepare('INSERT INTO hexes (norm, hex, role, at, upd_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (norm) DO UPDATE SET hex = excluded.hex, role = excluded.role, at = excluded.at, upd_by = excluded.upd_by')
       .bind(norm(hex), hex, role, now, c.u.pseudo),
+    metaPut(env, 'skv', version(now), now),
     d.prepare('SELECT hex, role FROM hexes ORDER BY rowid')
   ]);
-  return hexesOut(res[1].results || []);
+  return hexesOut(res[2].results || []);
 }
 
 async function stockDelete(env, c, req, now) {
@@ -304,7 +313,8 @@ async function stockDelete(env, c, req, now) {
   const res = await d.batch([
     d.prepare('DELETE FROM piles WHERE id = ?').bind(r.id),
     d.prepare("INSERT INTO journal (at, at_game, pile_id, pile, email, pseudo, act, n, crates, changes, war) SELECT ?, 0, ?, ?, ?, ?, 'suppression', 0, 0, '{}', ? WHERE changes() = 1")
-      .bind(now, r.id, r.tab, u.email, u.pseudo, c.war.n)
+      .bind(now, r.id, r.tab, u.email, u.pseudo, c.war.n),
+    metaPut(env, 'skv', version(now), now)
   ]);
   if (!(res[0].meta && res[0].meta.changes)) throw E('not_found');
   return true;
@@ -327,6 +337,7 @@ async function stockGoal(env, c, req, now) {
     ? d.prepare('INSERT INTO goals (ikey, scope, n, at, upd_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (ikey, scope) DO UPDATE SET n = excluded.n, at = excluded.at, upd_by = excluded.upd_by')
       .bind(g.key, g.scope, g.n, now, c.u.pseudo)
     : d.prepare('DELETE FROM goals WHERE ikey = ? AND scope = ?').bind(g.key, g.scope));
+  st.push(metaPut(env, 'skv', version(now), now));
   st.push(d.prepare('SELECT ikey, scope, n FROM goals ORDER BY rowid'));
   const res = await d.batch(st);
   return goalsOut(res[res.length - 1].results || []);

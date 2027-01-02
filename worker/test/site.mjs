@@ -91,6 +91,8 @@ async function both(user, action, p = {}) {
   const a = A.call(req, 500 + k);
   const w = await mf.call(req, 500 + k, '/', fixed);
   fixed = 0;
+  // depuis rev 23, les listes du Worker rendent leur version v ({ same } au site) : l'ancien script ne l'avait pas, champ ignoré ici
+  if (/^(stock|todo|order)List$/.test(action) && w && w.data && typeof w.data === 'object') delete w.data.v;
   const dd = diff(a, w);
   if (dd.length) { BAD++; console.log('✗ réponses différentes au remplissage', action, dd.slice(0, 3).join(' | ')); }
   return a;

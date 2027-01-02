@@ -43,7 +43,8 @@ ok(JSON.stringify(EC.cleanLoad({ obs: '2', gar: -1, radar: 1000, s: { storm: [3,
 
 // 1. liste vide, version
 let r = await call('vosk', 'erList');
-ok(r.ok && Array.isArray(r.data.eng) && r.data.eng.length === 0 && r.data.v === '0', 'liste vide au départ');
+// v n'est plus '0' : la première arrivée de la guerre et des comptes (applyGoogle) change déjà les versions des listes (rev 23)
+ok(r.ok && Array.isArray(r.data.eng) && r.data.eng.length === 0 && r.data.v !== '', 'liste vide au départ');
 r = await call('rec', 'erList');
 ok(!r.ok && r.error === 'forbidden', 'compte pas encore validé : refusé');
 

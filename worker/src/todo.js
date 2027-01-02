@@ -8,7 +8,7 @@
 // Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, addRest, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
-import { db, all } from './db.js';
+import { db, all, metaPut, metaV, version } from './db.js';
 import { whoOf } from './auth.js';
 import { scope } from './stock.js';
 import { aides, choisis, gens, monVocal } from './aides.js';
@@ -78,7 +78,7 @@ export async function todo(env, c, a, req, now) {
   if (c.u.role !== 'admin') throw E('forbidden');
   switch (a) {
     case 'todoSave': return todoSave(env, c, req, now);
-    case 'todoDelete': return todoDelete(env, c, req);
+    case 'todoDelete': return todoDelete(env, c, req, now);
   }
   throw E('unknown_action');
 }
@@ -88,15 +88,19 @@ export async function lists(d) {
   return { lists: (tr.results || []).map(todoOf), vals: (vr.results || []).map(valOf) };
 }
 
-// brouillons pour les admins, todolists envoyées, terminées depuis moins de 30 min ; all : toutes (export des admins)
+// brouillons pour les admins, todolists envoyées, terminées depuis moins de 30 min ; all : toutes (export des admins).
+// Version v envoyée par le site : { same } sans rien relire quand rien n'a changé depuis (le site masque lui-même les terminées
+// de plus de 30 min, la réponse peut donc rester la même)
 async function todoList(env, c, req, now) {
-  const L = await lists(db(env)), admin = c.u.role === 'admin', every = admin && !!req.all, who = whoOf(c.names);
+  const v = await metaV(env, 'tdv'), admin = c.u.role === 'admin', every = admin && !!req.all;
+  if (!every && req.v && String(req.v) === v) return { same: true, v, now };
+  const L = await lists(db(env)), who = whoOf(c.names);
   const shown = L.lists.filter(x => {
     if (x.state === 'draft') return admin;
     if (x.state === 'done') return every || now - x.doneAt < TODO_SHOW_DONE;
     return true;
   });
-  return { now, war: c.war, admin, lists: shown.map(x => todoPub(x, L.vals, c.u, who)) };
+  return { now, v, war: c.war, admin, lists: shown.map(x => todoPub(x, L.vals, c.u, who)) };
 }
 
 // statistiques des stockpiles (tout membre) : validations des todolists envoyées, terminées comprises
@@ -175,8 +179,8 @@ async function todoSave(env, c, req, now) {
     if (req.send && x.state === 'draft') { x.state = 'open'; x.sentAt = now; }
     const vals = isNew ? [] : await valsOf(d, x.id);
     todoState(x, vals, now);
-    if (isNew) { await insertTodo(d, x).run(); return todoPub(x, vals, u, whoOf(c.names)); }
-    const w = await updateTodo(d, x).run();
+    if (isNew) { await d.batch([insertTodo(d, x), metaPut(env, 'tdv', version(now), now)]); return todoPub(x, vals, u, whoOf(c.names)); }
+    const w = (await d.batch([updateTodo(d, x), metaPut(env, 'tdv', version(now), now)]))[0];
     if (w.meta && w.meta.changes) { x.ver++; return todoPub(x, vals, u, whoOf(c.names)); }
     if (n >= RETRY) throw E('busy');
   }
@@ -191,13 +195,14 @@ async function todoTrain(env, c, req, now) {
   // now + i : identifiants différents, et l'ordre du train gardé sur le site et dans le salon Discord
   const made = L.map((l, i) => ({ id: newId('T', now + i), type: 'move', state: 'open', ...content('move', l || {}),
     createdAt: now, createdBy: u.email, updatedAt: now, updatedBy: u.email, sentAt: now, doneAt: 0, war: c.war.n, ver: 0 }));
-  await d.batch(made.map(x => insertTodo(d, x)));
+  await d.batch([...made.map(x => insertTodo(d, x)), metaPut(env, 'tdv', version(now), now)]);
   return made.map(x => todoPub(x, [], u, whoOf(c.names)));
 }
 
-async function todoDelete(env, c, req) {
+async function todoDelete(env, c, req, now) {
   const d = db(env), x = await find(d, req.id);
-  await d.batch([d.prepare('DELETE FROM vals WHERE list = ?').bind(x.id), d.prepare('DELETE FROM todos WHERE id = ?').bind(x.id)]);
+  await d.batch([d.prepare('DELETE FROM vals WHERE list = ?').bind(x.id), d.prepare('DELETE FROM todos WHERE id = ?').bind(x.id),
+    metaPut(env, 'tdv', version(now), now)]);
   return true;
 }
 
@@ -218,7 +223,8 @@ export async function addVal(env, u, id, line, q, now) {
   const vid = newId('V', now);
   const res = await d.batch([
     d.prepare('INSERT INTO vals (id, list, line, q, at, email, pseudo) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(vid, x.id, line, q, now, u.email, u.pseudo),
-    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id),
+    metaPut(env, 'tdv', version(now), now)
   ]);
   const s = await settle(d, x, (res[1].results || []).map(valOf), now);
   if (!s.x) throw E('not_found');
@@ -238,7 +244,8 @@ export async function addRest(env, u, id, now, avec = []) {
     d.prepare(`INSERT INTO vals (id, list, line, q, at, email, pseudo, avec)
       SELECT ?1 || '.' || l.key, t.id, l.value ->> 'key', ${n} - ${got}, ?3, ?4, ?5, ?6 FROM todos t, json_each(t.lines) l WHERE t.id = ?2 AND ${n} > ${got}`)
       .bind(lot, x.id, now, u.email, u.pseudo, avec.length ? JSON.stringify(avec) : ''),
-    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id),
+    metaPut(env, 'tdv', version(now), now)
   ]);
   const s = await settle(d, x, (res[1].results || []).map(valOf), now);
   if (!s.x) throw E('not_found');
@@ -264,7 +271,8 @@ export async function dropVal(env, vid, now, check) {
   const res = await d.batch([
     d.prepare(`DELETE FROM vals WHERE ${DROP}`).bind(id),
     d.prepare('SELECT * FROM todos WHERE id = ?').bind(v.list),
-    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(v.list)
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(v.list),
+    metaPut(env, 'tdv', version(now), now)
   ]);
   if (!(res[0].meta && res[0].meta.changes)) throw E('not_found');
   const t = (res[1].results || [])[0];

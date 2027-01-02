@@ -4,6 +4,30 @@ export const MAJ = [
   {
     d: '2027-01-02',
     fr: {
+      t: 'Le site plus léger : rien ne recharge quand rien n’a changé',
+      p: [
+        'Stockpiles, todolists et commandes Facilities : le site demande d’abord « du nouveau ? » et ne recharge les listes que si quelque chose a changé. Moins de données échangées, des pages plus réactives, et de la marge sur les offres gratuites.',
+        'Sous le capot : le code de la migration vers Cloudflare, terminée en décembre, a été retiré après un audit complet du code (rien d’autre à signaler : tout est sain).'
+      ]
+    },
+    en: {
+      t: 'A lighter site: nothing reloads when nothing changed',
+      p: [
+        'Stockpiles, to-do lists and Facilities orders: the site first asks “anything new?” and only reloads the lists when something actually changed. Less data back and forth, snappier pages, and more headroom on the free plans.',
+        'Under the hood: the code of the Cloudflare migration, finished in December, has been removed after a full code audit (nothing else to report: all clean).'
+      ]
+    },
+    zh: {
+      t: '网站更轻了：没有变化时不再重新加载',
+      p: [
+        '仓库、待办清单和 Facilities 订单：网站会先问“有新内容吗？”，只有在真的有变化时才重新加载列表。数据往来更少，页面更流畅，免费额度也更有余量。',
+        '引擎盖下：去年 12 月完成的 Cloudflare 迁移代码，在一次完整的代码审计后已被移除（没有其他要报告的：一切正常）。'
+      ]
+    }
+  },
+  {
+    d: '2027-01-02',
+    fr: {
       t: 'Un déplacement entier validé d’un clic, avec ceux qui ont aidé',
       p: [
         'Todolists : « Tout valider » note un déplacement entier (un train par exemple) et demande qui a aidé : des noms, ou tout ton salon vocal. Une erreur ? « Annuler la validation » retire tout. Dans Discord, chaque déplacement tient en un seul message.',

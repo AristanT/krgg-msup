@@ -4,7 +4,7 @@
 // Il les renvoie aussi de lui-même après un changement (début ou fin de guerre, faction, rôle d'un membre) : adresse /google.
 
 import { E, sha256 } from './util.js';
-import { db, metaGet, metaPut, endWar } from './db.js';
+import { db, metaGet, metaPut, endWar, bumps } from './db.js';
 
 export const SCRIPT = 'https://script.google.com/macros/s/AKfycbwQUWgxhUnIBA3w2iHzmj7Xf1nu5hC1M7uzWKxBHxHG8IAcUTv7QEexXmlakAFnScze/exec'; // js/config.js
 const CHECK = 10 * 6e4;   // session revérifiée auprès de Google après 10 min
@@ -89,7 +89,8 @@ export async function applyGoogle(env, data, now, old) {
     }
     list = l;
   }
-  if (st.length) await db(env).batch(st);
+  // guerre ou comptes changés : les listes (numéro de guerre, noms, rôles) changent aussi, leurs versions bougent
+  if (st.length) await db(env).batch([...st, ...bumps(env, ['skv', 'tdv', 'odv', 'erv'], now)]);
   return { war, list: Array.isArray(list) ? list : [] };
 }
 

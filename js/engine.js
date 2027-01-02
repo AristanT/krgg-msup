@@ -1048,7 +1048,4 @@ function renderStats() {
     <section class="box"><h3>${te('stats.top')}</h3><p class="note">${te('er.s.topNote')}</p>${board}</section>
     <p class="note snote">${te('er.s.note', { v: D.jeu })}</p>`;
 }
-export function statsLeave() { E.statsEl = null; }
-// heures restantes de la plus urgente : bouton de l'accueil
-export const urgentFirst = () => E.list.length ? [...E.list].sort(urgent)[0] : null;
 export const loaded = () => E.loaded;

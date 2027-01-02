@@ -3,7 +3,7 @@
 // ou annulée (motif facultatif). Livrée ou annulée : affichée 7 jours. Nouvelle commande : annoncée sur Discord (salon-order.js).
 
 import { E, num, str, newId, arr } from './util.js';
-import { db, all } from './db.js';
+import { db, all, metaPut, metaV, version } from './db.js';
 import { whoOf } from './auth.js';
 import { aAnnoncer } from './salon-order.js';
 
@@ -53,17 +53,21 @@ export async function order(env, c, a, req, now) {
   if (c.u.role !== 'admin') throw E('forbidden');
   switch (a) {
     case 'orderStep': return orderStep(env, c, req, now);
-    case 'orderDelete': return orderDelete(env, c, req);
+    case 'orderDelete': return orderDelete(env, c, req, now);
   }
   throw E('unknown_action');
 }
 
-// en cours, puis livrées ou annulées depuis moins de 7 jours ; all : toutes (admins)
+// en cours, puis livrées ou annulées depuis moins de 7 jours ; all : toutes (admins).
+// Version v envoyée par le site : { same } sans rien relire quand rien n'a changé depuis (le site masque lui-même les
+// livrées et annulées de plus de 7 jours, la réponse peut donc rester la même)
 async function orderList(env, c, req, now) {
-  const list = (await all(db(env).prepare('SELECT * FROM orders ORDER BY rowid'))).map(orderOf);
+  const v = await metaV(env, 'odv');
   const admin = c.u.role === 'admin', every = admin && !!req.all, who = whoOf(c.names);
+  if (!every && req.v && String(req.v) === v) return { same: true, v, now };
+  const list = (await all(db(env).prepare('SELECT * FROM orders ORDER BY rowid'))).map(orderOf);
   return {
-    now, war: c.war, admin, min: ORDER_MIN_H,
+    now, v, war: c.war, admin, min: ORDER_MIN_H,
     orders: list.filter(x => {
       if (!closed(x)) return true;
       return every || now - (x.state === 'delivered' ? x.steps.delivered[0] : x.steps.cancelled[0]) < ORDER_SHOW_DONE;
@@ -117,11 +121,13 @@ async function orderSave(env, c, req, now) {
       if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw E('forbidden');
       fill(x);
     });
+    await metaPut(env, 'odv', version(now), now).run();
   } else {
     x = { id: newId('O', now), state: 'pending', createdAt: now, createdBy: u.email, pseudo: u.pseudo,
       steps: { accepted: [0, ''], production: [0, ''], delivered: [0, ''], cancelled: [0, ''] }, reason: '', war: c.war.n };
     fill(x);
-    await d.batch([d.prepare(`INSERT INTO orders (id, ${OCOLS.join(', ')}, ver) VALUES (?, ${OCOLS.map(() => '?').join(', ')}, 0)`).bind(x.id, ...ovals(x)), ...aAnnoncer(env, x.id, now)]);
+    await d.batch([d.prepare(`INSERT INTO orders (id, ${OCOLS.join(', ')}, ver) VALUES (?, ${OCOLS.map(() => '?').join(', ')}, 0)`).bind(x.id, ...ovals(x)),
+      metaPut(env, 'odv', version(now), now), ...aAnnoncer(env, x.id, now)]);
   }
   return orderPub(x, u, whoOf(c.names));
 }
@@ -133,6 +139,7 @@ async function orderCancel(env, c, req, now) {
     if (u.role !== 'admin' && (x.createdBy !== u.email || x.state !== 'pending')) throw E('forbidden');
     x.state = 'cancelled'; x.steps.cancelled = [now, u.email]; x.reason = reason; x.updatedAt = now; x.updatedBy = u.email;
   });
+  await metaPut(env, 'odv', version(now), now).run();
   return orderPub(x, u, whoOf(c.names));
 }
 
@@ -150,12 +157,14 @@ async function orderStep(env, c, req, now) {
     x.steps.cancelled = [0, '']; x.reason = '';
     x.state = to; x.updatedAt = now; x.updatedBy = u.email;
   });
+  await metaPut(env, 'odv', version(now), now).run();
   return orderPub(x, u, whoOf(c.names));
 }
 
-async function orderDelete(env, c, req) {
+async function orderDelete(env, c, req, now) {
   const d = db(env), x = await find(d, req.id);
   const w = await d.prepare('DELETE FROM orders WHERE id = ?').bind(x.id).run();
   if (!(w.meta && w.meta.changes)) throw E('not_found');
+  await metaPut(env, 'odv', version(now), now).run();
   return true;
 }

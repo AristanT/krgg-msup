@@ -51,7 +51,7 @@ const many = async (n, from, ip) => { const out = []; for (let i = 0; i < n; i++
 const all = (list, code) => list.every(x => !x.ok && x.error === code);
 
 let r = await (await worker.fetch(new Request('http://krgg-api.test/ping'), env)).json();
-ok(r.ok && r.data.rev === 22, '/ping : rev 22');
+ok(r.ok && r.data.rev === 23, '/ping : rev 23');
 r = await W(USERS.vosk[0], '198.51.100.1');
 ok(r.ok && google === 1, 'membre : session vérifiée par Google au premier appel');
 google = 0;
@@ -165,7 +165,7 @@ const row = adm.ok ? adm.data.find(x => x.pseudo === 'Vosk') : null;
 ok(me.ok && /^[0-9a-f]{20}$/.test(me.data.id) && row && row.id === me.data.id, '« me » : identifiant stable du compte (le même que dans la vue admin)');
 ok(me2.ok && me2.data.id !== me.data.id && !('email' in me.data), 'un identifiant par compte ; toujours pas d\'identifiant Discord dans la réponse');
 const VOSK_ID = me.data.id;
-ok(M.get().sec === 1 && M.get().logi.v === 3 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
+ok(M.get().sec === 1 && M.get().logi.v === 4 && !('sec' in makeGoogle(before('apps-script/Code.gs'), 'R').get()), 'GET de l\'adresse du script : repère « sec » 1 (absent du code d\'avant), pour vérifier la version publiée');
 
 // connexion : Discord simulé (propriétaire de l'appli : pas besoin de fiche de membre)
 const DC = 'https://discord.com/api';
@@ -204,7 +204,8 @@ function logins(code, label) {
   ok(sessionsOf(O.L, OWNER).length === 9, 'code d\'avant : 9 sessions après 8 connexions (pas de plafond)');
 }
 
-// appel de l'ancien site (logistique) après la bascule : vérifié ici avant d'être transmis au Worker
+// appel de l'ancien site (logistique) : transmission (logiForward_) retirée le 2 janvier 2027 ; la session reste vérifiée d'abord,
+// et plus rien ne part vers le Worker, quel que soit le compte
 function forwarder(code, label) {
   const sent = [];
   const F = makeGoogle(code, label, true, { fetch: (url, o, S) => { if (url === LOGI_URL + '/') { sent.push(JSON.parse(o.payload)); return { code: 200, body: { ok: true, data: { via: 'worker' } } }; } return fetchSync(url, o, S); } });
@@ -223,8 +224,8 @@ function forwarder(code, label) {
   ok(!leaks.length && sent.length === 0, 'session inventée, mal formée, en attente, bloquée, ancien compte : refusées ici, rien transmis au Worker' + (leaks.length ? '\n   ' + leaks.join('\n   ') : '') + (sent.length ? `\n   ${sent.length} appel(s) transmis` : ''));
   const req = { action: 'stockList', session: USERS.vosk[0], v: 'abc' };
   r = F.call(req, ++SEED);
-  ok(r.ok && r.data.via === 'worker' && sent.length === 1 && !diff(sent[0], req).length, 'membre validé : appel transmis tel quel, réponse du Worker rendue');
-  ok(F.call({ action: 'todoList', session: USERS.ari[0] }, ++SEED).ok && sent.length === 2, 'admin : transmis aussi');
+  ok(!r.ok && r.error === 'forbidden' && sent.length === 0, 'membre validé : plus de transmission (logiForward_ retiré), refusé et rien d\'envoyé');
+  ok(F.call({ action: 'todoList', session: USERS.ari[0] }, ++SEED).error === 'unknown_action' && sent.length === 0, 'admin : action inconnue, rien transmis non plus');
   const O = forwarder(before('apps-script/Code.gs'), 'P');
   O.F.call({ action: 'stockList', session: FAKE(5) }, ++SEED);
   ok(O.sent.length === 1, 'code d\'avant : la session inventée était transmise au Worker');

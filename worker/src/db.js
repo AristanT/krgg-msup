@@ -148,6 +148,18 @@ export function metaPut(env, k, v, now) {
   return db(env).prepare('INSERT INTO meta (k, v, at) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, at = excluded.at').bind(k, v, now);
 }
 
+/* Version des listes (meta skv : stockpiles, tdv : todolists, odv : commandes ; erv : Engine Rooms, engine.js) : changée à chaque
+   écriture. Le site renvoie la sienne et la liste répond { same } sans rien relire quand rien n'a bougé (comme erList, medList, promList).
+   Queue tirée hors de Math.random : les bancs sèment Math.random pour comparer les identifiants à l'ancien script, un tirage de plus ici
+   décalerait tout (site.mjs) ; randomUUID évite aussi deux versions égales quand deux instances écrivent dans la même milliseconde. */
+export const version = now => now.toString(36) + '.' + crypto.randomUUID().slice(-8);
+export const bumps = (env, keys, now) => keys.map(k => metaPut(env, k, version(now), now));
+// version du moment d'une liste ('0' tant que rien n'a été écrit)
+export async function metaV(env, k) {
+  const r = await db(env).prepare('SELECT v FROM meta WHERE k = ?').bind(k).first();
+  return r ? String(r.v) : '0';
+}
+
 /* Fin de guerre : comme stockWarEnd_ du script, stockpiles, journal, todolists, validations, commandes et types d'hexagone
    gardés dans archive (guerre n) puis vidés ; objectifs gardés. Carte Engine Room aussi (comme Structures, Historique et Points
    de la carte MSUP dans warEnd_ du script). Une seule fois par guerre (meta « ended »), même si deux appels arrivent ensemble. */

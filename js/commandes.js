@@ -123,14 +123,15 @@ function pickable() {
 
 /* ---------- données ---------- */
 export function init(c) { ctx = c; }
-const shape = (d, off) => ({ t: Date.now(), off: off ?? (Number(d.now) || Date.now()) - Date.now(), admin: !!d.admin, war: d.war || {}, min: Number(d.min) || MIN_H, orders: Array.isArray(d.orders) ? d.orders : [] });
+const shape = (d, off) => ({ t: Date.now(), off: off ?? (Number(d.now) || Date.now()) - Date.now(), v: String(d.v || ''), admin: !!d.admin, war: d.war || {}, min: Number(d.min) || MIN_H, orders: Array.isArray(d.orders) ? d.orders : [] });
 export function load(force = false) {
   if (DATA && !force && Date.now() - DATA.t < 20000) return Promise.resolve(DATA);
   if (DP) return DP;
   const g = WG;
-  DP = Promise.all([catalog(), call('orderList')]).then(([, d]) => {
+  DP = Promise.all([catalog(), call('orderList', DATA && DATA.v ? { v: DATA.v } : {})]).then(([, d]) => {
     DP = null;
     if (DATA && (g !== WG || PW)) return DATA;   // une saisie est partie entre-temps : ce qu'on affiche est plus récent
+    if (d.same && DATA) { DATA.t = Date.now(); DATA.off = d.now - Date.now(); return DATA; }   // rien n'a changé depuis la version v
     DATA = shape(d);
     snap.set('fo', d, { off: DATA.off });
     return DATA;
@@ -192,7 +193,8 @@ function filt() {
 function render() {
   if (!ui || !DATA) return;
   const box = $('#fo', ui.el); if (!box) return;
-  const L = DATA.orders, f = filt();
+  // le script les masquait en les retirant de sa réponse ; avec { same }, la réponse ne bouge plus : masquées ici, même règle (7 jours)
+  const L = DATA.orders.filter(x => active(x) || now() - closedAt(x) < 7 * 864e5), f = filt();
   const byDue = (a, b) => a.due - b.due || a.createdAt - b.createdAt;
   const lists = {
     open: L.filter(active).sort(byDue),

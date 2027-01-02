@@ -152,6 +152,17 @@ function call(user, action, body = {}, want = true, dt = 60000) {
   return x.r.data;
 }
 const run = (fn, arg, dt = 60000) => { tick(dt); return pair(fn, G => G.run(fn, SEED, arg)); };
+// depuis le 2 janvier 2027, la transmission de l'ancien site (logiForward_) est retirée : le nouveau script refuse les actions de la
+// logistique sans rien envoyer au Worker (l'ancien transmettait). Joué sur le nouveau script seulement, l'ancien reste tel quel dans git.
+function soloNew(user, action, body, want) {
+  tick(60000); N++; SEED++;
+  const S = B.G.S; S.uuid = SEED * 1000; S.pcalls = []; S.logs = []; S.slides.reqs = []; B.log = [];
+  let r;
+  try { r = B.G.call({ action, session: SID[user] || user, ...body }, SEED); } catch (e) { r = { throws: String((e && e.message) || e) }; }
+  const got = r.ok ? true : r.error, sent = B.log.filter(e => e[1] === LOGI_URL + '/').length;
+  if (got !== want || sent) { BAD++; console.log(`✗ ${action} (${user}) : attendu ${want} sans transmission, obtenu ${got}, ${sent} transmission(s)`); }
+  return r.data;
+}
 let frais = clock.get();
 function tick(dt) { clock.add(dt); if (clock.get() - frais > 36e5) { HOST.rpc({ kind: 'freshen', now: clock.get() }); frais = clock.get(); } }
 const purge = () => [A, B].forEach(w => w.G.S.cache.clear());
@@ -234,17 +245,21 @@ const direct = req => JSON.parse(HOST.rpc({ kind: 'raw', path: '/', method: 'POS
 tick(60000);
 const D1 = direct({ action: 'stockSave', session: SID.vosk, piles: [pile('Deadlands', 'KRGG-DL-01', 0.3, 0.32, { 'Cloth:c': 120, 'SoldierSupplies:c': 45 }), pile('Westgate', 'KRGG-WG-01', 0.7, 0.4, { 'Cloth:c': 300 }, 'Seaport')] });
 ok(D1.ok && D1.data.length === 2, 'Worker : 2 stockpiles enregistrés');
-call('vosk', 'stockHex', { hex: 'Deadlands', role: 'front' }); call('ari', 'stockGoal', { key: 'Cloth:c', n: 900 });
-for (const [u, a, p, want] of [['vosk', 'stockList', {}, true], ['ari', 'todoList', { all: true }, true], ['vosk', 'todoStats', {}, true], ['vosk', 'orderList', {}, true], ['vosk', 'stockHistory', { limit: 20 }, true],
-  ['vosk', 'stockDelete', { id: 'x' }, 'forbidden'], ['vosk', 'stockFoo', {}, 'forbidden'], ['ari', 'todoFoo', {}, 'unknown_action'], ['ban', 'stockList', {}, 'blocked'], [NEUF, 'orderList', {}, 'forbidden'], ['e'.repeat(64), 'todoList', {}, 'auth'], ['abc', 'stockList', {}, 'auth']]) call(u, a, p, want);
-SC.workerMuet = true; call('vosk', 'stockList', {}, 'network'); pair('bot', G => G.call({ action: 'bot', key: CLE, q: 'stock', place: 'G' }, SEED)); SC.workerMuet = false;
+const D2 = direct({ action: 'stockHex', session: SID.vosk, hex: 'Deadlands', role: 'front' });
+const D3 = direct({ action: 'stockGoal', session: SID.ari, key: 'Cloth:c', n: 900 });
+ok(D2.ok && D3.ok, 'Worker : type d\'hexagone et objectif posés directement (le site n\'appelle plus le script pour la logistique)');
+// sessions refusées : pareil dans les deux scripts (vérifiées avant la logistique) ; sessions valables : le nouveau script refuse sans transmettre
+for (const [u, a, p, want] of [['ban', 'stockList', {}, 'blocked'], [NEUF, 'orderList', {}, 'forbidden'], ['e'.repeat(64), 'todoList', {}, 'auth'], ['abc', 'stockList', {}, 'auth']]) call(u, a, p, want);
+for (const [u, a, p, want] of [['vosk', 'stockList', {}, 'forbidden'], ['ari', 'todoList', { all: true }, 'unknown_action'], ['vosk', 'todoStats', {}, 'forbidden'], ['vosk', 'orderList', {}, 'forbidden'],
+  ['vosk', 'stockHistory', { limit: 20 }, 'forbidden'], ['vosk', 'stockDelete', { id: 'x' }, 'forbidden'], ['vosk', 'stockFoo', {}, 'forbidden'], ['ari', 'todoFoo', {}, 'unknown_action']]) soloNew(u, a, p, want);
+SC.workerMuet = true; pair('bot', G => G.call({ action: 'bot', key: CLE, q: 'stock', place: 'G' }, SEED)); SC.workerMuet = false;
 const D0 = [];
 for (const q of [{ q: 'places' }, { q: 'stock' }, { q: 'stock', place: 'H:Deadlands' }, { q: 'stock', place: 'V:Deadlands|Deadlands Nord' }, { q: 'stock', place: 'T:front' }, { q: 'stock', place: 'H:Inconnu' }, { q: 'tech' }, { q: 'ping' }, { q: 'x' }])
   D0.push(pair('bot', G => G.call({ action: 'bot', key: CLE, ...q }, SEED)).r);
 ok(D0.slice(0, 5).every(r => r.ok) && JSON.stringify(D0[1]).includes('Cloth') && D0[8].error === 'unknown_action', 'bot : /stock (tout, hexagone, ville, type) et /tech répondent avec les stockpiles du Worker');
 pair('bot', G => G.call({ action: 'bot', key: 'faux', q: 'stock' }, SEED));
 for (const [k, s] of [[KEY, SID.vosk], [KEY, SID.ban], [KEY, 'abc'], ['faux', SID.vosk]]) pair('logiWho', G => G.call({ action: 'logiWho', key: k, session: s }, SEED));
-ok(BAD === b0, `logistique (transmise), bot et sessions du Worker : ${N - n0} appels identiques`);
+ok(BAD === b0, `logistique (refusée sans transmission depuis le 2 janvier 2027), bot et sessions du Worker : ${N - n0} appels vérifiés`);
 
 /* ---------------- 5. Salon Discord des MSUP et déclencheurs ---------------- */
 n0 = N; b0 = BAD;
@@ -303,7 +318,7 @@ ok(BAD === b0, `admin et guerre : ${N - n0} appels identiques`);
 ok(A.G.has('exportLogistique') && !['stockSetup', 'exportLogistique', 'logiRetour'].some(n => B.G.has(n)), 'ancienne logistique, export et retour : absents du nouveau script');
 {
   const g = pair('GET', G => { const x = G.get(); delete x.logi; delete x.msup; delete x.adm; delete x.gui; return x; });
-  ok(B.G.get().logi.v === 3 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && B.G.get().adm === 1 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 3, « msup » 2 et « adm » 1 (version publiée vérifiable), le reste inchangé');
+  ok(B.G.get().logi.v === 4 && !('on' in B.G.get().logi) && B.G.get().msup === 2 && B.G.get().adm === 1 && g.r.mot === 2 && g.r.sec === 1, 'GET de l’adresse du script : repères « logi » 4, « msup » 2 et « adm » 1 (version publiée vérifiable), le reste inchangé');
 }
 
 /* ---------------- 8. Propriétés du script : appels par action, et une journée ---------------- */
