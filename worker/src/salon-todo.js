@@ -281,7 +281,9 @@ export function build(rows, vals, now, emoMap, who, legacy = false) {
 // empreinte des todolists (une requête) : le Cron ne repasse que si elle a changé
 const SIG = ["SELECT COUNT(*) AS n, COALESCE(SUM(ver), 0) AS v, COALESCE(MAX(updated_at), 0) AS u, COALESCE(SUM(state = 'open'), 0) AS o FROM todos",
   'SELECT COUNT(*) AS n, COALESCE(MAX(at), 0) AS a, COALESCE(SUM(q), 0) AS q FROM vals'];
-const sigOf = (t, v) => [t.n, t.v, t.u, t.o, v.n, v.a, v.q].join('.');
+// FORME : présentation des messages, à augmenter quand elle change (le premier Cron après la mise en ligne refait alors le salon)
+const FORME = 2;
+const sigOf = (t, v) => [FORME, t.n, t.v, t.u, t.o, v.n, v.a, v.q].join('.');
 const namesOf = rows => {
   const out = {};
   let l = [];

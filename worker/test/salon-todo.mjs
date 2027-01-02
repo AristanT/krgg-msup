@@ -336,7 +336,13 @@ reset();
 rep = await cron();
 assert.ok(rep.edited >= 1);
 assert.equal(volet(/Munitions/, '7,62 mm').description, '1 / 3 commandes · 9 / 27 caisses · MPF · urgent');
-step('Cron : ne repasse pas si rien n’a changé (aucun appel réseau) ; une validation faite sur le site sans passage est vue au Cron suivant');
+// dernier passage fait par une version d'avant (autre présentation des messages) : le premier Cron refait le salon, sans attendre 6 h
+const avant = await cron();
+assert.match(avant.sig, /^\d+\./);
+await RAW.prepare("UPDATE meta SET v = ? WHERE k = 'dct:last'").bind(JSON.stringify({ ...avant, sig: avant.sig.replace(/^\d+\./, ''), at: 1 + Date.now() - 6e4 })).run();
+rep = await cron();
+assert.ok(rep.sig === avant.sig && rep.at > avant.at - 5e3 && !rep.err, JSON.stringify(rep));
+step('Cron : ne repasse pas si rien n’a changé (aucun appel réseau) ; une validation faite sur le site sans passage est vue au Cron suivant ; nouvelle présentation des messages : salon refait tout de suite');
 
 /* 13. grosse saisie d'un coup et autres langues : réponse privée en anglais ; salons des stockpiles et Engine Rooms intacts */
 reset();

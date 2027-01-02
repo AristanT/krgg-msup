@@ -75,8 +75,9 @@ export const V = 'etape-2';
 // 17 : promotions des membres, page officiers, /setpromotion, rôles et symboles changés par le bot (promotions.js, salon-prom.js, 1er janvier 2027) ;
 // 18 : reprise de l'ancienne liste de promotions du Google Doc (promotions.js, 1er janvier 2027) ; 19 : photos de profil Discord (GET /photo/…),
 // « proposé 3 fois » sur Discord, commandes des médailles et des promotions aussi en anglais, ajoutées par le bot (commandes.js, 1er janvier 2027) ;
-// 20 : « Tout valider » d'une todolist « Déplacer », site et salon Discord (todo.js, salon-todo.js, 2 janvier 2027)
-export const REV = 20;
+// 20 : « Tout valider » d'une todolist « Déplacer », site et salon Discord (todo.js, salon-todo.js, 2 janvier 2027) ; 21 : salon des todolists
+// refait dès la mise en ligne quand sa présentation change (FORME de salon-todo.js)
+export const REV = 21;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
