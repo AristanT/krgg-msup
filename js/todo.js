@@ -1,6 +1,7 @@
 // Todolists : craft (Factory, MPF), farm (bmat, emat, hemat, rmat) et déplacements entre les villes des stockpiles.
 // Tout membre les voit et les valide ; les admins les créent, les modifient et les suppriment. Tout membre peut aussi créer celle de son
-// train (« Déplacer ») depuis la fenêtre du train (js/convoi.js : fromTrain).
+// train (« Déplacer ») depuis la fenêtre du train (js/convoi.js : fromTrain). « Tout valider » : un déplacement entier d'un clic (demande
+// d'Ari du 2 janvier 2027), sur la carte et en haut de la todolist ouverte ; une fois finie, le même bouton annule tout.
 import { t, locale } from './i18n.js';
 import { call, snap } from './api.js';
 import * as SK from './stock.js';
@@ -18,6 +19,8 @@ const SV = {
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+  checks: '<svg viewBox="0 0 24 24"><path d="m2.5 12.5 4.5 4.5L16.5 7"/><path d="m11.5 16 1 1L22 7"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M8 5 3.5 9.5 8 14"/><path d="M3.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   warn: '<svg viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg>',
   arrow: '<svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
@@ -228,7 +231,7 @@ function chead(x) {
   if (x.type === 'move') {
     const cr = x.lines.filter(l => SK.item(l.key).crate).reduce((a, l) => a + l.n, 0), un = x.lines.filter(l => !SK.item(l.key).crate).reduce((a, l) => a + l.n, 0), k = Math.ceil(cr / CONTAINER);
     sub = `<p class="td-rt">${SV.pin}<b>${esc(town(x.from))}</b>${SV.arrow}<b>${esc(town(x.to))}</b></p>
-      <p class="td-ct">${cr ? te(k === 1 ? 'td.cont1' : 'td.contN', { n: nf(cr), c: nf(k) }) : ''}${un ? (cr ? ' · ' : '') + te('td.vehicles', { n: nf(un) }) : ''}</p>`;
+      <p class="td-ct">${cr ? te(k === 1 ? 'td.cont1' : 'td.contN', { n: nf(cr), c: nf(k) }) : ''}${un ? (cr ? ' · ' : '') + te(un === 1 ? 'td.vehicle1' : 'td.vehicles', { n: nf(un) }) : ''}</p>`;
   }
   if (x.type === 'farm' && x.place) sub = `<p class="td-rt">${SV.pin}<span>${te('td.place', { p: town(x.place) })}</span></p>`;
   return `<header class="td-ch"><div class="td-cb"><span class="td-ty">${TI[x.type]}${te('td.type.' + x.type)}</span>${urgentOf(x) ? `<span class="td-urg">${SV.warn}${te('td.urgent')}</span>` : ''}${x.state === 'draft' ? `<span class="td-dr">${te('td.draft')}</span>` : ''}${x.state === 'done' ? `<span class="td-fin">${SV.check}${te('td.done')}</span>` : ''}</div>
@@ -249,6 +252,19 @@ function acts(x) {
   }
   return a.length ? `<footer class="td-cf">${a.join('')}</footer>` : '';
 }
+// déplacement : « Tout valider » tant qu'il en reste ; fini d'un clic, « Annuler la validation » à la même place (la sienne, ou un admin)
+const lotOf = x => { const v = (x.vals || []).filter(a => /\.\d+$/.test(a.id) && (a.mine || DATA.admin)).sort((a, b) => b.at - a.at)[0]; return v ? v.id.slice(0, v.id.lastIndexOf('.')) : ''; };
+function allBtn(x) {
+  if (x.type === 'move' && x.state === 'open') return `<button type="button" class="btn td-va" data-va="${esc(x.id)}">${SV.checks}<span>${te('td.all')}</span></button>`;
+  const lot = x.type === 'move' && x.state === 'done' ? lotOf(x) : '';
+  return lot ? `<button type="button" class="btn td-va un" data-u="${esc(lot)}">${SV.undo}<span>${te('td.allUndo')}</span></button>` : '';
+}
+// ce qui reste d'un déplacement : « 72 caisses et 2 véhicules ou structures »
+function restOf(x) {
+  const n = crate => x.lines.reduce((a, l) => a + (!!SK.item(l.key).crate === crate ? left(x, l) : 0), 0), c = n(true), u = n(false);
+  const a = c ? t(c === 1 ? 'sk.crate1' : 'sk.crates', { n: nf(c) }) : '', b = u ? t(u === 1 ? 'td.vehicle1' : 'td.vehicles', { n: nf(u) }) : '';
+  return a && b ? t('td.and', { a, b }) : a || b;
+}
 // grille : une todolist résumée (prochains objets en cases, urgents d'abord) ; « Ouvrir » l'affiche en grand
 function sum(x) {
   const nx = x.lines.filter(l => left(x, l) > 0).sort((a, b) => urg(x, b) - urg(x, a)).slice(0, 9);
@@ -256,7 +272,7 @@ function sum(x) {
     return `<span class="sk-s td-sc${u ? ' urg' : ''}" title="${esc(SK.itemName(o))} · ${nf(d)} / ${nf(tg)}${u ? ' · ' + te('td.urgent') : ''}"><span class="sk-g"><i style="width:${(tg ? d / tg * 100 : 0).toFixed(1)}%"></i></span>${SK.itemIcon(o)}${crateTag(o)}<b>${nf(tg - d)}</b>${u ? URG() : ''}</span>`; };
   return `<article class="td-card t-${x.type}${x.state === 'done' ? ' fin' : ''}" id="tl-${esc(x.id)}">${chead(x)}
     ${nx.length ? `<div class="td-next"><small>${te('td.next')}</small><div>${nx.map(cell).join('')}</div></div>` : `<p class="td-alld">${SV.check}${te('td.allDone')}</p>`}
-    <button type="button" class="btn td-open" data-to="${esc(x.id)}">${te('td.open')}<b>${te(x.lines.length === 1 ? 'td.cObj1' : 'td.cObjN', { n: nf(x.lines.length) })}</b>${SV.arrow}</button></article>`;
+    <div class="td-bts"><button type="button" class="btn td-open" data-to="${esc(x.id)}">${te('td.open')}<b>${te(x.lines.length === 1 ? 'td.cObj1' : 'td.cObjN', { n: nf(x.lines.length) })}</b>${SV.arrow}</button>${allBtn(x)}</div></article>`;
 }
 // todolist ouverte en grand : filtres et recherche, colonnes À faire / Commencé / Terminé
 function full(x) {
@@ -267,7 +283,7 @@ function full(x) {
   const col = k => { const ls = x.lines.filter(l => lst(x, l) === k && pick(l)).sort((a, b) => urg(x, b) - urg(x, a));
     return `<section class="td-col c-${k}"><h4>${te(k === 'todo' ? 'td.colTodo' : k === 'go' ? 'td.colGo' : 'td.colOk')}<b>${nf(ls.length)}</b></h4>${ls.length ? `<ul class="td-ls td-rows">${ls.map(l => row(x, l)).join('')}</ul>` : `<p class="td-cn">${te('td.colNone')}</p>`}</section>`; };
   return `<article class="td-card td-full t-${x.type}${x.state === 'done' ? ' fin' : ''}" id="tl-${esc(x.id)}">
-    <button type="button" class="td-back" data-tb="1">${SV.arrow}<span>${te('td.back')}</span></button>${chead(x)}
+    <div class="td-tp"><button type="button" class="td-back" data-tb="1">${SV.arrow}<span>${te('td.back')}</span></button>${allBtn(x)}</div>${chead(x)}
     <div class="td-chips">${chip('todo', t('td.chTodo'), c.todo + c.go)}${c.urg ? chip('urg', t('td.chUrg'), c.urg) : ''}${chip('ok', t('td.chOk'), c.ok)}${chip('all', t('td.chAll'), x.lines.length)}
       <label class="td-find">${SV.search}<input value="${esc(FQ)}" placeholder="${te('td.find')}" aria-label="${te('td.find')}" autocomplete="off"></label></div>
     <div class="td-cols n${ks.length}">${ks.map(col).join('')}</div>${acts(x)}</article>`;
@@ -358,6 +374,7 @@ function onClick(e) {
   else if (d.u) undo(d.u, b);
   else if (d.fb) validate(d.fb, d.l, FLATBED, b);
   else if (d.v && d.q) validate(d.v, d.l, +d.q, b);
+  else if (d.va) validateAll(d.va);
   else if (d.te) edit(d.te);
   else if (d.td) remove(d.td);
   else if (d.ts) send(d.ts, b);
@@ -404,19 +421,32 @@ async function validate(id, line, q, btn) {
     const txt = x.place ? t('td.confirmT', { q: nf(q), r: resName(res), p: town(x.place) }) : t('td.confirmT2', { q: nf(q), r: resName(res) });
     if (!await ctx.ask({ title: t('td.confirmQ'), text: txt, ok: t('td.confirmOk') })) return;
   }
-  // affichée tout de suite (avancement, état), remplacée par la réponse du script ; retirée s'il refuse
   const cur = DATA.lists.find(a => a.id === id); if (!cur) return;
-  const at = Date.now() + (DATA.off || 0);
-  const next = { ...cur, done: { ...(cur.done || {}), [line]: done(cur, { key: line }) + q },
-    vals: [...(cur.vals || []), { id: 'tmp' + at.toString(36), line, q, at, who: (ctx.me && ctx.me()) || '?', mine: true }] };
+  await put(cur, [[line, q]], t('td.validated', { n: nf(q) }), { id, line, q });
+}
+// déplacement : tout ce qui reste d'un coup, après confirmation (le Worker recalcule les restes au moment d'écrire)
+async function validateAll(id) {
+  const x = DATA.lists.find(a => a.id === id); if (!x) return;
+  if (!await ctx.ask({ title: t('td.allQ'), text: t('td.allT', { q: restOf(x), p: town(x.to) }), ok: t('td.all') })) return;
+  const cur = DATA.lists.find(a => a.id === id), add = cur ? cur.lines.map(l => [l.key, left(cur, l)]).filter(a => a[1] > 0) : [];
+  if (add.length) await put(cur, add, t('td.allOk', { q: restOf(cur) }), { id, all: true });
+}
+// validations (add : [[objet, quantité]…]) affichées tout de suite (avancement, état), remplacées par la réponse du Worker ; retirées s'il refuse
+async function put(cur, add, msg, req) {
+  const id = cur.id, at = now(), who = (ctx.me && ctx.me()) || '?';
+  const next = { ...cur, done: { ...(cur.done || {}) }, vals: [...(cur.vals || [])] };
+  add.forEach(([line, q], i) => {
+    next.done[line] = done(cur, { key: line }) + q;
+    next.vals.push({ id: 'tmp' + at.toString(36) + (req.all ? '.' + i : ''), line, q, at, who, mine: true });
+  });
   const full = next.lines.length > 0 && next.lines.every(l => done(next, l) >= target(next, l));
   if (full && next.state === 'open') { next.state = 'done'; next.doneAt = at; }
   upsert(next); begin();
-  ctx.toast(t('td.validated', { n: nf(q) }));
+  ctx.toast(msg);
   const a = document.activeElement; if (a && a.blur) a.blur();
   render(); if (ctx.onData) ctx.onData();
   try {
-    const r = await call('todoValidate', { id, line, q });
+    const r = await call('todoValidate', req);
     if (DATA.lists.find(o => o.id === id) === next) upsert(r);
   } catch (e) {
     if (DATA.lists.find(o => o.id === id) === next) upsert(cur); else load(true).catch(() => {});

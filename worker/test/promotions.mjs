@@ -319,7 +319,7 @@ step('ancienne liste : signature, une seule fois, au nom de l’officier, propos
 
 /* ---------- 13) emojis, ping, journal par pages, secrets ---------- */
 for (let k = 0; k < 20; k++) await cron(); assert.equal(DS.emo.filter(x => x.name.startsWith('k_gr_')).length, 9); assert.ok(DS.emo.every(x => /^[a-z0-9_]{2,32}$/.test(x.name)));
-let p = await ping(); assert.equal(p.rev, 19); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
+let p = await ping(); assert.equal(p.rev, 20); p = p.salon.prom; assert.deepEqual([p.jobs, p.failed, p.job, p.bot.ok], [0, 1, false, true]); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}|88053\d{13}/.test(tout));
 r = await va('ari', 'promLog'); assert.equal(r.n, 300); r = await va('ari', 'promLog', { avant: r.l[2][0] }); assert.ok(r.l.length); await non('ari', 'promLog', { avant: 'x' }, 'invalid_number');
 assert.deepEqual(await sql("SELECT k FROM meta WHERE k LIKE 'prom:v:%' OR k IN ('prom:lock', 'prom:ann', 'prom:job')"), []);
 step('drapeaux ajoutés aux emojis du bot ; /ping ; journal par pages ; rien de secret, rien qui traîne');

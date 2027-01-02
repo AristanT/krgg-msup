@@ -5,7 +5,8 @@
 // farm en caisses déposées (gardé en ressource comme le site), déplacement, Annuler (10 min, sa validation seulement), todolist
 // modifiée entre-temps, todolist terminée (merci, retirée 30 min après), Cron qui ne repasse que si quelque chose a changé ;
 // todolist « Déplacer » créée par un membre depuis la fenêtre du train (todoTrain), jusqu'au clic sur Discord ;
-// farming d'urgence : de la saisie du site (todoSave) au volet du salon.
+// farming d'urgence : de la saisie du site (todoSave) au volet du salon ;
+// « Tout valider » d'un déplacement (question, « Oui », Annuler) depuis Discord et depuis le site.
 // Lancer : node worker/test/salon-todo.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
@@ -472,5 +473,79 @@ r = await api(ARI, 'todoSave', { type: 'move', from: 'V:Reaching Trail|Brodytown
 assert.deepEqual(r.data.lines, [{ key: 'Cloth:c', n: 60 }], 'déplacement : pas d’urgence');
 for (const id of [f1, r.data.id]) assert.ok((await api(ARI, 'todoDelete', { id })).ok);
 step('farming d’urgence : noté sur le matériau coché, volet ouvert et « urgent » dans le salon, plus rien une fois déposé, de nouveau si annulé ; retiré avec « Modifier » ; jamais sur un déplacement');
+
+/* 20. « Tout valider » : en bas d'un déplacement seulement ; question en privé, rien noté ; « Oui » : ce qui reste de chaque objet, au nom du
+   joueur, sans toucher à ce que les autres ont validé ; « Oui » deux fois : rien en double, Annuler toujours là ; Annuler retire tout */
+const MV = /Renfort du front/, foot = id => kids(body(id)).filter(c => c.type === 1).flatMap(c => c.components.map(z => z.label));
+const mvLines = [{ key: 'RifleAmmo:c', n: 40 }, { key: 'Bandages:c', n: 20 }, { key: 'SoldierSupplies:c', n: 60 }, { key: 'TruckW', n: 2 }];
+r = await api(KAELEN, 'todoTrain', { lists: [{ from: 'V:Reaching Trail|Brodytown', to: AW, title: 'Renfort du front', note: '', lines: mvLines }] });
+const t1 = r.data[0].id, stateOf = async id => (await sql('SELECT state FROM todos WHERE id = ?', id))[0].state, qs = async id => (await vals(id)).map(v => [v.line, v.q, v.pseudo]);
+await salon();
+ids().forEach(id => checkLimits(body(id)));
+const avec = ids().filter(id => foot(id).includes('Tout valider'));
+assert.deepEqual(avec.map(id => buttons(body(id)).find(x => x.label === 'Tout valider').custom_id.split(':')[3]).sort(), (await sql("SELECT id FROM todos WHERE state = 'open' AND ttype = 'move' ORDER BY id")).map(x => x.id), 'un bouton par déplacement en cours, jamais ailleurs');
+assert.ok(avec.length >= 3 && avec.every(id => foot(id)[1] === 'Ouvrir la todolist sur le site'), 'en bas du dernier message');
+assert.deepEqual(foot(msgsOf(MV)[0]), ['Tout valider', 'Ouvrir la todolist sur le site']);
+await submit('2004', btnOf(MV, '7,62 mm', 'Noter un déplacement'), '40', { nick: 'Lou' });
+await submit('2004', btnOf(MV, 'Bandages', 'Noter un déplacement'), '8', { nick: 'Lou' });
+const allOf = () => buttons(body(msgsOf(MV)[0])).find(x => x.label === 'Tout valider').custom_id, yesOf = () => JSON.parse(eph()).components[0].components.find(c => c.type === 1).components[0];
+const q1 = allOf();
+reset();
+assert.equal((await click('2006', q1, { nick: 'Nova' })).status, 200);
+assert.equal(ephText(), '### Valider tout le déplacement ?\nRenfort du front\nReste **72 caisses et 2 véhicules ou structures** à déplacer.\n-# Seulement quand tout est déposé à l’arrivée : tout sera noté à ton nom.');
+assert.equal((await vals(t1)).length, 2, 'question : rien noté'); assert.ok(!DS.calls.some(c => c.includes('/channels/')), 'question : salon pas touché');
+const yes = yesOf();
+assert.deepEqual([yes.label, yes.custom_id], ['Oui, tout valider', q1.replace('skr:', 'sku:')]);
+for (const [l, re] of [['en-US', /^### Validate the whole move\?\nRenfort du front\n\*\*72 crates and 2 vehicles or structures\*\* left to move\./], ['zh-CN', /^### 确认整个调运？\nRenfort du front\n还有 \*\*72 箱和 2 辆载具或结构\*\* 需要运送。/]]) { await click('2006', q1, { locale: l }); assert.match(ephText(), re); }
+reset();
+await click('2006', yes.custom_id, { nick: 'Nova' });
+LIM('Tout valider');
+assert.deepEqual(await qs(t1), [['RifleAmmo:c', 40, 'Lou'], ['Bandages:c', 8, 'Lou'], ['Bandages:c', 12, 'Nova'], ['SoldierSupplies:c', 60, 'Nova'], ['TruckW', 2, 'Nova']], 'ce qui reste, au nom de Nova');
+assert.equal(await stateOf(t1), 'done');
+const done20 = '### <:k_point_bleu:5> Tout est validé · Renfort du front\n+72 caisses et 2 véhicules ou structures\nTodolist terminée, merci à tous !\n-# Erreur ? Annuler possible pendant 10 min.';
+assert.equal(ephText(), done20); assert.ok(DS.eph.every(x => x.m === 'PATCH'), 'la question est remplacée');
+assert.match(top(body(msgsOf(MV)[0])), /`▰{10}` \*\*100 %\*\* · 122 \/ 122 déplacés\n-# Déplacer · terminée .*\nMerci à \*\*Nova\*\* \(74\), \*\*Lou\*\* \(48\)\./);
+assert.deepEqual(foot(msgsOf(MV)[0]), ['Ouvrir la todolist sur le site'], 'plus de « Tout valider »');
+const undoAll = yesOf().custom_id, lot = undoAll.slice('sku:td:'.length);
+assert.deepEqual((await vals(t1)).slice(2).map(v => v.id), [1, 2, 3].map(k => lot + '.' + k));
+await click('2006', yes.custom_id, { nick: 'Nova' });
+assert.equal(ephText(), done20, '« Oui » deux fois de suite : même réponse'); assert.equal(yesOf().custom_id, undoAll); assert.equal((await vals(t1)).length, 5, 'rien en double');
+await click('2004', yes.custom_id, { nick: 'Lou' });
+assert.match(ephText(), /^Cette todolist est déjà terminée\.$/); assert.equal((await vals(t1)).length, 5);
+await click('2004', undoAll); assert.match(ephText(), /Seule la personne qui a validé peut annuler\./);
+assert.equal((await api(KAELEN, 'todoUndo', { id: lot })).error, 'forbidden', 'site : pas celle d’un autre');
+reset();
+await click('2006', undoAll);
+assert.equal(ephText(), '### Validation annulée · Renfort du front\n−72 caisses et 2 véhicules ou structures');
+assert.deepEqual(await qs(t1), [['RifleAmmo:c', 40, 'Lou'], ['Bandages:c', 8, 'Lou']], 'les validations des autres gardées'); assert.equal(await stateOf(t1), 'open');
+assert.ok(foot(msgsOf(MV)[0]).includes('Tout valider')); LIM('tout annuler');
+await click('2006', undoAll); assert.match(ephText(), /Cette validation a déjà été annulée\./);
+await click('2006', yes.custom_id); assert.match(ephText(), /La todolist vient de changer/); assert.equal((await vals(t1)).length, 2, 'ancienne question : rien noté');
+// trop tard après 10 min ; un seul objet restant : même chemin, texte de l'objet
+await click('2006', allOf(), { nick: 'Nova' }); await click('2006', yesOf().custom_id, { nick: 'Nova' });
+const late = yesOf().custom_id;
+await RAW.prepare('UPDATE vals SET at = at - ? WHERE list = ? AND pseudo = ?').bind(11 * 6e4, t1, 'Nova').run();
+await click('2006', late); assert.match(ephText(), /Trop tard pour annuler \(10 min\)/); assert.equal((await vals(t1)).length, 5);
+step('« Tout valider » : en bas des déplacements seulement ; question en privé (3 langues), puis tout ce qui reste au nom du joueur ; deux « Oui » : rien en double ; Annuler retire tout, 10 min, sa validation seulement');
+
+/* 21. « Tout valider » depuis le site (todoValidate, all) : membre ; craft, farm, brouillon et todolist inconnue refusés ; déjà finie : rien de plus ;
+   annulé d'un coup par un admin, ou objet par objet */
+r = await api(ARI, 'todoUndo', { id: late.slice('sku:td:'.length) });
+assert.ok(r.ok, 'admin : sans limite de temps'); assert.equal(r.data.state, 'open'); assert.equal(r.data.vals.length, 2);
+r = await api(KAELEN, 'todoValidate', { id: t1, all: true });
+assert.ok(r.ok, JSON.stringify(r)); assert.equal(r.data.state, 'done'); assert.deepEqual(r.data.done, Object.fromEntries(mvLines.map(l => [l.key, l.n])));
+assert.deepEqual(r.data.vals.slice(2).map(v => [v.line, v.q, v.who, v.mine]), [['Bandages:c', 12, 'Kaelen', true], ['SoldierSupplies:c', 60, 'Kaelen', true], ['TruckW', 2, 'Kaelen', true]]);
+const vid = r.data.vals[3].id;
+assert.equal((await api(KAELEN, 'todoValidate', { id: t1, all: true })).data.vals.length, 5, 'déjà finie : rien de plus');
+r = await api(KAELEN, 'todoUndo', { id: vid });
+assert.deepEqual([r.data.state, r.data.vals.length], ['open', 4], 'un seul objet annulé');
+r = await api(KAELEN, 'todoValidate', { id: t1, all: true });
+assert.deepEqual([r.data.state, r.data.vals.length], ['done', 5]); assert.notEqual(r.data.vals[4].id, vid);
+r = await api(KAELEN, 'todoUndo', { id: vid.slice(0, vid.lastIndexOf('.')) });
+assert.deepEqual([r.data.state, r.data.vals.map(v => v.line).join()], ['open', 'RifleAmmo:c,Bandages:c,SoldierSupplies:c'], 'le premier lot : ce qui n’avait pas déjà été annulé');
+for (const [id, code] of [['T1', 'invalid_text'], ['T2', 'invalid_text'], ['T4', 'not_found'], ['', 'not_found'], ['Tx', 'not_found']]) assert.equal((await api(KAELEN, 'todoValidate', { id, all: true })).error, code, id);
+for (const id of ['', '.', undefined, lot.slice(0, 3)]) assert.equal((await api(ARI, 'todoUndo', { id })).error, 'not_found', 'numéro de lot : en entier');
+assert.ok((await api(ARI, 'todoDelete', { id: t1 })).ok); await salon(); assert.equal(msgsOf(MV).length, 0);
+step('« Tout valider » depuis le site : déplacements seulement, rien en double, annulé d’un coup ou objet par objet, la sienne ou un admin');
 
 console.log(`\n${ok} étapes, 0 échec`);

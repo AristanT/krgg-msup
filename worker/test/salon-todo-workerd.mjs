@@ -1,7 +1,8 @@
 // Salon Discord des todolists dans workerd (le moteur de Cloudflare) avec une vraie base D1 locale : données du site (stock.json,
 // couts.json) chargées par le Worker, requêtes du passage (empreinte, todolists envoyées et terminées), clic Valider signé,
 // fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping, puis todolists « Déplacer » créées par un membre
-// depuis la fenêtre du train (todoTrain, 20 à la fois) et farming d'urgence envoyé par un admin. API Discord simulée par un petit serveur local.
+// depuis la fenêtre du train (todoTrain, 20 à la fois), farming d'urgence envoyé par un admin et « Tout valider » d'un déplacement. API Discord
+// simulée par un petit serveur local.
 // Lancer : node worker/test/salon-todo-workerd.mjs
 import assert from 'node:assert/strict';
 import { flat } from './volets.mjs';
@@ -111,7 +112,7 @@ try {
   await cron();
   assert.equal(D.calls.filter(c => c.includes('/channels/')).length, 0, 'Cron calme : rien de changé');
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 19); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
+  assert.equal(ping.data.rev, 20); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
   assert.ok(!JSON.stringify(ping).includes('jeton'));
   step('Annuler dans workerd ; Cron calme ensuite (aucun message touché) ; /ping : salon des todolists prêt, sans valeur secrète');
 
@@ -150,6 +151,25 @@ try {
   assert.match(vols(farm())[0].description, /^0 \/ 25 caisses déposées · 2\s500 bmat$/); assert.equal(vols(farm())[0].expanded, false);
   assert.equal(vols(farm())[1].description, '0 / 20 caisses déposées · 400 rmat · urgent'); assert.equal(vols(farm())[1].expanded, true);
   step('farming d’urgence dans workerd : gardé dans la vraie D1, volet du matériau urgent ouvert et « 1 urgent » en haut du message');
+
+  /* 8. « Tout valider » : depuis le site (restes calculés par la vraie D1), annulé d'un coup, puis depuis Discord avec la question */
+  const rows = async () => (await q(`SELECT line, q, typeof(q) AS t, pseudo FROM vals WHERE list = '${made[0]}' ORDER BY rowid`)).map(x => [x.line, x.q, x.t, x.pseudo]);
+  const tap = async cid => { D.eph = []; await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: cid, component_type: 2 }, member: member('2001') }); return D.eph[0].body.components[0].components; };
+  a = await api('todoValidate', { id: made[0], line: 'RifleAmmo:c', q: 10 });
+  a = await api('todoValidate', { id: made[0], all: true });
+  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.data.state, 'done');
+  assert.deepEqual(await rows(), [['RifleAmmo:c', 10, 'integer', 'Kaelen'], ['RifleAmmo:c', 20, 'integer', 'Kaelen'], ['GasMaskFilter:c', 10, 'integer', 'Kaelen']]);
+  a = await api('todoUndo', { id: a.data.vals[1].id.replace(/\.\d+$/, '') });
+  assert.ok(a.ok, JSON.stringify(a)); assert.deepEqual([a.data.state, (await rows()).length], ['open', 1]);
+  const ver = (await q(`SELECT ver FROM todos WHERE id = '${made[0]}'`))[0].ver;
+  let k8 = await tap(`skr:td:a:${made[0]}:${ver}`);
+  assert.match(k8[0].content, /^### Valider tout le déplacement \?\nTrain → Abandoned Ward\nReste \*\*30 caisses\*\* à déplacer\./); assert.equal((await rows()).length, 1);
+  k8 = await tap(k8[1].components[0].custom_id);
+  assert.match(k8[0].content, /Tout est validé · Train → Abandoned Ward\n\+30 caisses\nTodolist terminée/);
+  assert.deepEqual((await rows()).slice(1), [['RifleAmmo:c', 20, 'integer', 'Vosk'], ['GasMaskFilter:c', 10, 'integer', 'Vosk']]);
+  k8 = await tap(k8[1].components[0].custom_id);
+  assert.match(k8[0].content, /Validation annulée · Train → Abandoned Ward\n−30 caisses$/); assert.equal((await rows()).length, 1);
+  step('« Tout valider » dans workerd : restes calculés par la vraie D1, depuis le site et depuis Discord, annulé d’un coup');
 } finally {
   await mf.stop();
   srv.close();

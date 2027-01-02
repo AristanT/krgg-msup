@@ -2,6 +2,39 @@
 // dans les 3 langues (fr, en, zh) ; la plus récente en premier, seule la première est affichée.
 export const MAJ = [
   {
+    d: '2027-01-02',
+    fr: {
+      t: 'Un déplacement entier validé d’un clic, promotions et médailles Foxhole',
+      p: [
+        'Todolists : un déplacement (un train par exemple) se valide en entier avec « Tout valider », sur la page Todolist et sous la liste dans Discord. Une erreur ? « Annuler la validation » retire tout d’un coup.',
+        'Todolists : un objet urgent porte une étiquette rouge « URGENT » sous sa case. La petite boîte des véhicules et structures en caisse est maintenant toujours visible, aussi dans Stockpile all.',
+        'Nouvelle page Promotions dans le menu Foxhole : ton grade, ton parcours et la suite. Les officiers proposent des promotions pendant la guerre, la réunion décide, et le bot change le rôle et le symbole de ton pseudo.',
+        'Nouvelle page Médailles dans le menu Foxhole : les tiennes, celles qui te manquent et comment les obtenir. Sur Discord, /médailles montre les tiennes, et /medals répond en anglais.',
+        'Nouvel accueil pour tout le Discord KRGG : jeux, calendrier, annonces et mot du jour. Trois jeux de plus : Guild Wars 3, Dofus et Project Zomboid. Un jeu est fermé ? Demande son rôle d’un clic depuis l’accueil.'
+      ]
+    },
+    en: {
+      t: 'Validate a whole move in one click, Foxhole promotions and medals',
+      p: [
+        'To-do lists: a move (a train, for example) can be validated all at once with “Validate all”, on the to-do list page and under the list on Discord. Mistake? “Undo the validation” takes it all back.',
+        'To-do lists: an urgent item now has a red “URGENT” label under its tile. The small box on crated vehicles and structures is now always visible, in All stockpiles too.',
+        'New Promotions page in the Foxhole menu: your rank, your path and what comes next. Officers propose promotions during the war, the meeting decides, and the bot changes your role and the symbol in your nickname.',
+        'New Medals page in the Foxhole menu: yours, the ones you still need and how to earn them. On Discord, /medals shows yours.',
+        'New home page for the whole KRGG Discord: games, calendar, announcements and word of the day. Three more games: Guild Wars 3, Dofus and Project Zomboid. A game is locked? Ask for its role in one click from the home page.'
+      ]
+    },
+    zh: {
+      t: '一键确认整个调运，以及 Foxhole 晋升与勋章',
+      p: [
+        '待办清单：整个调运（例如一列火车）现在可以用“全部确认”一次确认，待办清单页面和 Discord 频道中的清单下方都有此按钮。点错了？“撤销确认”会一次全部撤回。',
+        '待办清单：紧急物品的方格下方现在有红色的“紧急”标签。箱装载具和建筑的小箱子图标现在始终可见，“全部仓库”页面也一样。',
+        'Foxhole 菜单新增“晋升”页面：查看你的军衔、晋升历程和下一级。战争期间由军官提名，会议决定，然后机器人更改你的身份组和昵称符号。',
+        'Foxhole 菜单新增“勋章”页面：查看你的勋章、还缺少的勋章以及获得方法。在 Discord 上，/勋章 会显示你的勋章。',
+        '面向整个 KRGG Discord 的全新首页：游戏、日历、公告和每日一词。新增三款游戏：Guild Wars 3、Dofus 和 Project Zomboid。某个游戏未开放？在首页一键申请对应的身份组。'
+      ]
+    }
+  },
+  {
     d: '2027-01-01',
     fr: {
       t: 'Objets urgents étiquetés, promotions et médailles Foxhole',

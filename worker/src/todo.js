@@ -2,8 +2,9 @@
 // Créées par les admins (brouillon puis envoyée), vues et validées par tous les membres ; terminée quand tout est fait,
 // affichée encore 30 min puis masquée (gardée dans la base). Ajout du Worker (absent du script) : todoTrain, la todolist « Déplacer »
 // que tout membre crée depuis la fenêtre du train (js/convoi.js, demande d'Ari du 22 décembre 2026) ; farming d'urgence (urgent sur une
-// ligne de farm, comme sur un craft, demande d'Ari du 27 décembre 2026).
-// Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, dropVal) que le site.
+// ligne de farm, comme sur un craft, demande d'Ari du 27 décembre 2026) ; « Tout valider » d'un déplacement (todoValidate avec all : true,
+// addRest), annulé d'un coup aussi (todoUndo avec le numéro du lot, demande d'Ari du 2 janvier 2027).
+// Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, addRest, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
 import { db, all } from './db.js';
@@ -194,10 +195,12 @@ async function todoDelete(env, c, req) {
   return true;
 }
 
-// un joueur déclare ce qu'il a fait : caisses lancées (craft), déplacées (move), ressource ramenée (farm)
+// un joueur déclare ce qu'il a fait : caisses lancées (craft), déplacées (move), ressource ramenée (farm) ; all : tout ce qui reste d'un
+// déplacement
 async function todoValidate(env, c, req, now) {
-  const q = Math.round(num(req.q, 1, 1e9));
-  const s = await addVal(env, c.u, req.id, str(req.line, 1, 80), q, now);
+  let s;
+  if (req.all) s = await addRest(env, c.u, req.id, now);
+  else { const q = Math.round(num(req.q, 1, 1e9)); s = await addVal(env, c.u, req.id, str(req.line, 1, 80), q, now); }
   return todoPub(s.x, s.vals, c.u, whoOf(c.names));
 }
 // validation notée au nom de u ({ email, pseudo }) : site et salon Discord ; rend la todolist à jour, ses validations et l'identifiant de la nouvelle
@@ -216,27 +219,49 @@ export async function addVal(env, u, id, line, q, now) {
   return { x: s.x, vals: s.vals, vid };
 }
 
-// annuler une validation : la sienne, ou n'importe laquelle pour un admin
+// « Tout valider » d'un déplacement : une validation par objet pas fini, de ce qu'il en reste, au nom de u ; site et salon Discord. Les restes
+// sont calculés par la base dans la même requête : rien n'est compté deux fois si quelqu'un valide au même moment. Numéros : <lot>.<n° de
+// l'objet>, pour tout annuler d'un coup (dropVal). Rend la todolist à jour, ses validations, le lot et ses validations (l, vide : déjà finie)
+export async function addRest(env, u, id, now) {
+  const d = db(env), x = await find(d, id), lot = newId('V', now);
+  if (x.state === 'draft' || !x.lines.length) throw E('not_found');
+  if (x.type !== 'move') throw E('invalid_text');
+  const n = "CAST(l.value ->> 'n' AS INTEGER)", got = "IFNULL((SELECT SUM(v.q) FROM vals v WHERE v.list = t.id AND v.line = l.value ->> 'key'), 0)";
+  const res = await d.batch([
+    d.prepare(`INSERT INTO vals (id, list, line, q, at, email, pseudo)
+      SELECT ?1 || '.' || l.key, t.id, l.value ->> 'key', ${n} - ${got}, ?3, ?4, ?5 FROM todos t, json_each(t.lines) l WHERE t.id = ?2 AND ${n} > ${got}`)
+      .bind(lot, x.id, now, u.email, u.pseudo),
+    d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
+  ]);
+  const s = await settle(d, x, (res[1].results || []).map(valOf), now);
+  if (!s.x) throw E('not_found');
+  return { x: s.x, vals: s.vals, lot, l: s.vals.filter(v => v.id.startsWith(lot + '.')) };
+}
+// numéro du lot d'une validation notée par « Tout valider », sinon ''
+export const lotOf = v => (/\.\d+$/.test(v.id) ? v.id.slice(0, v.id.lastIndexOf('.')) : '');
+
+// annuler une validation (ou un lot entier) : la sienne, ou n'importe laquelle pour un admin
 async function todoUndo(env, c, req, now) {
   const u = c.u;
   const s = await dropVal(env, req.id, now, v => { if (v.email !== u.email && u.role !== 'admin') throw E('forbidden'); });
   return s.x ? todoPub(s.x, s.vals, u, whoOf(c.names)) : true;
 }
-// validation retirée si check(v) ne lève pas d'erreur (site : la sienne ou admin ; Discord : la sienne, 10 min) ; rend { v, x, vals }
+// validation retirée si check(v) ne lève pas d'erreur (site : la sienne ou admin ; Discord : la sienne, 10 min) ; vid : son numéro, ou celui
+// d'un lot (« Tout valider »), dont tout ce qui n'a pas déjà été annulé est retiré. Rend { v, l (validations retirées), x, vals }
+const DROP = "(id = ?1 OR (id > ?1 || '.' AND id < ?1 || '/'))";   // « / » suit « . » : les numéros qui commencent par <lot>.
 export async function dropVal(env, vid, now, check) {
-  const d = db(env);
-  const r = await d.prepare('SELECT * FROM vals WHERE id = ?').bind(String(vid || '')).first();
-  if (!r) throw E('not_found');
-  const v = valOf(r);
-  check(v);
+  const d = db(env), id = String(vid || '');
+  const l = (await all(d.prepare(`SELECT * FROM vals WHERE ${DROP} ORDER BY rowid`).bind(id))).map(valOf), v = l[0];
+  if (!v) throw E('not_found');
+  l.forEach(check);
   const res = await d.batch([
-    d.prepare('DELETE FROM vals WHERE id = ?').bind(v.id),
+    d.prepare(`DELETE FROM vals WHERE ${DROP}`).bind(id),
     d.prepare('SELECT * FROM todos WHERE id = ?').bind(v.list),
     d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(v.list)
   ]);
   if (!(res[0].meta && res[0].meta.changes)) throw E('not_found');
   const t = (res[1].results || [])[0];
-  if (!t) return { v, x: null, vals: [] };
+  if (!t) return { v, l, x: null, vals: [] };
   const s = await settle(d, todoOf(t), (res[2].results || []).map(valOf), now);
-  return { v, x: s.x, vals: s.vals };
+  return { v, l, x: s.x, vals: s.vals };
 }

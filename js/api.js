@@ -512,15 +512,20 @@ function todoMock(a, p, now) {
       return { now, rows: T.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo, type[v.list], v.line, v.q]) };
     }
     case 'todoValidate': {
-      const q = Math.round(num(p.q, 1, 1e9)), x = find(p.id);
-      if (x.state === 'draft' || !x.lines.some(l => l.key === p.line)) throw new ApiError('not_found');
-      T.vals.push({ id: 'DV' + now.toString(36) + T.vals.length, list: x.id, line: p.line, q, at: now, email: me().email, pseudo: me().pseudo });
+      const q = p.all ? 0 : Math.round(num(p.q, 1, 1e9)), x = find(p.id), vid = 'DV' + now.toString(36) + T.vals.length;
+      const add = (id, line, n) => T.vals.push({ id, list: x.id, line, q: n, at: now, email: me().email, pseudo: me().pseudo });
+      if (x.state === 'draft' || (!p.all && !x.lines.some(l => l.key === p.line))) throw new ApiError('not_found');
+      if (p.all) {   // « Tout valider » : ce qui reste de chaque objet d'un déplacement, numéros <lot>.<n° de l'objet>
+        if (x.type !== 'move') throw new ApiError('invalid_text');
+        const d = tdDone(x);
+        x.lines.forEach((l, i) => { const n = l.n - (d[l.key] || 0); if (n > 0) add(vid + '.' + i, l.key, n); });
+      } else add(vid, p.line, q);
       tdState(x, now); return tdPub(x);
     }
     case 'todoUndo': {
-      const v = T.vals.find(o => o.id === p.id); if (!v) throw new ApiError('not_found');
-      if (v.email !== me().email && !admin()) throw new ApiError('forbidden');
-      T.vals = T.vals.filter(o => o !== v);
+      const L = T.vals.filter(o => o.id === p.id || o.id.startsWith(p.id + '.')), v = L[0]; if (!v) throw new ApiError('not_found');
+      if (L.some(o => o.email !== me().email) && !admin()) throw new ApiError('forbidden');
+      T.vals = T.vals.filter(o => !L.includes(o));
       const x = T.lists.find(o => o.id === v.list); if (!x) return true;
       tdState(x, now); return tdPub(x);
     }

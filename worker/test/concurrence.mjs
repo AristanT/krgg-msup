@@ -75,6 +75,17 @@ const res5 = await Promise.all(mine.map(id => call('vosk', 'todoUndo', { id })).
 const t5 = (await T.query(`SELECT state, done_at FROM todos WHERE id = '${T1}'`))[0];
 ok(res5.every(x => x.ok) && t5.state === 'open' && t5.done_at === 0, `annulations simultanées : todolist rouverte (${t5.state})`);
 
+// 4 bis. « Tout valider » d'un déplacement par quatre membres en même temps, pendant que d'autres notent des caisses : rien compté deux fois
+r = await call('ari', 'todoSave', { type: 'move', title: 'Conc 2', send: true, from: 'V:Deadlands|A', to: 'V:Deadlands|B', lines: [{ key: 'Cloth:c', n: 30 }, { key: 'RifleW:c', n: 12 }, { key: 'TruckW', n: 2 }] });
+const T2 = r.data.id, sums = async () => Object.fromEntries((await T.query(`SELECT line, SUM(q) AS s FROM vals WHERE list = '${T2}' GROUP BY line`)).map(x => [x.line, x.s]));
+const res7 = await Promise.all([call('vosk', 'todoValidate', { id: T2, line: 'Cloth:c', q: 5 }), ...users.map(u => call(u, 'todoValidate', { id: T2, all: true }))]);
+const t7 = (await T.query(`SELECT state FROM todos WHERE id = '${T2}'`))[0], s7 = await sums();
+ok(res7.every(x => x.ok) && t7.state === 'done' && s7['RifleW:c'] === 12 && s7.TruckW === 2 && [30, 35].includes(s7['Cloth:c']), `« Tout valider » quatre fois en même temps : une seule fois compté (${JSON.stringify(s7)})`);
+const lots = [...new Set((await T.query(`SELECT id FROM vals WHERE list = '${T2}'`)).map(x => x.id).filter(x => x.includes('.')).map(x => x.slice(0, x.indexOf('.'))))];
+const res8 = await Promise.all([...lots, ...lots].map(id => call('ari', 'todoUndo', { id })));
+const t8 = (await T.query(`SELECT state FROM todos WHERE id = '${T2}'`))[0], s8 = await sums();
+ok(res8.filter(x => x.ok).length === lots.length && res8.every(x => x.ok || x.error === 'not_found') && t8.state === 'open' && JSON.stringify(s8) === '{"Cloth:c":5}', `annulé d'un coup, demandé deux fois en même temps : todolist rouverte, le reste gardé (${JSON.stringify(s8)})`);
+
 // 5. commande : étapes choisies en même temps par deux admins
 const due = NOW() + 30 * 36e5;
 r = await call('vosk', 'orderSave', { lines: [{ key: 'TruckW', n: 1 }], due });

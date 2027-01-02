@@ -317,6 +317,6 @@ assert.deepEqual(tableau('{"a":{"members":[1]},"members":[{"user":{"id":"1"},"n"
 
 /* ---------- 11) refus et secrets ---------- */
 { const body = JSON.stringify({ type: 2, application_id: APP, guild_id: GUILD, data: { name: 'médailles' } }); assert.equal((await post('/discord', body, { 'X-Signature-Ed25519': '00'.repeat(64), 'X-Signature-Timestamp': String(Math.floor(T / 1000)) })).status, 401); }
-assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 19);
+assert.equal((await dc({ type: 2, data: { name: 'stock' } })).status, 400); assert.equal((await dc({ ...cmd('médailles'), guild_id: '1' })).status, 400); const tout = JSON.stringify(await ping()); assert.ok(!tout.includes('jeton') && !tout.includes(KEY) && !/90000\d{4}/.test(tout)); assert.equal((await ping()).rev, 20);
 step('signature, autre serveur, autre commande : refusés ; rien de secret dans /ping');
 console.error = muet; console.log(`${ok} étapes bonnes`);
