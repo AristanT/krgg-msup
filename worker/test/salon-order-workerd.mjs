@@ -32,7 +32,7 @@ const google = async (url, b) => { const q = JSON.parse(b), u = Object.values(US
 const mf = await start({ KEY: 'cle', outbound: google, vars: { DISCORD_BOT_TOKEN: 'jeton', ORDER_CHANNEL: CH, DISCORD_API: `http://127.0.0.1:${srv.address().port}/api/v10` } });
 let ok = 0;
 const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
-const etat = async () => { const p = JSON.parse(await mf.raw('/ping', 'GET')).data; assert.equal(p.rev, 23); return p.salon.order; };
+const etat = async () => { const p = JSON.parse(await mf.raw('/ping', 'GET')).data; assert.equal(p.rev, 24); return p.salon.order; };
 const passe = (note, t) => mf.call({ action: 'orderSave', session: USERS.mira[0], lines: [{ key: 'FacilityMaterials3:c', n: 1 }, { key: 'Water', n: 12000 }], due: t + 30 * H, place: '', note }, 0, '/', t);
 const attends = async n => { for (let i = 0; i < 100 && D.msgs.length < n; i++) await new Promise(f => setTimeout(f, 50)); assert.equal(D.msgs.length, n); };
 try {

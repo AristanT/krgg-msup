@@ -77,8 +77,10 @@ export const V = 'etape-2';
 // refait dès la mise en ligne quand sa présentation change (FORME de salon-todo.js) ; 22 : « Qui a aidé ? » dans « Tout valider » (aides.js),
 // un seul message Discord par déplacement (2 janvier 2027) ;
 // 23 : stockList, todoList et orderList répondent { same } quand rien n'a changé (moins de lectures D1), et retrait d'import.js,
-// le transfert du Sheet des stockpiles, terminé le 16 décembre 2026 (2 janvier 2027)
-export const REV = 23;
+// le transfert du Sheet des stockpiles, terminé le 16 décembre 2026 (2 janvier 2027) ;
+// 24 : l'historique des stockpiles ne parcourt plus que les lignes demandées : noms des comptes matérialisés une fois, paquets
+// bornés par id et index (pile_id, id) — c'est lui qui a fait atteindre le plafond D1 gratuit le 2 janvier 2027 (stock.js, db.js)
+export const REV = 24;
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 const send = (body, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });

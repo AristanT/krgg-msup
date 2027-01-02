@@ -28,7 +28,9 @@ const SCHEMA = [
     creator ${T}, refresh_at ${I}, refresh_by ${T}, refresh_prev ${T}, ver ${I})`,
   `CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, at ${I}, at_game ${I}, pile_id ${T}, pile ${T}, email ${T}, pseudo ${T}, act ${T},
     n ${I}, crates ${I}, changes TEXT NOT NULL DEFAULT '{}', war ${I})`,
-  'CREATE INDEX IF NOT EXISTS journal_pile ON journal (pile_id)',
+  // (pile_id, id) : l'historique d'une stockpile suit l'index jusqu'à ses 12 lignes, sans parcourir le journal entier
+  'DROP INDEX IF EXISTS journal_pile',
+  'CREATE INDEX IF NOT EXISTS journal_pid ON journal (pile_id, id)',
   `CREATE TABLE IF NOT EXISTS goals (ikey TEXT NOT NULL, scope ${T}, n ${I}, at ${I}, upd_by ${T}, PRIMARY KEY (ikey, scope))`,
   `CREATE TABLE IF NOT EXISTS hexes (norm TEXT PRIMARY KEY, hex ${T}, role ${T}, at ${I}, upd_by ${T})`,
   `CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, ttype ${T}, title ${T}, note ${T}, state ${T}, src ${T}, dst ${T}, place ${T}, lines TEXT NOT NULL DEFAULT '[]',

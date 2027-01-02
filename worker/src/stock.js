@@ -348,19 +348,27 @@ async function stockGoal(env, c, req, now) {
 // par paquets de 500 lignes (une ligne de résultat D1 : 2 Mo au plus). Nom : pseudo actuel du compte (who_ du script).
 const HIST_PART = 500;
 const HIST_NAME = "COALESCE(NULLIF(u.value, ''), CASE WHEN instr(j.pseudo, '@') > 0 OR substr(j.pseudo, 1, 2) = 'd:' THEN COALESCE(NULLIF(u2.value, ''), '?') ELSE NULLIF(j.pseudo, '') END, '?')";
+// D1 compte les lignes PARCOURUES : u et u2 sont matérialisées une fois (json_each rejoint ligne à ligne reparcourait tout le
+// tableau des noms pour chaque ligne du journal), et les paquets sont bornés par id, jamais par OFFSET, qui parcourt aussi les
+// lignes sautées (plafond D1 atteint le 2 janvier 2027 : ~230 000 lignes parcourues par ouverture de la page journal, ~20 600 après)
 async function stockHistory(env, c, req, now) {
   const id = String(req.id || '');
   const lim = Math.min(5000, Math.max(1, Number(req.limit) || 30));
-  const d = db(env), names = JSON.stringify(c.names), st = [];
+  const d = db(env), names = JSON.stringify(c.names), parts = [];
+  let borne = 9e15;
   for (let off = 0; off < lim; off += HIST_PART) {
-    const sql = `SELECT json_group_array(json_array(j.at, j.at_game, j.pile_id, j.pile, ${HIST_NAME}, j.act, j.n, j.crates,
-      json(CASE WHEN json_valid(j.changes) THEN j.changes ELSE '{}' END), j.war) ORDER BY j.id DESC) AS s
-      FROM (SELECT * FROM journal ${id ? 'WHERE pile_id = ? ' : ''}ORDER BY id DESC LIMIT ? OFFSET ?) j
-      LEFT JOIN json_each(?) u ON u.key = lower(j.email) LEFT JOIN json_each(?) u2 ON u2.key = lower(j.pseudo)`;
     const n = Math.min(HIST_PART, lim - off);
-    st.push(d.prepare(sql).bind(...(id ? [id, n, off, names, names] : [n, off, names, names])));
+    const sql = `WITH u AS MATERIALIZED (SELECT key, value FROM json_each(?1)),
+      j AS (SELECT * FROM journal WHERE ${id ? 'pile_id = ?4 AND ' : ''}id < ?2 ORDER BY id DESC LIMIT ?3)
+      SELECT json_group_array(json_array(j.at, j.at_game, j.pile_id, j.pile, ${HIST_NAME}, j.act, j.n, j.crates,
+      json(CASE WHEN json_valid(j.changes) THEN j.changes ELSE '{}' END), j.war) ORDER BY j.id DESC) AS s,
+      COALESCE(MIN(j.id), 0) AS b, COUNT(*) AS c
+      FROM j LEFT JOIN u ON u.key = lower(j.email) LEFT JOIN u u2 ON u2.key = lower(j.pseudo)`;
+    const r = await d.prepare(sql).bind(...(id ? [names, borne, n, id] : [names, borne, n])).first();
+    const s = String((r || {}).s || '[]').slice(1, -1);
+    if (s) parts.push(s);
+    if (!r || r.c < n) break;
+    borne = r.b;
   }
-  const res = await d.batch(st);
-  const parts = res.map(r => String(((r.results || [])[0] || {}).s || '[]').slice(1, -1)).filter(x => x);
   return raw('{"now":' + now + ',"rows":[' + parts.join(',') + ']}');
 }
