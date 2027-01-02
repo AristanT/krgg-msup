@@ -5,9 +5,10 @@
 // stockpile, déplacer dès que les caisses sont à l'arrivée.
 // Craft d'une seule usine : commandes en texte (faites, avec qui ; les 3 suivantes), boutons « Valider la commande N » et
 // « Plusieurs… » (fenêtre : nombre de commandes lancées) ; MPF ou Factory au choix : un bouton par usine et « Plusieurs… »
-// (caisses lancées). Farm : « Noter un dépôt… » (caisses déposées) ; déplacer : « Noter un déplacement… » (caisses déplacées), et
-// « Tout valider » en bas de la todolist (demande d'Ari du 2 janvier 2027) : question en privé, puis tout ce qui reste noté d'un coup,
-// Annuler retire tout aussi.
+// (caisses lancées). Farm : « Noter un dépôt… » (caisses déposées).
+// Déplacer (demandes d'Ari du 2 janvier 2027) : toute la todolist dans un seul message, une ligne par objet ; menu « Noter un objet
+// déplacé… » (fenêtre : caisses déplacées) ; « Tout valider » (fenêtre : qui a aidé, et case « Ajouter tout mon salon vocal ») note tout ce
+// qui reste d'un coup, Annuler retire tout aussi ; ceux qui ont aidé sont remerciés avec la personne qui a validé (aides.js).
 // Craft ou farming d'urgence (farm : 27 décembre 2026) : volet ouvert d'office et « urgent » dans sa ligne tant qu'il en reste, nombre
 // d'urgents en haut du message.
 // Fenêtres : le joueur tape un nombre, chiffres seulement (vérifié ici : texte, 0 ou plus que ce qui reste refusés, rien noté).
@@ -20,18 +21,22 @@
 // Même fonctionnement que les autres salons (syncSalon de salon.js) : messages modifiés sur place quand leur contenu change, mis
 // à jour juste après un clic ou une saisie du site (action todoSalon de index.js). Cron (5 min) : seulement si les todolists ont
 // changé (empreinte), si un passage n'a pas fini, à l'heure où une todolist terminée doit partir, ou toutes les 6 h.
-// Clics : custom_id skr:td:… (valider), sku:td:… (Annuler, « Oui, tout valider » : la réponse privée est remplacée), skm:td:… (fenêtre,
-// puis saisie envoyée), via le relais (relais 4).
+// Clics : custom_id skr:td:… (valider), sku:td:… (Annuler : la réponse privée est remplacée), skm:td:… (menu ou bouton qui ouvre une fenêtre,
+// puis fenêtre envoyée), via le relais (relais 4).
 // Réglage : TODO_CHANNEL (wrangler.jsonc, salon donné par Ari ; pas secret), différent des salons des stockpiles et des Engine Rooms.
-// Table meta : dct:msgs, dct:last (visible dans /ping), dct:lock, dct:want, dct:nocol (comme dcs:… dans salon.js).
+// Table meta : dct:msgs, dct:last (visible dans /ping), dct:lock, dct:want, dct:nocol (comme dcs:… dans salon.js), dct:avec:… (qui a aidé :
+// dernier choix d'une personne pour une todolist, 30 min).
 
 import S from '../../data/stock.json' with { type: 'json' };
 import C from '../../data/couts.json' with { type: 'json' };
-import { E, sha256 } from './util.js';
-import { db, metaGet } from './db.js';
+import { clean } from '../../js/medcalc.js';
+import { E, sha256, arr } from './util.js';
+import { db, metaGet, metaPut } from './db.js';
 import { whoOf } from './auth.js';
-import { todoOf, valOf, todoDone, todoTarget, addVal, addRest, lotOf, dropVal, TODO_SHOW_DONE } from './todo.js';
-import { SITE, V2, EPH, BUDGET, UNDO_MS, VOLETS, EMO, md, cut, ts, langFor, emoKit as kit, emojis as emo, answer, note, syncSalon, lastSync } from './salon.js';
+import { todoOf, valOf, todoDone, todoTarget, addVal, addRest, dropVal, TODO_SHOW_DONE } from './todo.js';
+import { MAX_AVEC, aides, vocal } from './aides.js';
+import { depuis, didOf } from './medailles.js';
+import { SITE, V2, EPH, BUDGET, MAXP, UNDO_MS, VOLETS, EMO, md, cut, ts, langFor, emoKit as kit, emojis as emo, answer, note, syncSalon, lastSync } from './salon.js';
 
 const PRE = 'dct';
 const FAC = 4, CONTAINER = 60, NEXT = 3;   // caisses par commande en Factory, par conteneur ; commandes à faire montrées par objet
@@ -39,6 +44,8 @@ const RULES = C.mpf;                        // MPF : 9 caisses par commande (5 p
 const BAR = 10, BASE = 7, MAXC = 40;        // barre : 10 cases ; composants fixes d'un message ; composants par message (Discord)
 const CALM_MS = 6 * 36e5;                   // Cron : passage de contrôle au moins toutes les 6 h
 const DONE_TXT = 1200;                      // texte du volet « Terminé » (la suite : « et N autres »)
+const OUVERT = 20;                          // déplacer : liste ouverte d'office jusqu'à ce nombre d'objets
+const AVEC_MS = 30 * 6e4;                   // « Tout valider » : ceux qui ont aidé, repris si la même personne recommence
 
 // emojis du salon : icône des todolists (menu /home), usines (images du site), pastilles et caisse des autres salons
 const EMO_TD = { k_todo: ['img/bot/tool-todo.png', '📋'], k_mpf: ['img/api/MassProductionFactory.png', ''], k_fac: ['img/api/Factory.png', ''],
@@ -105,31 +112,35 @@ function route(a, b) {
 }
 const urlOf = x => SITE + '#/todo?l=' + encodeURIComponent(x.id);
 const link = (label, url) => ({ type: 1, components: [{ type: 2, style: 5, label: cut(label, 80), url }] });
-// bas d'une todolist : lien du site ; déplacement en cours : « Tout valider » devant
+// bas d'une todolist : lien du site ; déplacement en cours : « Tout valider » devant (fenêtre)
 function foot(x) {
   const r = link('Ouvrir la todolist sur le site', urlOf(x));
-  if (x.type === 'move' && x.state === 'open') r.components.unshift(btn('Tout valider', `skr:td:a:${x.id}:${x.ver}`, 1));
+  if (x.type === 'move' && x.state === 'open') r.components.unshift(btn('Tout valider', `skm:td:a:${x.id}:${x.ver}`, 1));
   return r;
 }
 const box = kids => ({ flags: V2, components: [{ type: 17, components: kids }], allowed_mentions: { parse: [] } });
 const sep = { type: 14, divider: true, spacing: 1 };
 const btn = (label, cid, style, em) => ({ type: 2, style, label: cut(label, 80), custom_id: cid.slice(0, 100), ...(em ? { emoji: em } : {}) });
 
-// joueurs : les plus gros d'abord, max nommés, « et N autres » ; unit(q) : quantité affichée ; b : noms en gras (merci)
+// joueurs : les plus gros d'abord, max nommés, « et N autres » ; unit(q) : quantité affichée ; b : noms en gras (merci). Ceux qui ont aidé
+// comptent avec la personne qui a validé, un seul total pour l'équipe : « A et 3 autres (80) », tous nommés dans le merci
+const suiteDe = (l, et) => l.length > 1 ? l.slice(0, -1).join(', ') + et + l[l.length - 1] : l[0] || '';
 function people(vals, who, unit, max = 3, b = false) {
   const m = new Map();
   for (const v of vals) {
-    const k = v.email || v.pseudo, e = m.get(k) || { n: '', q: 0 };
-    e.q += v.q; e.n = v.pseudo || e.n || who(v.email); m.set(k, e);
+    const moi = v.email || v.pseudo, n = v.pseudo || who(v.email), g = v.avec.map(a => a[0]), k = g.length ? [moi, ...g].sort().join(' ') : moi;
+    const e = m.get(k) || { l: [], q: 0 };
+    e.q += v.q; e.l = [n, ...v.avec.map(a => a[1])]; m.set(k, e);
   }
-  const l = [...m.values()].filter(e => e.q > 0).sort((a, c) => c.q - a.q || (a.n < c.n ? -1 : a.n > c.n ? 1 : 0));   // sans Intl : moins de calcul
+  const l = [...m.values()].filter(e => e.q > 0).sort((a, c) => c.q - a.q || (a.l[0] < c.l[0] ? -1 : a.l[0] > c.l[0] ? 1 : 0));   // sans Intl : moins de calcul
   if (!l.length) return '';
-  const k = l.length - max, nm = e => b ? `**${md(cut(e.n, 24))}**` : md(cut(e.n, 24));
-  return l.slice(0, max).map(e => `${nm(e)} (${unit(e.q)})`).join(', ') + (k > 0 ? ` et ${k} autre${k > 1 ? 's' : ''}` : '');
+  const k = l.length - max, nom = n => b ? `**${md(cut(n, 24))}**` : md(cut(n, 24));
+  const nm = e => b || e.l.length < 3 ? suiteDe(e.l.map(nom), ' et ') : `${nom(e.l[0])} et ${e.l.length - 1} autres`;
+  return l.slice(0, max).map(e => `${nm(e)} (${unit(e.q)}${b && e.l.length > 1 ? ' ensemble' : ''})`).join(', ') + (k > 0 ? ` et ${k} autre${k > 1 ? 's' : ''}` : '');
 }
 
 /* ---------- volets ---------- */
-// volet d'un objet pas fini : { it (volet Discord), n (composants), c (caractères) }
+// volet d'un objet pas fini (craft, farm) : { it (volet Discord), n (composants), c (caractères) }
 function itemOf(x, r, li, mine, who, K, open1) {
   const { l, o } = r, name = nameOf(l.key), rows = [], btns = [], base = `${x.id}:${li}:${x.ver}`;
   const by = (unit = nf) => { const p = people(mine, who, unit); return p ? ` · par ${p}` : ''; };
@@ -156,33 +167,27 @@ function itemOf(x, r, li, mine, who, K, open1) {
     btns.push(btn(`Valider MPF · ${caisses(m[0] || r.rest)}`, `skr:td:w:${base}:m`, 1, K.obj('k_mpf')), btn(`Valider Factory · ${caisses(f[0] || r.rest)}`, `skr:td:w:${base}:f`, 1, K.obj('k_fac')),
       btn('Plusieurs…', `skm:td:n:${base}`, 2));
     desc = `${nf(r.d)} / ${caisses(r.tg)} · MPF ou Factory${l.urgent ? ' · urgent' : ''}`;
-  } else if (x.type === 'farm') {
+  } else {                             // farm
     const tag = TAG[l.key] || '', u = q => NF1.format(q / r.pc);
     if (r.d) rows.push(`🟣 ${u(r.d)} caisse${r.d / r.pc >= 2 ? 's' : ''} déposée${r.d / r.pc >= 2 ? 's' : ''}${by(u)}`);
     rows.push(`⚪ Reste **${caisses(r.rc)}** (${nf(r.rc * (o.q || 1))} ${tag}) · ≈ ${nf(r.rest)} ${resName(rawOf(o)[0])} à farmer`);
     btns.push(btn('Noter un dépôt…', `skm:td:n:${base}`, 1, K.obj('k_caisse')));
     desc = `${nf(r.dc)} / ${caisses(r.crates)} déposée${r.crates >= 2 ? 's' : ''} · ${nf(r.crates * (o.q || 1))} ${tag}${l.urgent ? ' · urgent' : ''}`;
-  } else {
-    const u = n => o.crate ? caisses(n) : nf(n), pl = n => n >= 2 ? 's' : '';
-    if (r.d) rows.push(`🟣 ${u(r.d)} déplacé${o.crate ? 'e' : ''}${pl(r.d)}${by()}`);
-    rows.push(`⚪ Reste **${u(r.rest)}** à déplacer${o.crate ? ` · ${NF1.format(r.rest / CONTAINER)} conteneur${r.rest / CONTAINER >= 2 ? 's' : ''}` : ''}`);
-    btns.push(btn('Noter un déplacement…', `skm:td:n:${base}`, 1, K.obj('k_caisse')));
-    desc = `${nf(r.d)} / ${u(r.tg)} déplacé${o.crate ? 'e' : ''}${pl(r.tg)}`;
   }
   const it = { label: cut(name, 100 - BAR - 1) + ' ' + bar(r.p), description: cut(desc), expanded: !!(l.urgent && r.rest > 0) || open1,
     components: [{ type: 10, content: rows.join('\n') }, { type: 1, components: btns }] };
   return { it, n: 2 + btns.length, c: it.label.length + it.description.length + it.components[0].content.length + btns.reduce((s, b) => s + b.label.length, 0) };
 }
 
-// volet « Terminé » : objets finis, avec qui
-function doneItem(x, rs, vals, who) {
+// volet « Terminé » : objets finis, avec qui ; max : caractères de sa liste
+function doneItem(x, rs, vals, who, max = DONE_TXT) {
   const rows = [];
   let size = 0, k = 0;
   for (const r of rs) {
     const mine = vals.filter(v => v.line === r.l.key), u = x.type === 'farm' ? q => NF1.format(q / r.pc) : nf;
     const amt = x.type === 'farm' ? `${caisses(r.crates)} de ${TAG[r.l.key] || ''}` : r.o.crate || x.type === 'craft' ? caisses(r.tg) : nf(r.tg);
     const p = people(mine, who, u), row = `🟣 **${md(nameOf(r.l.key))}** · ${amt}${p ? ` · par ${p}` : ''}`;
-    if (size + row.length > DONE_TXT && k) break;
+    if (size + row.length > max && k) break;
     rows.push(row); size += row.length + 1; k++;
   }
   if (k < rs.length) rows.push(`-# … et ${rs.length - k} autre${rs.length - k > 1 ? 's' : ''}`);
@@ -238,16 +243,45 @@ function doneMsg(x, rs, vals, who, K) {
   link('Ouvrir la todolist sur le site', urlOf(x))]);
 }
 
-// messages d'une todolist, de haut en bas : volets répartis par 8 au plus (composants, caractères, 10 volets), « Terminé » à la fin
+// déplacement : tout dans un seul message (demande d'Ari du 2 janvier 2027) : une ligne par objet, objets finis dans « Terminé », un menu de 25
+// objets au plus (80 objets : 4 menus). Liste trop longue pour Discord : sans les joueurs, puis noms raccourcis, puis « et N autres »
+function moveMsg(x, rs, vals, who, K, legacy) {
+  const open = rs.filter(r => r.rest > 0), fin = rs.filter(r => r.rest <= 0), h = head(x, rs, who, K, 1), n = open.length;
+  const u = (r, q) => r.o.crate ? nf(q) : '×' + nf(q), c = open.reduce((s, r) => s + (r.o.crate ? r.rest : 0), 0), box60 = Math.ceil(c / CONTAINER);
+  const ligne = (r, max, by) => {
+    const p = by && r.d ? people(vals.filter(v => v.line === r.l.key), who, nf) : '';
+    return `⚪ ${md(cut(nameOf(r.l.key), max))} · ${r.d ? `reste **${u(r, r.rest)}** sur ${nf(r.tg)}` : `**${u(r, r.rest)}**`}${p ? ` · par ${p}` : ''}`;
+  };
+  const room = BUDGET - h.length - 300;                       // 300 : titres et descriptions des volets, boutons
+  const dn = fin.length ? doneItem(x, fin, vals, who, Math.max(150, Math.min(DONE_TXT, room - n * 50))) : null, left = room - (dn ? dn.c : 0);
+  const long = l => l.reduce((s, a) => s + a.length + 1, 0);
+  let rows = [];
+  for (const [max, by] of [[60, true], [60, false], [30, false], [18, false]]) { rows = open.map(r => ligne(r, max, by)); if (long(rows) <= left) break; }
+  if (long(rows) > left) { while (rows.length && long(rows) > left - 60) rows.pop(); rows.push(`-# … et ${n - rows.length} autres, dans le menu et sur le site`); }
+  const items = [...(n ? [{ label: `${n} objet${n > 1 ? 's' : ''} à déplacer`, description: cut(amount(T.fr, open.map(r => [r.l.key, r.rest])) + (c ? ` · ${nf(box60)} conteneur${box60 > 1 ? 's' : ''}` : '')),
+    expanded: n <= OUVERT, components: [{ type: 10, content: rows.join('\n') }] }] : []), ...(dn ? [dn.it] : [])];
+  const menus = Array.from({ length: Math.ceil(n / MAXP) }, (_, k) => open.slice(k * MAXP, (k + 1) * MAXP));
+  const menu = (l, k) => ({ type: 1, components: [{ type: 3, custom_id: `skm:td:s:${x.id}:${k}:${x.ver}`, min_values: 0, max_values: 1,
+    placeholder: cut('Noter un objet déplacé…' + (menus.length > 1 ? ` (de « ${cut(nameOf(l[0].l.key), 40)} » à « ${cut(nameOf(l[l.length - 1].l.key), 40)} »)` : ''), 150),
+    options: l.map(r => ({ label: cut(nameOf(r.l.key)), value: String(r.li), description: 'Reste ' + (r.o.crate ? caisses(r.rest) : nf(r.rest)) })) }] });
+  return { k: `${x.id}:0/1`, body: box([{ type: 10, content: h }, sep,
+    ...(!items.length ? [] : legacy ? items.map(it => ({ type: 10, content: `**${md(it.label)}**\n-# ${md(it.description)}\n${it.components[0].content}` })) : [{ type: 24, items }]),
+    sep, ...menus.map(menu), foot(x)]) };
+}
+
+// messages d'une todolist, de haut en bas : volets répartis par 8 au plus (composants, caractères, 10 volets), « Terminé » à la fin ;
+// déplacement : un seul message
 export function listMsgs(x, vals, who, K, legacy = false) {
+  // déplacement : noms sans symbole de grade ni décorations, plusieurs tiennent sur une ligne
+  if (x.type === 'move') vals = vals.map(v => ({ ...v, pseudo: clean(v.pseudo || who(v.email)), avec: v.avec.map(a => [a[0], clean(a[1])]) }));
   const done = todoDone(x, vals), rs = x.lines.map((l, li) => ({ ...lineOf(x, l, done), li }));
   if (x.state === 'done') return [{ k: `${x.id}:fin`, body: doneMsg(x, rs, vals, who, K) }];
+  if (x.type === 'move') return [moveMsg(x, rs, vals, who, K, legacy)];
   const open = rs.filter(r => r.rest > 0), fin = rs.filter(r => r.rest <= 0);
   const items = open.map(r => itemOf(x, r, r.li, vals.filter(v => v.line === r.l.key), who, K, open.length === 1));
   const h1 = head(x, rs, who, K, 99).length + 2, pages = [];
   let cur = [], comp = 0, size = 0;
-  const base = BASE + (x.type === 'move' ? 1 : 0);   // « Tout valider »
-  const fits = (it, first) => cur.length + 1 <= VOLETS && base + comp + it.n <= MAXC && (first ? h1 : 160) + size + it.c <= BUDGET;
+  const fits = (it, first) => cur.length + 1 <= VOLETS && BASE + comp + it.n <= MAXC && (first ? h1 : 160) + size + it.c <= BUDGET;
   const add = it => {
     if (cur.length && !fits(it, !pages.length)) { pages.push(cur); cur = []; comp = 0; size = 0; }
     cur.push(it); comp += it.n; size += it.c;
@@ -282,7 +316,7 @@ export function build(rows, vals, now, emoMap, who, legacy = false) {
 const SIG = ["SELECT COUNT(*) AS n, COALESCE(SUM(ver), 0) AS v, COALESCE(MAX(updated_at), 0) AS u, COALESCE(SUM(state = 'open'), 0) AS o FROM todos",
   'SELECT COUNT(*) AS n, COALESCE(MAX(at), 0) AS a, COALESCE(SUM(q), 0) AS q FROM vals'];
 // FORME : présentation des messages, à augmenter quand elle change (le premier Cron après la mise en ligne refait alors le salon)
-const FORME = 2;
+const FORME = 3;
 const sigOf = (t, v) => [FORME, t.n, t.v, t.u, t.o, v.n, v.a, v.q].join('.');
 const namesOf = rows => {
   const out = {};
@@ -338,8 +372,12 @@ const T = {
     mCrates: 'Caisses lancées', mCratesD: (m, a, b) => `Un nombre de 1 à ${m}, en chiffres · commande MPF : ${a}, Factory : ${b}`,
     mDep: 'Caisses déposées', mDepD: (m, q, t) => `Un nombre de 1 à ${m}, en chiffres · 1 caisse = ${q} ${t}`,
     mMove: 'Caisses déplacées', mMoveN: 'Nombre déplacé', mMoveD: (m, r) => `Un nombre de 1 à ${m}, en chiffres · ${r}`, ph: m => `1 à ${m}`,
-    allQ: 'Valider tout le déplacement ?', allT: q => `Reste **${q}** à déplacer.`, allHint: 'Seulement quand tout est déposé à l’arrivée : tout sera noté à ton nom.',
-    allOk: 'Oui, tout valider', all: n => `Tout est validé · ${n}`, units: n => `${nf(n)} véhicule${n >= 2 ? 's' : ''} ou structure${n >= 2 ? 's' : ''}`, crates: caisses, and: ' et '
+    allQ: 'Valider tout le déplacement ?', allT: q => `Reste **${q}** à déplacer.`, allHint: 'Seulement quand tout est déposé à l’arrivée.', all: n => `Tout est validé · ${n}`,
+    help: 'Qui a aidé ?', helpD: n => `Facultatif, ${n} personnes au plus. Ton nom y est déjà.`, helpP: 'Choisis ceux qui ont aidé…',
+    voice: 'Ajouter tout mon salon vocal', voiceD: 'Tous ceux qui sont en vocal avec toi, en plus des noms choisis.', avec: n => `, avec ${n}`, sep: ', ',
+    noVoice: 'Tu n’es dans aucun salon vocal : personne n’a été ajouté.', alone: 'Il n’y a que toi dans ton salon vocal : personne n’a été ajouté.',
+    noGate: 'Discord ne donne pas ton salon vocal pour le moment : personne n’a été ajouté.', redo: 'Erreur ou nom à changer ? Annuler possible pendant 10 min, les noms choisis sont gardés.',
+    none: 'Rien de choisi : ouvre le menu et prends l’objet déplacé.', units: n => `${nf(n)} véhicule${n >= 2 ? 's' : ''} ou structure${n >= 2 ? 's' : ''}`, crates: caisses, and: ' et '
   },
   en: {
     order: (k, n) => `Order ${k} validated · ${n}`, orders: (k, n) => `${k} orders validated · ${n}`, fac: (w, n) => `${w} order validated · ${n}`,
@@ -355,8 +393,12 @@ const T = {
     mCrates: 'Crates started', mCratesD: (m, a, b) => `A number from 1 to ${m}, digits only · MPF order: ${a}, Factory: ${b}`,
     mDep: 'Crates dropped off', mDepD: (m, q, t) => `A number from 1 to ${m}, digits only · 1 crate = ${q} ${t}`,
     mMove: 'Crates moved', mMoveN: 'Number moved', mMoveD: (m, r) => `A number from 1 to ${m}, digits only · ${r}`, ph: m => `1 to ${m}`,
-    allQ: 'Validate the whole move?', allT: q => `**${q}** left to move.`, allHint: 'Only once everything is dropped off at the destination: it will all be saved under your name.',
-    allOk: 'Yes, validate all', all: n => `All validated · ${n}`, units: n => `${n} vehicle${n >= 2 ? 's' : ''} or structure${n >= 2 ? 's' : ''}`, crates: n => `${n} crate${n >= 2 ? 's' : ''}`, and: ' and '
+    allQ: 'Validate the whole move?', allT: q => `**${q}** left to move.`, allHint: 'Only once everything is dropped off at the destination.', all: n => `All validated · ${n}`,
+    help: 'Who helped?', helpD: n => `Optional, ${n} people at most. Your name is already in.`, helpP: 'Pick the people who helped…',
+    voice: 'Add everyone in my voice channel', voiceD: 'Everyone in voice with you, on top of the names you picked.', avec: n => `, with ${n}`, sep: ', ',
+    noVoice: 'You are not in a voice channel: nobody was added.', alone: 'You are alone in your voice channel: nobody was added.',
+    noGate: 'Discord cannot give your voice channel right now: nobody was added.', redo: 'Mistake or a name to change? You can undo for 10 min, the names you picked are kept.',
+    none: 'Nothing picked: open the menu and pick the item you moved.', units: n => `${n} vehicle${n >= 2 ? 's' : ''} or structure${n >= 2 ? 's' : ''}`, crates: n => `${n} crate${n >= 2 ? 's' : ''}`, and: ' and '
   },
   zh: {
     order: (k, n) => `订单 ${k} 已确认 · ${n}`, orders: (k, n) => `${k} 个订单已确认 · ${n}`, fac: (w, n) => `${w} 订单已确认 · ${n}`,
@@ -372,8 +414,12 @@ const T = {
     mCrates: '已开始生产的箱数', mCratesD: (m, a, b) => `1 到 ${m} 的数字（只能填数字）· MPF 订单：${a}，工厂：${b}`,
     mDep: '已存放的箱数', mDepD: (m, q, t) => `1 到 ${m} 的数字（只能填数字）· 1 箱 = ${q} ${t}`,
     mMove: '已运送的箱数', mMoveN: '已运送数量', mMoveD: (m, r) => `1 到 ${m} 的数字（只能填数字）· ${r}`, ph: m => `1 – ${m}`,
-    allQ: '确认整个调运？', allT: q => `还有 **${q}** 需要运送。`, allHint: '请在全部物资都存放到目的地之后再确认：全部将以你的名义记录。',
-    allOk: '是的，全部确认', all: n => `已全部确认 · ${n}`, units: n => `${n} 辆载具或结构`, crates: n => `${n} 箱`, and: '和 '
+    allQ: '确认整个调运？', allT: q => `还有 **${q}** 需要运送。`, allHint: '请在全部物资都存放到目的地之后再确认。', all: n => `已全部确认 · ${n}`,
+    help: '谁帮了忙？', helpD: n => `选填，最多 ${n} 人。你的名字已包含在内。`, helpP: '选择帮忙的人…',
+    voice: '添加我语音频道里的所有人', voiceD: '除所选名字外，再加上与你同在语音频道的所有人。', avec: n => `，帮忙的人：${n}`, sep: '、',
+    noVoice: '你不在任何语音频道：未添加任何人。', alone: '语音频道里只有你一个人：未添加任何人。',
+    noGate: '暂时无法从 Discord 获取你的语音频道：未添加任何人。', redo: '填错了或要改名字？10 分钟内可以撤销，已选的名字会保留。',
+    none: '未选择任何内容：请打开菜单并选择已运送的物品。', units: n => `${n} 辆载具或结构`, crates: n => `${n} 箱`, and: '和 '
   }
 };
 
@@ -394,31 +440,42 @@ function amount(t, l) {
   const sum = crate => l.reduce((s, [key, q]) => s + (item(key).crate === crate ? q : 0), 0), c = sum(true), u = sum(false);
   return [c ? t.crates(c) : '', u ? t.units(u) : ''].filter(Boolean).join(t.and);
 }
-// « Tout valider » d'un déplacement : question en privé (skr:), puis « Oui » (sku:, la question est remplacée par la réponse). « Oui »
-// cliqué deux fois de suite : la même réponse, avec son bouton Annuler
+// « Tout valider » d'un déplacement : fenêtre (ce qui reste, qui a aidé, case « tout mon salon vocal »), puis tout ce qui reste est noté d'un coup.
+// Choix gardé 30 min : après Annuler, la fenêtre reprend les mêmes noms
+const avecK = (id, u) => `${PRE}:avec:${id}:${u.email}`;
+const allErr = (t, got, parts) => !got || got.x.state === 'draft' || got.x.type !== 'move' ? t.gone : got.x.state === 'done' ? t.closed : Number(parts[4]) !== got.x.ver ? t.changed : '';
+const prive = s => ({ type: 4, data: { flags: EPH, content: s, allowed_mentions: { parse: [] } } });
+async function allModal(env, i, now, t, parts) {
+  const { u } = await whoClick(env, i), k = avecK(parts[3], u), [got, m] = await Promise.all([load(env, parts[3]), metaGet(env, [k])]), err = u.email ? allErr(t, got, parts) : t.err;
+  if (err) return prive(err);
+  const x = got.x, d = todoDone(x, got.vals), old = m[k] && now - m[k].at < AVEC_MS ? arr(m[k].v) : [];
+  return { type: 9, data: { custom_id: `skm:td:a:${x.id}:${x.ver}`, title: cut(t.allQ, 45), components: [
+    { type: 10, content: `**${titleOf(x)}**\n${t.allT(amount(t, x.lines.map(l => [l.key, lineOf(x, l, d).rest])))}\n-# ${t.allHint}` },
+    { type: 18, label: cut(t.help, 45), description: cut(t.helpD(MAX_AVEC), 100), component: { type: 5, custom_id: 'p', placeholder: cut(t.helpP, 150), required: false, min_values: 0, max_values: MAX_AVEC,
+      ...(old.length ? { default_values: old.map(id => ({ id: String(id), type: 'user' })) } : {}) } },
+    { type: 18, label: cut(t.voice, 45), description: cut(t.voiceD, 100), component: { type: 23, custom_id: 'o' } }
+  ] } };
+}
 async function allClick(env, run, i, now, c, t, K, parts) {
-  const got = await load(env, parts[3]), x = got && got.x, old = got && got.vals.filter(v => v.email === c.u.email && now - v.at < UNDO_MS).map(lotOf).filter(Boolean).pop();
-  const say = async (x, lot, l) => {
-    await answer(env, run, i, [
-      { type: 10, content: `### ${K.e('k_point_bleu')}${t.all(titleOf(x))}\n+${amount(t, l.map(v => [v.line, v.q]))}${x.state === 'done' ? '\n' + t.finished : ''}\n-# ${t.undoHint}` },
-      { type: 1, components: [btn(t.undo, 'sku:td:' + lot, 2)] }
-    ]);
-  };
-  const yes = parts[0] === 'sku';
-  if (yes && x && x.state === 'done' && old) { await say(x, old, got.vals.filter(v => lotOf(v) === old)); return false; }
-  const err = !x || x.state === 'draft' || x.type !== 'move' ? t.gone : x.state === 'done' ? t.closed : Number(parts[4]) !== x.ver ? t.changed : '';
-  if (err) { await answer(env, run, i, note(err)); return false; }
-  if (!yes) {
-    const d = todoDone(x, got.vals), rest = x.lines.map(l => [l.key, lineOf(x, l, d).rest]);
-    await answer(env, run, i, [
-      { type: 10, content: `### ${t.allQ}\n${titleOf(x)}\n${t.allT(amount(t, rest))}\n-# ${t.allHint}` },
-      { type: 1, components: [btn(t.allOk, `sku:td:a:${x.id}:${x.ver}`, 1)] }
-    ]);
-    return false;
+  const D = i.data || {}, R = D.resolved || {}, U = R.users || {}, err = allErr(t, await load(env, parts[3]), parts), moi = didOf(c.u.email);
+  // personnes choisies dans la fenêtre, puis celles du salon vocal si la case est cochée ; jamais un robot, ni la personne elle-même (aides)
+  const choix = (champ(D.components, 'p') || {}).values, L = (Array.isArray(choix) ? choix : []).map(String).filter(id => /^\d{1,25}$/.test(id) && !(U[id] || {}).bot)
+    .map(id => [id, depuis((R.members || {})[id] || {}, U[id] || { id }).name]);
+  let mot = '';
+  if (!err && (champ(D.components, 'o') || {}).value === true) {
+    try { const v = await vocal(env, run, moi, now); if (v) L.push(...v.map(p => [p.did, p.name])); mot = !v ? t.noVoice : v.length ? '' : t.alone; }
+    catch (e) { console.error('salon vocal : ' + e); mot = t.noGate; }
   }
-  const s = await addRest(env, c.u, x.id, now);
+  const avec = aides(c.names, c.u, L), k = avecK(parts[3], c.u);
+  await db(env).batch([metaPut(env, k, JSON.stringify(avec.map(a => didOf(a[0]))), now), db(env).prepare('DELETE FROM meta WHERE k LIKE ? AND at < ?').bind(PRE + ':avec:%', now - AVEC_MS)]);
+  if (err) { await answer(env, run, i, note(err)); return false; }
+  const s = await addRest(env, c.u, parts[3], now, avec);
   if (!s.l.length) { await answer(env, run, i, note(t.closed)); return true; }   // finie par quelqu'un d'autre juste avant
-  await say(s.x, s.lot, s.l);
+  const noms = avec.map(a => `**${md(cut(clean(a[1]), 24))}**`), qui = noms.length > 1 ? noms.slice(0, -1).join(t.sep) + t.and + noms[noms.length - 1] : noms[0];
+  await answer(env, run, i, [
+    { type: 10, content: `### ${K.e('k_point_bleu')}${t.all(titleOf(s.x))}\n+${amount(t, s.l.map(v => [v.line, v.q]))}${qui ? t.avec(qui) : ''}${s.x.state === 'done' ? '\n' + t.finished : ''}${mot ? '\n' + mot : ''}\n-# ${qui ? t.redo : t.undoHint}` },
+    { type: 1, components: [btn(t.undo, 'sku:td:' + s.lot, 2)] }
+  ]);
   return true;
 }
 const titleOf = x => md(cut(x.title || route(x.from, x.to), 120));
@@ -436,22 +493,28 @@ function pick(t, L, got, parts) {
 }
 // plus grand nombre accepté dans la fenêtre : commandes (craft d'une usine), caisses (sinon ; farm : caisses du matériau)
 const maxOf = (x, r) => x.type === 'craft' && r.ord ? r.todo.length : x.type === 'farm' ? r.rc : r.rest;
-// valeur tapée dans la fenêtre (composant Label, ou ancienne rangée), champ « n »
-function valueOf(list) {
+// champ d'une fenêtre envoyée (composant Label, ou ancienne rangée), par son numéro
+function champ(list, id) {
   for (const c of Array.isArray(list) ? list : []) {
     if (!c || typeof c !== 'object') continue;
-    if (c.custom_id === 'n' && typeof c.value === 'string') return c.value;
-    const v = valueOf(c.component ? [c.component] : c.components);
-    if (v !== undefined) return v;
+    const x = c.custom_id === id ? c : champ(c.component ? [c.component] : c.components, id);
+    if (x) return x;
   }
-  return undefined;
+  return null;
 }
 
-// fenêtre de saisie (bouton skm:td:n:…) : réponse directe, renvoyée à Discord par le relais
+// fenêtre (boutons skm:td:n:… et skm:td:a:…, menu d'un déplacement skm:td:s:<id>:<n° du menu>:<ver>, valeur : la ligne) : réponse directe,
+// renvoyée à Discord par le relais
 export async function tdModal(env, i, now) {
   const L = langFor(i), t = T[L], parts = String(i.data.custom_id).split(':');
+  if (parts[2] === 'a') return allModal(env, i, now, t, parts);
+  if (parts[2] === 's') {                                  // menu : objet choisi, ou retiré
+    const v = Array.isArray(i.data.values) ? i.data.values : [];
+    if (!v.length) return prive(t.none);
+    parts[4] = String(v[0]);
+  }
   const p = pick(t, L, await load(env, parts[3]), parts);
-  if (p.err) return { type: 4, data: { flags: EPH, content: p.err, allowed_mentions: { parse: [] } } };
+  if (p.err) return prive(p.err);
   const { x, l, r } = p, o = r.o, max = maxOf(x, r);
   let label, desc;
   if (x.type === 'craft' && r.ord) { label = t.mOrders; desc = t.mOrdersD(max, l.mpf ? mpfMax(o) : FAC); }
@@ -469,7 +532,10 @@ export async function tdClick(env, run, i, now) {
   const c = await whoClick(env, i), name = k => nameOf(k, L);
   if (!c.u.email) { await answer(env, run, i, note(t.err)); return false; }
   const K = emoKit(await emojis(env, run, now, true).catch(() => ({})));
-  if (parts[2] === 'a') return allClick(env, run, i, now, c, t, K, parts);
+  if (parts[2] === 'a') {
+    if (i.type === 5) return allClick(env, run, i, now, c, t, K, parts);
+    await answer(env, run, i, note(t.changed)); return true;   // ancien bouton, avant la fenêtre : message du salon refait
+  }
   if (cid.startsWith('sku:td:')) {
     let s;
     try { s = await dropVal(env, parts[2], now, v => { if (v.email !== c.u.email) throw E('forbidden'); if (now - v.at > UNDO_MS) throw E('late'); }); }
@@ -498,7 +564,7 @@ export async function tdClick(env, run, i, now) {
     q = parts[6] === 'f' ? Math.min(FAC, r.rest) : split(r.rest, mpfMax(r.o), RULES.min)[0] || r.rest;
     title = t.fac(parts[6] === 'f' ? 'Factory' : 'MPF', name(l.key));
   } else if (kind === 'n' && i.type === 5) {              // nombre tapé dans la fenêtre
-    const max = maxOf(x, r), v = String(valueOf((i.data || {}).components) ?? '').trim();
+    const max = maxOf(x, r), v = String((champ((i.data || {}).components, 'n') || {}).value ?? '').trim();
     if (!/^\d{1,7}$/.test(v) || Number(v) < 1 || Number(v) > max) { await answer(env, run, i, note(t.bad(max))); return false; }
     k = Number(v);
     if (x.type === 'craft' && r.ord) { q = r.todo.slice(0, k).reduce((s, j) => s + r.ord[j] - r.got[j], 0); title = k > 1 ? t.orders(k, name(l.key)) : t.order(r.todo[0] + 1, name(l.key)); }

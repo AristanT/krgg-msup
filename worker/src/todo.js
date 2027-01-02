@@ -3,13 +3,15 @@
 // affichée encore 30 min puis masquée (gardée dans la base). Ajout du Worker (absent du script) : todoTrain, la todolist « Déplacer »
 // que tout membre crée depuis la fenêtre du train (js/convoi.js, demande d'Ari du 22 décembre 2026) ; farming d'urgence (urgent sur une
 // ligne de farm, comme sur un craft, demande d'Ari du 27 décembre 2026) ; « Tout valider » d'un déplacement (todoValidate avec all : true,
-// addRest), annulé d'un coup aussi (todoUndo avec le numéro du lot, demande d'Ari du 2 janvier 2027).
+// addRest), annulé d'un coup aussi (todoUndo avec le numéro du lot), avec ceux qui ont aidé (todoGens, todoVoix, avec : aides.js ; demandes d'Ari
+// du 2 janvier 2027).
 // Salon Discord des todolists (salon-todo.js) : mêmes lectures (lists, todoOf, valOf) et mêmes écritures (addVal, addRest, dropVal) que le site.
 
 import { E, num, str, newId, arr } from './util.js';
 import { db, all } from './db.js';
 import { whoOf } from './auth.js';
 import { scope } from './stock.js';
+import { aides, choisis, gens, monVocal } from './aides.js';
 
 const TODO_TYPES = ['craft', 'farm', 'move'];
 const TODO_FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
@@ -25,7 +27,8 @@ export function todoOf(r) {
     sentAt: Number(r.sent_at) || 0, doneAt: Number(r.done_at) || 0, war: Number(r.war) || 0, ver: Number(r.ver) || 0
   };
 }
-export const valOf = r => ({ id: String(r.id), list: String(r.list), line: String(r.line), q: Number(r.q) || 0, at: Number(r.at) || 0, email: String(r.email || ''), pseudo: String(r.pseudo || '') });
+export const valOf = r => ({ id: String(r.id), list: String(r.list), line: String(r.line), q: Number(r.q) || 0, at: Number(r.at) || 0, email: String(r.email || ''), pseudo: String(r.pseudo || ''),
+  avec: r.avec ? arr(r.avec) : [] });
 
 const TCOLS = ['ttype', 'title', 'note', 'state', 'src', 'dst', 'place', 'lines', 'created_at', 'created_by', 'updated_at', 'updated_by', 'sent_at', 'done_at', 'war'];
 const tvals = x => [x.type, x.title, x.note, x.state, x.from, x.to, x.place, JSON.stringify(x.lines), x.createdAt || 0, x.createdBy || '', x.updatedAt || 0,
@@ -58,7 +61,7 @@ function todoPub(x, vals, u, who) {
   return {
     id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
     createdAt: x.createdAt, by: who(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: todoDone(x, vals),
-    vals: mine.map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo || who(v.email), mine: v.email === u.email }))
+    vals: mine.map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo || who(v.email), mine: v.email === u.email, ...(v.avec.length ? { avec: v.avec.map(a => a[1]) } : {}) }))
   };
 }
 
@@ -69,6 +72,8 @@ export async function todo(env, c, a, req, now) {
     case 'todoValidate': return todoValidate(env, c, req, now);
     case 'todoUndo': return todoUndo(env, c, req, now);
     case 'todoTrain': return todoTrain(env, c, req, now);
+    case 'todoGens': return gens(env, c);
+    case 'todoVoix': return monVocal(env, c, now);
   }
   if (c.u.role !== 'admin') throw E('forbidden');
   switch (a) {
@@ -95,11 +100,12 @@ async function todoList(env, c, req, now) {
 }
 
 // statistiques des stockpiles (tout membre) : validations des todolists envoyées, terminées comprises
-// rows : [date, pseudo, type de la todolist, objet, quantité] ; from : seulement les validations depuis cette date (ms)
+// rows : [date, pseudo, type de la todolist, objet, quantité], et les noms de ceux qui ont aidé s'il y en a ; from : seulement les validations
+// depuis cette date (ms)
 async function todoStats(env, c, req, now) {
   const L = await lists(db(env)), who = whoOf(c.names), from = Math.max(0, Number(req.from) || 0), type = {};
   L.lists.forEach(x => { if (x.state !== 'draft') type[x.id] = x.type; });
-  return { now, rows: L.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo || who(v.email), type[v.list], v.line, v.q]) };
+  return { now, rows: L.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo || who(v.email), type[v.list], v.line, v.q, ...(v.avec.length ? [v.avec.map(a => a[1])] : [])]) };
 }
 
 // lieu d'une todolist : ville d'un stockpile, au format des objectifs (V:hexagone|ville)
@@ -196,10 +202,10 @@ async function todoDelete(env, c, req) {
 }
 
 // un joueur déclare ce qu'il a fait : caisses lancées (craft), déplacées (move), ressource ramenée (farm) ; all : tout ce qui reste d'un
-// déplacement
+// déplacement, avec : numéros de ceux qui ont aidé
 async function todoValidate(env, c, req, now) {
   let s;
-  if (req.all) s = await addRest(env, c.u, req.id, now);
+  if (req.all) s = await addRest(env, c.u, req.id, now, aides(c.names, c.u, await choisis(env, req.avec)));
   else { const q = Math.round(num(req.q, 1, 1e9)); s = await addVal(env, c.u, req.id, str(req.line, 1, 80), q, now); }
   return todoPub(s.x, s.vals, c.u, whoOf(c.names));
 }
@@ -221,16 +227,17 @@ export async function addVal(env, u, id, line, q, now) {
 
 // « Tout valider » d'un déplacement : une validation par objet pas fini, de ce qu'il en reste, au nom de u ; site et salon Discord. Les restes
 // sont calculés par la base dans la même requête : rien n'est compté deux fois si quelqu'un valide au même moment. Numéros : <lot>.<n° de
-// l'objet>, pour tout annuler d'un coup (dropVal). Rend la todolist à jour, ses validations, le lot et ses validations (l, vide : déjà finie)
-export async function addRest(env, u, id, now) {
+// l'objet>, pour tout annuler d'un coup (dropVal). avec : ceux qui ont aidé (aides). Rend la todolist à jour, ses validations, le lot et ses
+// validations (l, vide : déjà finie)
+export async function addRest(env, u, id, now, avec = []) {
   const d = db(env), x = await find(d, id), lot = newId('V', now);
   if (x.state === 'draft' || !x.lines.length) throw E('not_found');
   if (x.type !== 'move') throw E('invalid_text');
   const n = "CAST(l.value ->> 'n' AS INTEGER)", got = "IFNULL((SELECT SUM(v.q) FROM vals v WHERE v.list = t.id AND v.line = l.value ->> 'key'), 0)";
   const res = await d.batch([
-    d.prepare(`INSERT INTO vals (id, list, line, q, at, email, pseudo)
-      SELECT ?1 || '.' || l.key, t.id, l.value ->> 'key', ${n} - ${got}, ?3, ?4, ?5 FROM todos t, json_each(t.lines) l WHERE t.id = ?2 AND ${n} > ${got}`)
-      .bind(lot, x.id, now, u.email, u.pseudo),
+    d.prepare(`INSERT INTO vals (id, list, line, q, at, email, pseudo, avec)
+      SELECT ?1 || '.' || l.key, t.id, l.value ->> 'key', ${n} - ${got}, ?3, ?4, ?5, ?6 FROM todos t, json_each(t.lines) l WHERE t.id = ?2 AND ${n} > ${got}`)
+      .bind(lot, x.id, now, u.email, u.pseudo, avec.length ? JSON.stringify(avec) : ''),
     d.prepare('SELECT * FROM vals WHERE list = ? ORDER BY rowid').bind(x.id)
   ]);
   const s = await settle(d, x, (res[1].results || []).map(valOf), now);

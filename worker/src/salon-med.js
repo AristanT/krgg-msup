@@ -31,7 +31,7 @@ import { commandesCron, commandesInfo } from './commandes.js';
 
 export const OFFICIERS = ['1063679626884436050', '1447590668083003493', '1447590671874658365', '816614320217260072'];   // admin, modo, Foxhole GM, Officer FOX
 export const LISTE = 25; const MENUS = MAX_TO / LISTE;           // joueurs par menu (Discord : 25), menus d'un même message
-export const CHOIX_MS = 30 * 6e4; const VOIX_MS = 20e3, SALONS_MS = 10 * 6e4, GATE_MS = 6 * 36e5;
+export const CHOIX_MS = 30 * 6e4; const VOIX_MS = 20e3, SALONS_MS = 10 * 6e4, GATE_MS = 6 * 36e5, GATE_JOUR = 400;
 const GATEWAY = 'https://gateway.discord.gg/?v=10&encoding=json';   // variable DISCORD_GATEWAY du Worker : autre adresse (banc de test)
 const BRANCHES = [1, 2, 3, 0, 4, 5];                // ordre des suggestions : les plus données d'abord
 // icônes dans le texte de l'annonce : emojis du bot, créés par le Cron
@@ -250,12 +250,14 @@ async function gateway(env, run) {
     });
   } finally { try { ws.close(1000, 'fini'); } catch (e) { /* déjà fermée */ } }
 }
-// présents, sans les robots : [[salon, [{ did, name, rank, joined, av }]], …]
+// présents, sans les robots : [[salon, [{ did, name, rank, joined, av }]], …] ; aussi pour « Qui a aidé ? » des todolists (aides.js), ouvert à tous :
+// connexions comptées par jour (GATE_JOUR), Discord coupe le bot et change son jeton à 1 000
 export async function presents(env, run, now) {
-  const k = 'med:voix', c = (await metaGet(env, [k]))[k];
+  const k = 'med:voix', m = await metaGet(env, [k, 'med:gate']), c = m[k], g = obj((m['med:gate'] || {}).v), jour = Math.floor(now / 864e5), n = g.jour === jour ? Number(g.n) || 0 : 0;
   if (c && now - c.at < VOIX_MS) return arr(c.v);
+  if (n >= GATE_JOUR) throw new Error(`gateway : déjà ${n} connexions aujourd’hui`);
   const t0 = Date.now();
-  let x, l, noter = (o, plus = []) => db(env).batch([metaPut(env, 'med:gate', JSON.stringify({ at: now, ms: Date.now() - t0, ...o }), now), ...plus]);
+  let x, l, noter = (o, plus = []) => db(env).batch([metaPut(env, 'med:gate', JSON.stringify({ at: now, ms: Date.now() - t0, jour, n: n + 1, ...o }), now), ...plus]);
   try {
     x = await gateway(env, run);
     const gens = new Map(tableau(x, 'members', a => !a.length || a[0].user).map(m => [m.user.id, m])), S = new Map();

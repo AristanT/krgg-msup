@@ -475,7 +475,10 @@ function tdState(x, now) {
 const tdWho = e => { const u = M.users.find(x => x.email === e); return u ? u.pseudo : '?'; };
 const tdPub = x => ({ id: x.id, type: x.type, title: x.title, note: x.note, state: x.state, from: x.from, to: x.to, place: x.place, lines: x.lines,
   createdAt: x.createdAt, by: tdWho(x.createdBy), updatedAt: x.updatedAt, sentAt: x.sentAt, doneAt: x.doneAt, done: tdDone(x),
-  vals: M.todo.vals.filter(v => v.list === x.id).map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo, mine: v.email === me().email })) });
+  vals: M.todo.vals.filter(v => v.list === x.id).map(v => ({ id: v.id, line: v.line, q: v.q, at: v.at, who: v.pseudo, mine: v.email === me().email, ...(v.avec ? { avec: v.avec } : {}) })) });
+// « Qui a aidé ? » : joueurs du régiment (numéro : place dans la liste), ceux du salon vocal
+const TD_GENS = ['Ari', 'Kaelen', 'Vosk', 'Mira', 'Dunmore', 'Hadley', 'Sorrel', 'Rourke', 'Tobin', 'Wren', 'Cassian', 'Orla', 'Brann', 'Aster', 'Corvin'], TD_VOIX = ['Mira', 'Tobin', 'Wren'];
+const tdGens = l => l.filter(n => n !== me().pseudo).map(n => [TD_GENS.indexOf(n) + 1, n]);
 const tdPlace = v => { const s = String(v ?? '').trim(); if (!/^V:[^|]{1,60}\|[^|]{1,60}$/.test(s)) throw new ApiError('invalid_text'); return s; };
 // contenu d'une todolist, contrôlé comme sur le Worker : objets, titre, note, trajet ou lieu
 function tdContent(type, p) {
@@ -509,11 +512,14 @@ function todoMock(a, p, now) {
       // statistiques des stockpiles : validations des todolists envoyées, terminées comprises
       const from = Math.max(0, Number(p.from) || 0), type = {};
       T.lists.forEach(x => { if (x.state !== 'draft') type[x.id] = x.type; });
-      return { now, rows: T.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo, type[v.list], v.line, v.q]) };
+      return { now, rows: T.vals.filter(v => type[v.list] && v.at >= from).map(v => [v.at, v.pseudo, type[v.list], v.line, v.q, ...(v.avec ? [v.avec] : [])]) };
     }
+    case 'todoGens': return { l: tdGens(TD_GENS) };
+    case 'todoVoix': return { l: tdGens(TD_VOIX) };
     case 'todoValidate': {
       const q = p.all ? 0 : Math.round(num(p.q, 1, 1e9)), x = find(p.id), vid = 'DV' + now.toString(36) + T.vals.length;
-      const add = (id, line, n) => T.vals.push({ id, list: x.id, line, q: n, at: now, email: me().email, pseudo: me().pseudo });
+      const avec = p.all && Array.isArray(p.avec) ? tdGens(TD_GENS).filter(g => p.avec.includes(g[0])).map(g => g[1]) : [];
+      const add = (id, line, n) => T.vals.push({ id, list: x.id, line, q: n, at: now, email: me().email, pseudo: me().pseudo, ...(avec.length ? { avec } : {}) });
       if (x.state === 'draft' || (!p.all && !x.lines.some(l => l.key === p.line))) throw new ApiError('not_found');
       if (p.all) {   // « Tout valider » : ce qui reste de chaque objet d'un déplacement, numéros <lot>.<n° de l'objet>
         if (x.type !== 'move') throw new ApiError('invalid_text');

@@ -1,11 +1,13 @@
 // Todolists : craft (Factory, MPF), farm (bmat, emat, hemat, rmat) et déplacements entre les villes des stockpiles.
 // Tout membre les voit et les valide ; les admins les créent, les modifient et les suppriment. Tout membre peut aussi créer celle de son
 // train (« Déplacer ») depuis la fenêtre du train (js/convoi.js : fromTrain). « Tout valider » : un déplacement entier d'un clic (demande
-// d'Ari du 2 janvier 2027), sur la carte et en haut de la todolist ouverte ; une fois finie, le même bouton annule tout.
+// d'Ari du 2 janvier 2027), sur la carte et en haut de la todolist ouverte ; sa fenêtre demande qui a aidé (facultatif : un nom, ou tout son
+// salon vocal), affiché ensuite avec la todolist et dans les statistiques ; une fois finie, le même bouton annule tout.
 import { t, locale } from './i18n.js';
 import { call, snap } from './api.js';
 import * as SK from './stock.js';
 import { makers, orderFor, split } from './couts.js';
+import { clean } from './medcalc.js';
 
 const TYPES = ['craft', 'farm', 'move'];
 const FARM = ['Cloth:c', 'Explosive:c', 'HeavyExplosive:c', 'Wood:c'];
@@ -26,6 +28,8 @@ const SV = {
   arrow: '<svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  voice: '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/></svg>',
+  people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.4-3.7 3-5.5 6.5-5.5s6.1 1.8 6.5 5.5M16 5.3a3.5 3.5 0 0 1 0 6.4M18.5 14.6c1.8.8 2.8 2.4 3 4.9"/></svg>',
   crate: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>',
   calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 7h7M8.6 11.5h.01M12 11.5h.01M15.4 11.5h.01M8.6 15h.01M12 15h.01M15.4 15h.01M8.6 18h.01M12 18h3.4"/></svg>',
   all: `<svg class="fill" viewBox="0 0 24 24">${[3.5, 9.75, 16].map(y => [3.5, 9.75, 16].map(x => `<rect x="${x}" y="${y}" width="4.5" height="4.5" rx="1"/>`).join('')).join('')}</svg>`
@@ -129,15 +133,16 @@ export function prime() {
 }
 export const age = () => DATA ? Date.now() - DATA.t : Infinity;
 // statistiques des stockpiles : validations des todolists envoyées (terminées comprises), guerre en cours
-// [date, pseudo, type, objet, caisses] ; farm : caisses de la ressource obtenue (bmat, emat, hemat, rmat) ; véhicules hors caisse : 0
+// [date, pseudo, type, objet, caisses] ; farm : caisses de la ressource obtenue (bmat, emat, hemat, rmat) ; véhicules hors caisse : 0 ;
+// déplacement fait à plusieurs : une ligne par personne, à parts égales
 export async function statRows() {
   const [cat, mk, d] = await Promise.all([SK.catalog(), makers(), call('todoStats')]);
   if (!MK) MK = mk;
   if (!CL) CL = cat.list;
-  return (d.rows || []).map(([at, who, type, key, q]) => {
-    const o = SK.item(String(key)), n = Number(q) || 0;
+  return (d.rows || []).flatMap(([at, who, type, key, q, avec]) => {
+    const o = SK.item(String(key)), n = Number(q) || 0, l = [who, ...(avec || [])];
     const c = type === 'farm' ? n / ((o.q || 1) * refOf(o)[1]) : o.crate ? n : 0;
-    return [Number(at) || 0, String(who || '?'), String(type), String(key), c];
+    return l.map(p => [Number(at) || 0, clean(p), String(type), String(key), c / l.length]);
   });
 }
 export function reset() { DATA = null; DP = null; OPEN.clear(); }
@@ -224,6 +229,16 @@ function counts(x) {
   x.lines.forEach(l => { c[lst(x, l)]++; if (urg(x, l)) c.urg++; });
   return c;
 }
+// validation : qui l'a notée, puis ceux qui ont aidé ; « A et B », « A et 3 autres »
+const crew = v => [v.who, ...(v.avec || [])].map(clean);
+const liste = l => new Intl.ListFormat(locale(), { type: 'conjunction' }).format(l);
+const signed = v => { const l = crew(v); return l.length < 3 ? liste(l) : t('td.andN', { who: l[0], n: nf(l.length - 1) }); };
+// tous ceux qui ont fait un déplacement, la plus grosse part d'abord (validation à plusieurs : parts égales)
+function team(x) {
+  const m = new Map();
+  for (const v of x.vals || []) { const l = crew(v); l.forEach(n => m.set(n, (m.get(n) || 0) + v.q / l.length)); }
+  return [...m].sort((a, b) => b[1] - a[1]).map(a => a[0]);
+}
 // en-tête commun : type, badges, titre, trajet ou lieu, note, auteur, avancement, compteurs
 function chead(x) {
   const P = pct(x), c = counts(x), w = (n, one, many) => `<span><b>${nf(n)}</b>${te(n === 1 ? one : many)}</span>`;
@@ -238,6 +253,7 @@ function chead(x) {
       <h3>${esc(x.title || t('td.type.' + x.type))}</h3>${sub}
       ${x.note ? `<p class="td-note">${esc(x.note)}</p>` : ''}
       <p class="td-meta">${te('td.by', { who: x.by || '?' })} · <span data-ago="${x.sentAt || x.createdAt}">${esc(ago(x.sentAt || x.createdAt))}</span></p>
+      ${x.type === 'move' && x.state === 'done' && (x.vals || []).length ? `<p class="td-crew">${SV.people}<span>${te('td.crew', { who: liste(team(x)) })}</span></p>` : ''}
       <div class="td-pg"><span class="td-pb" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(P * 100)}" aria-label="${te('td.progress')}"><i style="width:${(P * 100).toFixed(1)}%"></i></span><b>${Math.round(P * 100)} %</b></div>
       <p class="td-cnt">${w(c.todo + c.go, 'td.cTodo', 'td.cTodo')}${c.urg ? `<span class="u"><b>${nf(c.urg)}</b>${te(c.urg === 1 ? 'td.cUrg1' : 'td.cUrgN')}</span>` : ''}${w(c.ok, 'td.cOk1', 'td.cOkN')}<span class="mu">${te(x.lines.length === 1 ? 'td.cObj1' : 'td.cObjN', { n: nf(x.lines.length) })}</span></p>
     </header>`;
@@ -330,7 +346,7 @@ const form = (x, l, ph) => `<form class="td-f" data-v="${esc(x.id)}" data-l="${e
 function vals(x, l, unit = '') {
   const v = (x.vals || []).filter(a => a.line === l.key).sort((a, b) => b.at - a.at);
   if (!v.length) return '';
-  return `<div class="td-vs">${v.slice(0, 8).map(a => `<span class="td-vc" title="${esc(fdate(a.at))}"><b>${esc(a.who)}</b>+${nf(a.q)}${unit}${a.mine || DATA.admin ? `<button type="button" class="td-x" data-u="${esc(a.id)}" aria-label="${te('td.undo')}" title="${te('td.undo')}">${SV.close}</button>` : ''}</span>`).join('')}${v.length > 8 ? `<small>+${v.length - 8}</small>` : ''}</div>`;
+  return `<div class="td-vs">${v.slice(0, 8).map(a => `<span class="td-vc" title="${esc((a.avec ? liste(crew(a)) + ' · ' : '') + fdate(a.at))}"><b>${esc(signed(a))}</b>+${nf(a.q)}${unit}${a.mine || DATA.admin ? `<button type="button" class="td-x" data-u="${esc(a.id)}" aria-label="${te('td.undo')}" title="${te('td.undo')}">${SV.close}</button>` : ''}</span>`).join('')}${v.length > 8 ? `<small>+${v.length - 8}</small>` : ''}</div>`;
 }
 function lineCraft(x, l) {
   const o = SK.item(l.key), d = done(x, l), rest = left(x, l);
@@ -424,20 +440,90 @@ async function validate(id, line, q, btn) {
   const cur = DATA.lists.find(a => a.id === id); if (!cur) return;
   await put(cur, [[line, q]], t('td.validated', { n: nf(q) }), { id, line, q });
 }
-// déplacement : tout ce qui reste d'un coup, après confirmation (le Worker recalcule les restes au moment d'écrire)
+// déplacement : tout ce qui reste d'un coup, après confirmation (le Worker recalcule les restes au moment d'écrire), avec ceux qui ont aidé
 async function validateAll(id) {
   const x = DATA.lists.find(a => a.id === id); if (!x) return;
-  if (!await ctx.ask({ title: t('td.allQ'), text: t('td.allT', { q: restOf(x), p: town(x.to) }), ok: t('td.all') })) return;
+  const S = await askAll(x); if (!S) return;
   const cur = DATA.lists.find(a => a.id === id), add = cur ? cur.lines.map(l => [l.key, left(cur, l)]).filter(a => a[1] > 0) : [];
-  if (add.length) await put(cur, add, t('td.allOk', { q: restOf(cur) }), { id, all: true });
+  if (add.length) await put(cur, add, t('td.allOk', { q: restOf(cur) }), { id, all: true, ...(S.size ? { avec: [...S.keys()] } : {}) }, [...S.values()]);
 }
-// validations (add : [[objet, quantité]…]) affichées tout de suite (avancement, état), remplacées par la réponse du Worker ; retirées s'il refuse
-async function put(cur, add, msg, req) {
+const MAX_AVEC = 25;      // personnes choisies au plus, comme worker/src/aides.js
+const AIDE = new Map();   // dernier choix pour chaque todolist (Map numéro -> nom), repris si on recommence
+let GENS = null;          // joueurs du régiment, relus au plus toutes les 10 min : { t, p (lecture) -> [[numéro, nom], …] }
+function gens() {
+  if (GENS && Date.now() - GENS.t < 6e5) return GENS.p;
+  const ordre = new Intl.Collator(locale(), { numeric: true, sensitivity: 'base' });
+  const g = GENS = { t: Date.now(), p: call('todoGens').then(r => r.l.map(([id, n]) => [id, clean(n)]).sort((a, b) => ordre.compare(a[1], b[1]))) };
+  g.p.catch(() => { if (GENS === g) GENS = null; });
+  return g.p;
+}
+// fenêtre de « Tout valider » : ce qui reste, et qui a aidé (facultatif : par son nom, ou tout son salon vocal). Rend les personnes choisies
+// (Map numéro -> nom), ou null (annulé). Le bouton a le curseur : Entrée valide tout de suite, sans nom
+function askAll(x) {
+  return new Promise(res => {
+    const S = new Map(AIDE.get(x.id));
+    let L = null, hits = [], on = 0, ok = false;
+    const m = modal(`${mhead(te('td.allQ'))}<p>${te('td.allT', { q: restOf(x), p: town(x.to) })}</p>
+      <section class="td-hb"><h4 id="tahh">${te('td.help')}<small>${te('td.helpO')}</small></h4>
+        <div class="md-tags" id="tahs"></div>
+        <div class="td-hf"><label class="sk-find">${SV.search}<input id="tahq" placeholder="${te('td.helpF')}" aria-label="${te('td.helpF')}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tahl" autocomplete="off" spellcheck="false"></label>
+          <button type="button" class="btn sm" id="tahv">${SV.voice}<span>${te('td.helpV')}</span></button>
+          <div class="sk-sug" id="tahl" role="listbox" aria-labelledby="tahh" hidden></div></div>
+        <p class="note" id="tahx" role="status"></p></section>
+      <div class="macts"><button type="button" class="btn ghost" data-close>${te('confirm.cancel')}</button><button type="button" class="btn brass" id="tahok">${te('td.all')}</button></div>`, 'td-h', false, () => { AIDE.set(x.id, S); res(ok ? S : null); });
+    const q = $('#tahq', m.w), sug = $('#tahl', m.w), box = $('#tahs', m.w), say = s => { $('#tahx', m.w).textContent = s; };
+    const chips = () => { box.hidden = !S.size; box.innerHTML = [...S].map(([id, n]) => `<span class="md-tag">${esc(n)}<button type="button" data-ote="${id}" aria-label="${te('td.helpR', { n })}" title="${te('td.helpR', { n })}">${SV.close}</button></span>`).join(''); };
+    const draw = () => {
+      const v = q.value.trim();
+      sug.hidden = !v || !L; q.setAttribute('aria-expanded', String(!sug.hidden));
+      sug.innerHTML = sug.hidden ? '' : hits.length ? hits.map((a, i) => `<div class="sk-so${i === on ? ' on' : ''}" role="option" id="taho${i}" aria-selected="${i === on}" data-o="${i}"><b>${esc(a[1])}</b></div>`).join('') : `<p class="note">${te('td.helpNone')}</p>`;
+      if (!sug.hidden && hits.length) q.setAttribute('aria-activedescendant', 'taho' + on); else q.removeAttribute('aria-activedescendant');
+    };
+    // le début du nom d'abord, 6 noms au plus, sans ceux déjà choisis
+    const find = () => { const v = fold(q.value.trim()), d = a => fold(a[1]).startsWith(v); on = 0; hits = v && L ? L.filter(a => !S.has(a[0]) && fold(a[1]).includes(v)).sort((a, b) => d(b) - d(a)).slice(0, 6) : []; draw(); };
+    const add = ([id, n]) => { if (S.size >= MAX_AVEC && !S.has(id)) { ctx.toast(t('td.helpMax', { n: MAX_AVEC }), 'err'); return false; } S.set(id, n); chips(); box.scrollTop = box.scrollHeight; return true; };
+    const pick = i => { if (!hits[i]) return; add(hits[i]); q.value = ''; find(); q.focus(); };
+    q.addEventListener('input', () => { if (L) say(''); find(); });
+    q.addEventListener('blur', () => { sug.hidden = true; });
+    q.addEventListener('focus', find);
+    q.addEventListener('keydown', e => {
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && hits.length) { e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick(on); }
+      else if (e.key === 'Escape' && q.value) { e.stopPropagation(); q.value = ''; find(); }
+      else if (e.key === 'Backspace' && !q.value && S.size) { S.delete([...S.keys()].pop()); chips(); }
+    });
+    sug.addEventListener('mousedown', e => e.preventDefault());   // le champ garde le curseur
+    sug.addEventListener('click', e => { const o = e.target.closest('[data-o]'); if (o) pick(+o.dataset.o); });
+    box.addEventListener('click', e => { const b = e.target.closest('[data-ote]'); if (b) { S.delete(+b.dataset.ote); chips(); find(); $('#tahok', m.w).focus(); } });
+    $('#tahv', m.w).addEventListener('click', async e => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const r = await call('todoVoix');
+        if (r.l && r.l.length) r.l.every(([id, n]) => add([id, clean(n)])); else ctx.toast(t(r.l ? 'td.helpAl' : 'td.helpNo'), 'err');
+      } catch (err) { ctx.toast(errText(err), 'err'); }
+      b.disabled = false; find();
+    });
+    chips(); $('#tahok', m.w).focus();
+    const lu = gens().then(l => { L = l; if (document.activeElement === q) find(); }, () => say(t('td.helpX')));
+    $('#tahok', m.w).addEventListener('click', async () => {
+      const v = fold(q.value.trim());
+      if (v) {                       // nom tapé sans l'avoir pris dans la liste : pris s'il n'y a pas de doute, sinon demandé (jamais oublié sans le dire)
+        await lu; find();
+        const a = hits.length === 1 ? hits[0] : hits.find(h => fold(h[1]) === v);
+        if (a) add(a); else if (L && ![...S.values()].some(n => fold(n) === v)) { say(t('td.helpPick')); q.focus(); return; }
+      }
+      ok = true; m.close();
+    });
+  });
+}
+// validations (add : [[objet, quantité]…], avec : noms de ceux qui ont aidé) affichées tout de suite (avancement, état), remplacées par la
+// réponse du Worker ; retirées s'il refuse
+async function put(cur, add, msg, req, avec = []) {
   const id = cur.id, at = now(), who = (ctx.me && ctx.me()) || '?';
   const next = { ...cur, done: { ...(cur.done || {}) }, vals: [...(cur.vals || [])] };
   add.forEach(([line, q], i) => {
     next.done[line] = done(cur, { key: line }) + q;
-    next.vals.push({ id: 'tmp' + at.toString(36) + (req.all ? '.' + i : ''), line, q, at, who, mine: true });
+    next.vals.push({ id: 'tmp' + at.toString(36) + (req.all ? '.' + i : ''), line, q, at, who, mine: true, ...(avec.length ? { avec } : {}) });
   });
   const full = next.lines.length > 0 && next.lines.every(l => done(next, l) >= target(next, l));
   if (full && next.state === 'open') { next.state = 'done'; next.doneAt = at; }
@@ -494,15 +580,15 @@ async function costs(id, btn) {
 }
 
 /* ---------- fenêtres ---------- */
-// sticky : ne se ferme ni en cliquant à côté ni avec Échap ; Échap ne ferme que la fenêtre du dessus
-function modal(html, cls = '', sticky = false) {
+// sticky : ne se ferme ni en cliquant à côté ni avec Échap ; Échap ne ferme que la fenêtre du dessus ; fin : appelé quand elle se ferme
+function modal(html, cls = '', sticky = false, fin = null) {
   const tip = document.getElementById('vtip'); if (tip) tip.hidden = true;
   const w = document.createElement('div');
   w.className = 'modal';
   w.innerHTML = `<div class="plate mbox sk-m ${cls}" role="dialog" aria-modal="true"><div class="in">${html}</div></div>`;
   document.body.appendChild(w);
   const top = () => { const all = document.querySelectorAll('.modal'); return all[all.length - 1] === w; };
-  const close = () => { w.remove(); document.removeEventListener('keydown', key); };
+  const close = () => { w.remove(); document.removeEventListener('keydown', key); if (fin) fin(); };
   const key = e => { if (e.key === 'Escape' && top() && !sticky) { e.stopImmediatePropagation(); close(); } };
   document.addEventListener('keydown', key);
   w.addEventListener('click', e => { if ((e.target === w && !sticky) || e.target.closest('[data-close]')) close(); });
@@ -757,13 +843,15 @@ function itemWindow(st, key, after) {
 export async function xlsxRows() {
   await load();
   const d = await call('todoList', { all: true });
-  const rows = [[t('nav.todo'), t('td.xType'), t('td.xState'), t('sk.xItem'), t('td.xAsked'), t('td.xDone'), t('td.xUnit'), t('sk.xDetail'), t('td.xSent')]];
+  const rows = [[t('nav.todo'), t('td.xType'), t('td.xState'), t('sk.xItem'), t('td.xAsked'), t('td.xDone'), t('td.xUnit'), t('sk.xDetail'), t('td.xSent'), t('td.xWho')]];
+  // qui a fait quoi : « A et B (80) · C (20) », dans l'unité de la ligne
+  const by = (x, l) => { const m = new Map(); (x.vals || []).filter(v => v.line === l.key).forEach(v => { const k = liste(crew(v)); m.set(k, (m.get(k) || 0) + v.q); }); return [...m].map(([k, q]) => `${k} (${nf(q)})`).join(' · '); };
   for (const x of d.lists) {
     const name = x.title || t('td.type.' + x.type), where = x.type === 'move' ? `${town(x.from)} → ${town(x.to)}` : x.type === 'farm' && x.place ? town(x.place) : '';
     for (const l of x.lines) {
       const o = SK.item(l.key), unit = x.type === 'farm' ? resName(refOf(o)[0]) : o.crate ? t('sk.cratesU') : '';
       const det = x.type === 'craft' ? [l.mpf ? 'MPF' : '', l.fac ? 'Factory' : '', l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : x.type === 'farm' ? [`${nf(l.n)} ${TAG[l.key] || ''}`, where, l.urgent ? t('td.urgent') : ''].filter(Boolean).join(' · ') : where;
-      rows.push([name, t('td.type.' + x.type), t('td.state.' + x.state), SK.itemName(o), target(x, l), done(x, l), unit, det, x.sentAt ? new Date(x.sentAt) : '']);
+      rows.push([name, t('td.type.' + x.type), t('td.state.' + x.state), SK.itemName(o), target(x, l), done(x, l), unit, det, x.sentAt ? new Date(x.sentAt) : '', by(x, l)]);
     }
   }
   return rows;

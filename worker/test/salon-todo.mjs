@@ -6,17 +6,20 @@
 // modifiée entre-temps, todolist terminée (merci, retirée 30 min après), Cron qui ne repasse que si quelque chose a changé ;
 // todolist « Déplacer » créée par un membre depuis la fenêtre du train (todoTrain), jusqu'au clic sur Discord ;
 // farming d'urgence : de la saisie du site (todoSave) au volet du salon ;
-// « Tout valider » d'un déplacement (question, « Oui », Annuler) depuis Discord et depuis le site.
+// déplacement dans un seul message (menu des objets, 80 au plus) ; « Tout valider » d'un déplacement (fenêtre, Annuler) depuis Discord et
+// depuis le site, avec ceux qui ont aidé (choisis, ou de son salon vocal : gateway simulée) ; base en ligne sans la colonne avec.
 // Lancer : node worker/test/salon-todo.mjs
 import assert from 'node:assert/strict';
 import { d1 } from './d1.mjs';
 import { flat, nComp, checkCollapsible } from './volets.mjs';
 
 const worker = (await import('../src/index.js')).default;
-const { schema } = await import('../src/db.js');
-const { syncTodoChannel } = await import('../src/salon-todo.js');
+const { schema, schemaMed } = await import('../src/db.js');
+const { syncTodoChannel, listMsgs } = await import('../src/salon-todo.js');
+const { todoOf, valOf } = await import('../src/todo.js');
+const { emoKit } = await import('../src/salon.js');
 const S = JSON.parse((await import('node:fs')).readFileSync(new URL('../../data/stock.json', import.meta.url), 'utf8'));
-const API = 'http://discord.test/api/v10', APP = '1580670637133795526', GUILD = '815567975603109909';
+const API = 'http://discord.test/api/v10', GW = 'http://gateway.test/', APP = '1580670637133795526', GUILD = '815567975603109909';
 const CT = '1447588913366437980', CS = '1460000000000000009', CE = '1460000000000000001';
 const enc = s => new TextEncoder().encode(s);
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -28,16 +31,26 @@ const RAW = d1(), Q = { n: 0 };
 const wrapSt = st => ({ sql: st.sql, args: st.args, _st: st, bind: (...a) => wrapSt(st.bind(...a)),
   all: () => (Q.n++, st.all()), run: () => (Q.n++, st.run()), first: c => (Q.n++, st.first(c)), raw: () => (Q.n++, st.raw()) });
 const DB = { _db: RAW._db, prepare: sql => wrapSt(RAW.prepare(sql)), batch: list => { Q.n += list.length; return RAW.batch(list.map(s => s._st || s)); }, exec: s => RAW.exec(s) };
-const env = { DB, LOGI_KEY: 'cle', DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: PUB, TODO_CHANNEL: CT, DISCORD_API: API };
+const env = { DB, LOGI_KEY: 'cle', DISCORD_BOT_TOKEN: 'jeton-du-bot', DISCORD_PUBLIC_KEY: PUB, TODO_CHANNEL: CT, DISCORD_API: API, DISCORD_GATEWAY: GW };
 await schema(env);
 
 /* ---------- Discord simulé ---------- */
-const DS = { msgs: new Map(), chans: new Map(), calls: [], site: 0, eph: [], next: 9000,
+const DS = { msgs: new Map(), chans: new Map(), calls: [], site: 0, eph: [], next: 9000, voix: null,
   emojis: [['k_pulse_violet', 1, true], ['k_pulse_orange', 2, true], ['k_pulse_rouge', 3, true], ['k_point_gris', 4], ['k_point_bleu', 5], ['k_sablier', 6], ['k_caisse', 7]] };
 const res = (body, status = 200, h = {}) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...h } });
 const chan = id => { if (!DS.chans.has(id)) DS.chans.set(id, []); return DS.chans.get(id); };
+// salons vocaux (comme medailles.mjs) : DS.voix = { members, voice_states } ; null : connexion refusée
+class FauxWs {
+  constructor() { this.h = {}; }
+  addEventListener(k, f) { this.h[k] = f; }
+  dit(o) { queueMicrotask(() => this.h.message && this.h.message({ data: JSON.stringify(o) })); }
+  accept() { this.dit({ op: 10, d: { heartbeat_interval: 41250 } }); }
+  send() { if (!DS.voix) return this.h.close({ code: 4004 }); this.dit({ t: 'GUILD_CREATE', op: 0, d: { id: GUILD, name: 'KRGG', ...DS.voix } }); }
+  close() { /* rien */ }
+}
 globalThis.fetch = async (url, init = {}) => {
   url = String(url);
+  if (url === GW) { DS.calls.push('WS'); return { status: 101, webSocket: new FauxWs() }; }
   const m = init.method || 'GET', body = init.body ? JSON.parse(init.body) : null;
   if (url.startsWith('https://aristant.github.io/krgg-msup/img/')) { DS.site++; return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 }); }
   if (!url.startsWith(API)) throw new TypeError('réseau coupé : ' + url);
@@ -97,7 +110,7 @@ const top = b => kids(b).filter(c => c.type === 10).map(c => c.content).join('\n
 const vols = b => kids(b).filter(c => c.type === 24).flatMap(c => c.items);
 const allText = b => flat(b.components).reduce((s, c) => s + (c.type === 10 ? c.content.length : 0) + (c.type === 2 ? c.label.length : 0), 0)
   + vols(b).reduce((s, it) => s + it.label.length + (it.description || '').length, 0);
-const buttons = b => flat(b.components).filter(c => c.type === 2);
+const buttons = b => flat(b.components).filter(c => c.type === 2), menus = b => flat(b.components).filter(c => c.type === 3);
 function checkLimits(b) {
   assert.equal(b.flags, 1 << 15);
   assert.ok(nComp(b.components) <= 40, 'au plus 40 composants : ' + nComp(b.components));
@@ -105,7 +118,12 @@ function checkLimits(b) {
   assert.ok(allText(b) <= 4000, 'au plus 4 000 caractères : ' + allText(b));
   assert.ok(!b.components[0].accent_color, 'pas de barre de couleur');
   buttons(b).forEach(x => { assert.ok(x.label.length <= 80); if (x.custom_id) assert.ok(x.custom_id.length <= 100 && /^sk[rm]:td:/.test(x.custom_id), x.custom_id); });
-  flat(b.components).filter(c => c.type === 1).forEach(r => assert.ok(r.components.length <= 5, '5 boutons au plus par rangée'));
+  flat(b.components).filter(c => c.type === 1).forEach(r => assert.ok(r.components.length <= 5 && (r.components.length === 1 || r.components.every(c => c.type === 2)), '5 boutons au plus par rangée, un menu seul dans la sienne'));
+  menus(b).forEach(x => {
+    assert.match(x.custom_id, /^skm:td:s:/); assert.ok(x.custom_id.length <= 100 && x.placeholder.length <= 150); assert.deepEqual([x.min_values, x.max_values], [0, 1]);
+    assert.ok(x.options.length >= 1 && x.options.length <= 25 && new Set(x.options.map(o => o.value)).size === x.options.length, '1 à 25 choix');
+    x.options.forEach(o => assert.ok(o.label.length >= 1 && o.label.length <= 100 && o.description.length <= 100));
+  });
 }
 async function cron(e = env) {
   const w = [];
@@ -127,6 +145,19 @@ const click = (uid, cid, o = {}) => interact({ type: 3, id: 'i1', application_id
   data: { custom_id: cid, component_type: 2 }, member: member(uid, o.nick) }, o);
 const submit = (uid, cid, value, o = {}) => interact({ type: 5, id: 'i2', application_id: APP, guild_id: GUILD, token: 'tok-' + uid, locale: o.locale || 'fr',
   data: { custom_id: cid, components: [{ type: 18, id: 1, component: { type: 4, id: 2, custom_id: 'n', value } }] }, member: member(uid, o.nick) }, o);
+// objet pris dans le menu d'un déplacement (o.values : ce qui est envoyé) ; numéro de la fenêtre rendue
+const choose = (uid, re, name, o = {}) => {
+  const m = msgsOf(re).flatMap(id => menus(body(id))).find(c => c.options.some(p => p.label.startsWith(name)));
+  return interact({ type: 3, id: 'i3', application_id: APP, guild_id: GUILD, token: 'tok-' + uid, locale: o.locale || 'fr',
+    data: { custom_id: m.custom_id, component_type: 3, values: o.values || [m.options.find(p => p.label.startsWith(name)).value] }, member: member(uid, o.nick) }, o);
+};
+const winOf = async (uid, re, name) => (await choose(uid, re, name)).json.data.custom_id;
+// fenêtre « Tout valider » envoyée : p = personnes choisies, voc = case « tout mon salon vocal »
+const NOMS = { 2004: ['Lou'], 2007: ['⚓ Mira | 米拉 🌙'], 2008: [null, 'Brann'], 1001: ['Pseudo du serveur'], 2006: ['Nova'], 9001: ['Robot', null, true] };
+const tout = (uid, cid, p = [], voc = false, o = {}) => interact({ type: 5, id: 'i4', application_id: APP, guild_id: GUILD, token: 'tok-' + uid, locale: o.locale || 'fr', member: member(uid, o.nick),
+  data: { custom_id: cid, resolved: p.length ? { members: Object.fromEntries(p.map(id => [id, { nick: NOMS[id][0], roles: [] }])), users: Object.fromEntries(p.map(id => [id, { id, username: 'u' + id, global_name: NOMS[id][1] || null, ...(NOMS[id][2] ? { bot: true } : {}) }])) } : undefined,
+    components: [{ type: 10, id: 1 }, { type: 18, id: 2, component: { type: 5, id: 3, custom_id: 'p', values: p } }, { type: 18, id: 4, component: { type: 23, id: 5, custom_id: 'o', value: voc } }] } }, o);
+const lotId = r => r.data.vals.at(-1).id.replace(/\.\d+$/, '');
 const eph = () => JSON.stringify(DS.eph[DS.eph.length - 1].body);
 const ephText = () => flat(DS.eph[DS.eph.length - 1].body.components).filter(c => c.type === 10).map(c => c.content).join('\n');
 const vals = list => sql('SELECT * FROM vals WHERE list = ? ORDER BY rowid', list);
@@ -187,7 +218,9 @@ assert.deepEqual(bm.components[1].components.map(x => x.label), ['Noter un dép�
 const moveTop = top(body(ids()[8])).split('\n');
 assert.match(moveTop[2], /^-# Déplacer · Abandoned Ward › Iron's End \\\(Deadlands\\\) · 2 objets · envoyée par Ari/);
 assert.equal(moveTop[3], '**Quand valider ?** Dès que les caisses sont déposées à l’arrivée.');
-assert.deepEqual(volet(/Vers le front/, '7,62 mm').components[1].components.map(x => x.label), ['Noter un déplacement…']);
+assert.deepEqual(vols(body(ids()[8])), [{ label: '2 objets à déplacer', description: '90 caisses · 2 conteneurs', expanded: true, components: [{ type: 10, content: '⚪ 7,62 mm · **60**\n⚪ Bandages · **30**' }] }]);
+assert.deepEqual(menus(body(ids()[8])), [{ type: 3, custom_id: 'skm:td:s:T3:0:0', min_values: 0, max_values: 1, placeholder: 'Noter un objet déplacé…',
+  options: [{ label: '7,62 mm', value: '0', description: 'Reste 60 caisses' }, { label: 'Bandages', value: '1', description: 'Reste 30 caisses' }] }]);
 assert.ok(!ids().some(id => /Brouillon/.test(JSON.stringify(body(id)))), 'brouillon jamais montré');
 assert.ok(rep.more || ids().length === 9);
 LIM('trois todolists (9 messages)');
@@ -287,30 +320,37 @@ v = await vals('T2');
 assert.equal(v[0].q, 4000, '20 caisses de bmat = 4 000 de ferraille ramenée (unité du site)'); assert.equal(v[0].pseudo, 'Kaelen', 'pseudo du site s’il a un compte');
 assert.match(ephText(), /Dépôt noté · Matériaux Basiques\n\+20 caisses · 20 \/ 50 caisses/);
 assert.match(top(body(msgsOf(/Farm bmat/)[0])), /`▰▰▱{8}` \*\*26 %\*\* · 20 \/ 75 caisses déposées/);
-const mv = btnOf(/Vers le front/, '7,62 mm', 'Noter un déplacement');
-r = await click('2004', mv);
+r = await choose('2004', /Vers le front/, '7,62 mm');
+const mv = r.json.data.custom_id;
+assert.equal(mv, 'skm:td:n:T3:0:0'); assert.equal(r.json.data.title, '7,62 mm');
 assert.equal(r.json.data.components[0].description, "Un nombre de 1 à 60, en chiffres · Abandoned Ward › Iron's End (Deadlands)");
 await submit('2004', mv, '60', { nick: 'Lou' });
 assert.equal((await vals('T3'))[0].q, 60);
 assert.match(ephText(), /Déplacement noté · 7,62 mm\n\+60 caisses · 60 \/ 60 caisses/);
-step('farm : caisses déposées (20 caisses = 4 000 de ferraille comme sur le site, pseudo du site) ; déplacement : caisses déplacées');
+assert.deepEqual(vols(body(msgsOf(/Vers le front/)[0])).map(it => [it.label, it.components[0].content]), [['1 objet à déplacer', '⚪ Bandages · **30**'], ['Terminé', '🟣 **7,62 mm** · 60 caisses · par Lou (60)']]);
+// menu remis à vide, ou valeur abîmée : texte privé, rien noté
+r = await choose('2004', /Vers le front/, 'Bandages', { values: [] });
+assert.deepEqual([r.json.type, r.json.data.flags, r.json.data.content], [4, 64, 'Rien de choisi : ouvre le menu et prends l’objet déplacé.']);
+for (const v2 of ['', 'x', '-1', '7', '1.5']) { r = await choose('2004', /Vers le front/, 'Bandages', { values: [v2] }); assert.equal(r.json.type, 4); assert.match(r.json.data.content, /La todolist vient de changer/); }
+assert.match((await choose('2004', /Vers le front/, 'Bandages', { values: ['0'] })).json.data.content, /^7,62 mm est déjà terminé\.$/);
+step('farm : caisses déposées (20 caisses = 4 000 de ferraille comme sur le site, pseudo du site) ; déplacement : objet pris dans le menu, puis caisses déplacées');
 
 /* 10. todolist modifiée par un admin entre-temps (version) : refus, rien noté ; message remis à jour au passage suivant */
+const bd = await winOf('2004', /Vers le front/, 'Bandages');
 await RAW.prepare('UPDATE todos SET ver = ver + 1 WHERE id = ?').bind('T3').run();
 reset();
-const bd = btnOf(/Vers le front/, 'Bandages', 'Noter un déplacement');
-r = await click('2004', bd);
+r = await choose('2004', /Vers le front/, 'Bandages');
 assert.equal(r.json.type, 4); assert.equal(r.json.data.flags, 64); assert.match(r.json.data.content, /La todolist vient de changer/);
 await submit('2004', bd, '5');
 assert.equal((await vals('T3')).length, 1); assert.match(ephText(), /La todolist vient de changer/);
 rep = await cron();
 assert.ok(rep.edited >= 1, 'Cron : empreinte changée, salon remis à jour');
-assert.match(btnOf(/Vers le front/, 'Bandages', 'Noter un déplacement'), /^skm:td:n:T3:1:1$/);
+assert.equal(await winOf('2004', /Vers le front/, 'Bandages'), 'skm:td:n:T3:1:1');
 step('todolist modifiée entre-temps : fenêtre et saisie refusées, rien noté ; le Cron voit le changement et remet le message à jour');
 
 /* 11. dernière saisie : todolist terminée, merci aux joueurs ; retirée du salon 30 min après */
 reset();
-await submit('2004', btnOf(/Vers le front/, 'Bandages', 'Noter un déplacement'), '30', { nick: 'Lou' });
+await submit('2004', await winOf('2004', /Vers le front/, 'Bandages'), '30', { nick: 'Lou' });
 assert.equal((await sql("SELECT state FROM todos WHERE id = 'T3'"))[0].state, 'done');
 assert.match(ephText(), /Todolist terminée, merci à tous !/);
 const endTop = top(body(msgsOf(/Vers le front/)[0]));
@@ -414,17 +454,17 @@ r = await api(KAELEN, 'todoSalon');
 assert.ok(r.ok && r.data.sent >= 1, JSON.stringify(r));
 for (let k = 0; k < 6 && (await cron()).more; k++) reset();
 const tr = msgsOf(/Train → Abandoned Ward/), mine = id => tr.filter(m => JSON.stringify(body(m)).includes(':' + id + ':'));
-assert.equal(mine(made[0]).length, 2, '20 objets : 2 messages (10 volets au plus par message)'); assert.equal(mine(made[1]).length, 2);
+assert.deepEqual(made.map(id => mine(id).length), [1, 1], 'un seul message par déplacement');
 assert.deepEqual(ids().slice(ids().indexOf(tr[0])), tr, 'à la suite, dans l’ordre du train, en bas du salon');
 tr.forEach(m => { checkLimits(body(m)); assert.deepEqual(body(m).allowed_mentions, { parse: [] }, 'aucune mention'); });
 const trTop = top(body(tr[0])).split('\n');
 assert.match(trTop[0], /^## <:k_todo:\d+> Train → Abandoned Ward$/);
 assert.match(trTop[1], /^`▱{10}` \*\*0 %\*\* · 0 \/ 400 caisses déplacées$/);
-assert.match(trTop[2], /^-# Déplacer · Brodytown \\\(Reaching Trail\\\) › Abandoned Ward \\\(Deadlands\\\) · 20 objets · envoyée par Kaelen <t:\d+:R> · message 1 sur 2$/);
+assert.match(trTop[2], /^-# Déplacer · Brodytown \\\(Reaching Trail\\\) › Abandoned Ward \\\(Deadlands\\\) · 20 objets · envoyée par Kaelen <t:\d+:R>$/);
 assert.equal(trTop[3], '**Quand valider ?** Dès que les caisses sont déposées à l’arrivée.');
 assert.match(trTop[4], /^À prendre dans : Public \\\(300 caisses\\\), 01 \\\(100 caisses\\\)$/);
-const trCid = vols(body(tr[0]))[0].components[1].components[0].custom_id;
-await submit('2004', trCid, '20', { nick: 'Lou' });
+assert.deepEqual([vols(body(tr[0]))[0].label, vols(body(tr[0]))[0].description, menus(body(tr[0]))[0].options.length], ['20 objets à déplacer', '400 caisses · 7 conteneurs', 20]);
+await submit('2004', await winOf('2004', /Train → Abandoned Ward/, menus(body(tr[0]))[0].options[0].label), '20', { nick: 'Lou' });
 assert.deepEqual((await vals(made[0])).map(x => [x.line, x.q, x.pseudo]), [[train[0].lines[0].key, 20, 'Lou']]);
 step('fenêtre du train : un membre crée ses deux déplacements d’un coup, dans le salon tout de suite et dans l’ordre ; déplacement noté depuis Discord');
 
@@ -480,9 +520,9 @@ assert.deepEqual(r.data.lines, [{ key: 'Cloth:c', n: 60 }], 'déplacement : pas 
 for (const id of [f1, r.data.id]) assert.ok((await api(ARI, 'todoDelete', { id })).ok);
 step('farming d’urgence : noté sur le matériau coché, volet ouvert et « urgent » dans le salon, plus rien une fois déposé, de nouveau si annulé ; retiré avec « Modifier » ; jamais sur un déplacement');
 
-/* 20. « Tout valider » : en bas d'un déplacement seulement ; question en privé, rien noté ; « Oui » : ce qui reste de chaque objet, au nom du
-   joueur, sans toucher à ce que les autres ont validé ; « Oui » deux fois : rien en double, Annuler toujours là ; Annuler retire tout */
-const MV = /Renfort du front/, foot = id => kids(body(id)).filter(c => c.type === 1).flatMap(c => c.components.map(z => z.label));
+/* 20. « Tout valider » : en bas d'un déplacement seulement ; fenêtre (ce qui reste, qui a aidé), rien noté avant son envoi ; envoyée : ce qui
+   reste de chaque objet, au nom du joueur, sans toucher à ce que les autres ont validé ; Annuler retire tout */
+const MV = /Renfort du front/, foot = id => kids(body(id)).filter(c => c.type === 1).flatMap(c => c.components.filter(z => z.type === 2).map(z => z.label));
 const mvLines = [{ key: 'RifleAmmo:c', n: 40 }, { key: 'Bandages:c', n: 20 }, { key: 'SoldierSupplies:c', n: 60 }, { key: 'TruckW', n: 2 }];
 r = await api(KAELEN, 'todoTrain', { lists: [{ from: 'V:Reaching Trail|Brodytown', to: AW, title: 'Renfort du front', note: '', lines: mvLines }] });
 const t1 = r.data[0].id, stateOf = async id => (await sql('SELECT state FROM todos WHERE id = ?', id))[0].state, qs = async id => (await vals(id)).map(v => [v.line, v.q, v.pseudo]);
@@ -490,34 +530,39 @@ await salon();
 ids().forEach(id => checkLimits(body(id)));
 const avec = ids().filter(id => foot(id).includes('Tout valider'));
 assert.deepEqual(avec.map(id => buttons(body(id)).find(x => x.label === 'Tout valider').custom_id.split(':')[3]).sort(), (await sql("SELECT id FROM todos WHERE state = 'open' AND ttype = 'move' ORDER BY id")).map(x => x.id), 'un bouton par déplacement en cours, jamais ailleurs');
-assert.ok(avec.length >= 3 && avec.every(id => foot(id)[1] === 'Ouvrir la todolist sur le site'), 'en bas du dernier message');
+assert.ok(avec.length >= 3 && avec.every(id => foot(id)[1] === 'Ouvrir la todolist sur le site'), 'en bas du message');
 assert.deepEqual(foot(msgsOf(MV)[0]), ['Tout valider', 'Ouvrir la todolist sur le site']);
-await submit('2004', btnOf(MV, '7,62 mm', 'Noter un déplacement'), '40', { nick: 'Lou' });
-await submit('2004', btnOf(MV, 'Bandages', 'Noter un déplacement'), '8', { nick: 'Lou' });
-const allOf = () => buttons(body(msgsOf(MV)[0])).find(x => x.label === 'Tout valider').custom_id, yesOf = () => JSON.parse(eph()).components[0].components.find(c => c.type === 1).components[0];
+assert.deepEqual([vols(body(msgsOf(MV)[0]))[0].description, vols(body(msgsOf(MV)[0]))[0].components[0].content.split('\n').at(-1).replace(/^⚪ .* · /, '')], ['120 caisses et 2 véhicules ou structures · 2 conteneurs', '**×2**'], 'véhicules à part');
+await submit('2004', await winOf('2004', MV, '7,62 mm'), '40', { nick: 'Lou' });
+await submit('2004', await winOf('2004', MV, 'Bandages'), '8', { nick: 'Lou' });
+assert.match(vols(body(msgsOf(MV)[0]))[0].components[0].content, /^⚪ Bandages · reste \*\*12\*\* sur 20 · par Lou \(8\)\n/);
+const allOf = (re = MV) => buttons(body(msgsOf(re)[0])).find(x => x.label === 'Tout valider').custom_id, undoOf = () => JSON.parse(eph()).components[0].components.find(c => c.type === 1).components[0].custom_id;
 const q1 = allOf();
+assert.match(q1, /^skm:td:a:/);
 reset();
-assert.equal((await click('2006', q1, { nick: 'Nova' })).status, 200);
-assert.equal(ephText(), '### Valider tout le déplacement ?\nRenfort du front\nReste **72 caisses et 2 véhicules ou structures** à déplacer.\n-# Seulement quand tout est déposé à l’arrivée : tout sera noté à ton nom.');
-assert.equal((await vals(t1)).length, 2, 'question : rien noté'); assert.ok(!DS.calls.some(c => c.includes('/channels/')), 'question : salon pas touché');
-const yes = yesOf();
-assert.deepEqual([yes.label, yes.custom_id], ['Oui, tout valider', q1.replace('skr:', 'sku:')]);
-for (const [l, re] of [['en-US', /^### Validate the whole move\?\nRenfort du front\n\*\*72 crates and 2 vehicles or structures\*\* left to move\./], ['zh-CN', /^### 确认整个调运？\nRenfort du front\n还有 \*\*72 箱和 2 辆载具或结构\*\* 需要运送。/]]) { await click('2006', q1, { locale: l }); assert.match(ephText(), re); }
+r = await click('2006', q1, { nick: 'Nova' });
+assert.deepEqual(r.json, { type: 9, data: { custom_id: q1, title: 'Valider tout le déplacement ?', components: [
+  { type: 10, content: '**Renfort du front**\nReste **72 caisses et 2 véhicules ou structures** à déplacer.\n-# Seulement quand tout est déposé à l’arrivée.' },
+  { type: 18, label: 'Qui a aidé ?', description: 'Facultatif, 25 personnes au plus. Ton nom y est déjà.', component: { type: 5, custom_id: 'p', placeholder: 'Choisis ceux qui ont aidé…', required: false, min_values: 0, max_values: 25 } },
+  { type: 18, label: 'Ajouter tout mon salon vocal', description: 'Tous ceux qui sont en vocal avec toi, en plus des noms choisis.', component: { type: 23, custom_id: 'o' } }] } });
+assert.equal((await vals(t1)).length, 2, 'fenêtre : rien noté'); assert.equal(net(), 0, 'fenêtre : aucun appel réseau (Discord attend 3 s au plus)');
+for (const [l, re] of [['en-US', /^\*\*Renfort du front\*\*\n\*\*72 crates and 2 vehicles or structures\*\* left to move\./], ['zh-CN', /^\*\*Renfort du front\*\*\n还有 \*\*72 箱和 2 辆载具或结构\*\* 需要运送。/]]) {
+  const f = (await click('2006', q1, { locale: l })).json.data;
+  assert.match(f.components[0].content, re); assert.ok(f.title.length <= 45 && f.components.length <= 5);
+  f.components.slice(1).forEach(x => assert.ok(x.label.length <= 45 && x.description.length <= 100 && (x.component.placeholder || '').length <= 150));
+}
 reset();
-await click('2006', yes.custom_id, { nick: 'Nova' });
+await tout('2006', q1, [], false, { nick: 'Nova' });
 LIM('Tout valider');
 assert.deepEqual(await qs(t1), [['RifleAmmo:c', 40, 'Lou'], ['Bandages:c', 8, 'Lou'], ['Bandages:c', 12, 'Nova'], ['SoldierSupplies:c', 60, 'Nova'], ['TruckW', 2, 'Nova']], 'ce qui reste, au nom de Nova');
-assert.equal(await stateOf(t1), 'done');
-const done20 = '### <:k_point_bleu:5> Tout est validé · Renfort du front\n+72 caisses et 2 véhicules ou structures\nTodolist terminée, merci à tous !\n-# Erreur ? Annuler possible pendant 10 min.';
-assert.equal(ephText(), done20); assert.ok(DS.eph.every(x => x.m === 'PATCH'), 'la question est remplacée');
+assert.equal(await stateOf(t1), 'done'); assert.ok((await vals(t1)).every(v => v.avec === ''), 'personne choisi : rien de plus');
+assert.equal(ephText(), '### <:k_point_bleu:5> Tout est validé · Renfort du front\n+72 caisses et 2 véhicules ou structures\nTodolist terminée, merci à tous !\n-# Erreur ? Annuler possible pendant 10 min.');
 assert.match(top(body(msgsOf(MV)[0])), /`▰{10}` \*\*100 %\*\* · 122 \/ 122 déplacés\n-# Déplacer · terminée .*\nMerci à \*\*Nova\*\* \(74\), \*\*Lou\*\* \(48\)\./);
-assert.deepEqual(foot(msgsOf(MV)[0]), ['Ouvrir la todolist sur le site'], 'plus de « Tout valider »');
-const undoAll = yesOf().custom_id, lot = undoAll.slice('sku:td:'.length);
+assert.deepEqual(foot(msgsOf(MV)[0]), ['Ouvrir la todolist sur le site'], 'plus de « Tout valider »'); assert.equal(menus(body(msgsOf(MV)[0])).length, 0);
+const undoAll = undoOf(), lot = undoAll.slice('sku:td:'.length);
 assert.deepEqual((await vals(t1)).slice(2).map(v => v.id), [1, 2, 3].map(k => lot + '.' + k));
-await click('2006', yes.custom_id, { nick: 'Nova' });
-assert.equal(ephText(), done20, '« Oui » deux fois de suite : même réponse'); assert.equal(yesOf().custom_id, undoAll); assert.equal((await vals(t1)).length, 5, 'rien en double');
-await click('2004', yes.custom_id, { nick: 'Lou' });
-assert.match(ephText(), /^Cette todolist est déjà terminée\.$/); assert.equal((await vals(t1)).length, 5);
+for (const uid of ['2006', '2004']) { await tout(uid, q1); assert.match(ephText(), /^Cette todolist est déjà terminée\.$/); }   // fenêtres restées ouvertes
+assert.match((await click('2004', q1)).json.data.content, /^Cette todolist est déjà terminée\.$/); assert.equal((await vals(t1)).length, 5, 'rien en double');
 await click('2004', undoAll); assert.match(ephText(), /Seule la personne qui a validé peut annuler\./);
 assert.equal((await api(KAELEN, 'todoUndo', { id: lot })).error, 'forbidden', 'site : pas celle d’un autre');
 reset();
@@ -526,13 +571,20 @@ assert.equal(ephText(), '### Validation annulée · Renfort du front\n−72 cais
 assert.deepEqual(await qs(t1), [['RifleAmmo:c', 40, 'Lou'], ['Bandages:c', 8, 'Lou']], 'les validations des autres gardées'); assert.equal(await stateOf(t1), 'open');
 assert.ok(foot(msgsOf(MV)[0]).includes('Tout valider')); LIM('tout annuler');
 await click('2006', undoAll); assert.match(ephText(), /Cette validation a déjà été annulée\./);
-await click('2006', yes.custom_id); assert.match(ephText(), /La todolist vient de changer/); assert.equal((await vals(t1)).length, 2, 'ancienne question : rien noté');
-// trop tard après 10 min ; un seul objet restant : même chemin, texte de l'objet
-await click('2006', allOf(), { nick: 'Nova' }); await click('2006', yesOf().custom_id, { nick: 'Nova' });
-const late = yesOf().custom_id;
+await tout('2006', q1); assert.match(ephText(), /La todolist vient de changer/); assert.equal((await vals(t1)).length, 2, 'ancienne fenêtre : rien noté');
+// boutons d'avant la fenêtre (messages pas encore refaits) : rien noté, passage sur le salon tout de suite
+const passe = async () => JSON.parse((await sql("SELECT v FROM meta WHERE k = 'dct:last'"))[0].v).at;
+for (const k of ['skr', 'sku']) {
+  const at0 = await passe(); await new Promise(ok2 => setTimeout(ok2, 5));
+  await click('2006', q1.replace('skm:', k + ':')); assert.match(ephText(), /La todolist vient de changer/); assert.equal((await vals(t1)).length, 2); assert.ok(await passe() > at0, k);
+}
+// trop tard après 10 min
+await salon();
+await tout('2006', allOf(), [], false, { nick: 'Nova' });
+const late = undoOf();
 await RAW.prepare('UPDATE vals SET at = at - ? WHERE list = ? AND pseudo = ?').bind(11 * 6e4, t1, 'Nova').run();
 await click('2006', late); assert.match(ephText(), /Trop tard pour annuler \(10 min\)/); assert.equal((await vals(t1)).length, 5);
-step('« Tout valider » : en bas des déplacements seulement ; question en privé (3 langues), puis tout ce qui reste au nom du joueur ; deux « Oui » : rien en double ; Annuler retire tout, 10 min, sa validation seulement');
+step('« Tout valider » : en bas des déplacements seulement ; fenêtre (3 langues), puis tout ce qui reste au nom du joueur ; fenêtre restée ouverte : rien en double ; Annuler retire tout, 10 min, sa validation seulement');
 
 /* 21. « Tout valider » depuis le site (todoValidate, all) : membre ; craft, farm, brouillon et todolist inconnue refusés ; déjà finie : rien de plus ;
    annulé d'un coup par un admin, ou objet par objet */
@@ -553,5 +605,121 @@ for (const [id, code] of [['T1', 'invalid_text'], ['T2', 'invalid_text'], ['T4',
 for (const id of ['', '.', undefined, lot.slice(0, 3)]) assert.equal((await api(ARI, 'todoUndo', { id })).error, 'not_found', 'numéro de lot : en entier');
 assert.ok((await api(ARI, 'todoDelete', { id: t1 })).ok); await salon(); assert.equal(msgsOf(MV).length, 0);
 step('« Tout valider » depuis le site : déplacements seulement, rien en double, annulé d’un coup ou objet par objet, la sienne ou un admin');
+
+/* 22. ceux qui ont aidé, choisis dans la fenêtre : gardés avec chaque objet (pseudo du site, sinon nom du serveur), ni robot ni soi ; remerciés
+   ensemble ; repris si la même personne recommence, 30 min ; objets finis d'une todolist agrandie ensuite : « et 3 autres » */
+const NUIT = /Train de nuit/, nuit = async () => { const x = await api(KAELEN, 'todoTrain', { lists: [{ from: 'V:Reaching Trail|Brodytown', to: AW, title: 'Train de nuit', note: '', lines: mvLines.slice(0, 3) }] }); await salon(); return x.data[0].id; };
+const names = async id => [...new Set((await vals(id)).map(v => v.avec))].map(a => a && JSON.parse(a)), thanks = re => top(body(msgsOf(re)[0])).split('\n').at(-1);
+let t2 = await nuit();
+await submit('2004', await winOf('2004', NUIT, '7,62 mm'), '40', { nick: 'Lou' });
+reset();
+await tout('2006', allOf(NUIT), ['2007', '2004', '1001', '9001', '2006', '2007'], false, { nick: 'Nova' });
+LIM('Tout valider avec des noms');
+assert.deepEqual((await vals(t2)).map(v => [v.line, v.q, v.pseudo, !!v.avec]), [['RifleAmmo:c', 40, 'Lou', false], ['Bandages:c', 20, 'Nova', true], ['SoldierSupplies:c', 60, 'Nova', true]]);
+assert.deepEqual((await names(t2))[1], [['d:2007', '⚓ Mira | 米拉 🌙'], ['d:2004', 'Lou'], ['d:1001', 'Kaelen']], 'pseudo du site s’il y en a un ; ni robot, ni soi, une fois chacun');
+assert.equal(ephText(), '### <:k_point_bleu:5> Tout est validé · Train de nuit\n+80 caisses, avec **Mira**, **Lou** et **Kaelen**\nTodolist terminée, merci à tous !\n-# Erreur ou nom à changer ? Annuler possible pendant 10 min, les noms choisis sont gardés.');
+assert.equal(thanks(NUIT), 'Merci à **Nova**, **Mira**, **Lou** et **Kaelen** (80 caisses ensemble), **Lou** (40 caisses).');
+checkLimits(body(msgsOf(NUIT)[0]));
+await click('2006', undoOf());
+assert.equal((await vals(t2)).length, 1);
+const pre = async (uid, re = NUIT) => ((await click(uid, allOf(re))).json.data.components[1].component.default_values || []).map(x => { assert.equal(x.type, 'user'); return x.id; });
+assert.deepEqual([await pre('2006'), await pre('2004')], [['2007', '2004', '1001'], []], 'fenêtre rouverte : ses choix, pas ceux d’un autre');
+await RAW.prepare("UPDATE meta SET at = at - ? WHERE k LIKE 'dct:avec:%'").bind(31 * 6e4).run();
+assert.deepEqual(await pre('2006'), [], 'après 30 min : vide');
+await tout('2006', allOf(NUIT), ['2008'], false, { nick: 'Nova', locale: 'en-US' });
+assert.equal(ephText(), '### <:k_point_bleu:5> All validated · Train de nuit\n+80 crates, with **Brann**\nTo-do list done, thanks everyone!\n-# Mistake or a name to change? You can undo for 10 min, the names you picked are kept.');
+assert.equal((await sql("SELECT COUNT(*) AS n FROM meta WHERE k LIKE 'dct:avec:%'"))[0].n, 1, 'vieux choix effacés');
+await click('2006', undoOf());
+await tout('2006', allOf(NUIT), [], false, { nick: 'Nova' });
+assert.deepEqual(await names(t2), [''], 'noms retirés dans la fenêtre : vraiment retirés'); await click('2006', undoOf()); assert.deepEqual(await pre('2006'), []);
+await tout('2006', allOf(NUIT), ['2007', '2008', '1001'], false, { nick: 'Nova', locale: 'zh-CN' });
+assert.match(ephText(), /\n\+80 箱，帮忙的人：\*\*Mira\*\*、\*\*Brann\*\*和 \*\*Kaelen\*\*\n/);
+r = await api(ARI, 'todoSave', { id: t2, type: 'move', title: 'Train de nuit', from: 'V:Reaching Trail|Brodytown', to: AW, lines: [...mvLines.slice(0, 3), { key: 'TruckW', n: 1 }] });
+assert.equal(r.data.state, 'open'); await salon();
+assert.equal(vols(body(msgsOf(NUIT)[0])).find(it => it.label === 'Terminé').components[0].content.split('\n')[1], '🟣 **Bandages** · 20 caisses · par Nova et 3 autres (20)');
+await api(ARI, 'todoDelete', { id: t2 });
+step('« Qui a aidé ? » dans Discord : noms gardés avec chaque objet, ni robot ni soi, remerciés ensemble dans le salon ; choix repris 30 min après Annuler ; 3 langues');
+
+/* 23. case « Ajouter tout mon salon vocal » : ceux du salon de la personne, en plus des noms choisis ; dans aucun salon, seule dedans ou Discord muet :
+   validé quand même, et c'est dit ; connexions à Discord comptées, 400 par jour au plus */
+const gens9 = (...l) => l.map(id => ({ nick: NOMS[id][0], roles: [], user: { id, username: 'u' + id, global_name: NOMS[id][1] || null, bot: !!NOMS[id][2] } })), vs = (id, ch) => ({ user_id: id, channel_id: ch });
+DS.voix = { members: gens9('2006', '2004', '2007', '9001', '2008'), voice_states: [vs('2006', '501'), vs('2004', '501'), vs('2007', '501'), vs('9001', '501'), vs('2008', '502')] };
+const voc = async (p, o = {}) => { await RAW.prepare("DELETE FROM meta WHERE k = 'med:voix'").run(); reset(); await tout('2006', allOf(NUIT), p, true, { nick: 'Nova', ...o }); LIM('salon vocal'); return ephText().split('\n'); };
+const gate = async () => JSON.parse((await sql("SELECT v FROM meta WHERE k = 'med:gate'"))[0].v);
+t2 = await nuit();
+let txt9 = await voc(['2007', '1001']);
+assert.equal(txt9[1], '+120 caisses, avec **Mira**, **Kaelen** et **Lou**', 'choisis, puis ceux du salon 501 ; ni robot, ni le salon d’à côté'); assert.ok(DS.calls.includes('WS'));
+assert.deepEqual((await names(t2))[0].map(a => a[0]), ['d:2007', 'd:1001', 'd:2004']); assert.deepEqual([(await gate()).n, (await gate()).ok], [1, true]);
+await click('2006', undoOf()); assert.deepEqual(await pre('2006'), ['2007', '1001', '2004'], 'fenêtre rouverte : le salon vocal aussi, à corriger au besoin');
+DS.voix.voice_states = [vs('2004', '501')];
+txt9 = await voc([]); assert.deepEqual(txt9.slice(1, 4), ['+120 caisses', 'Todolist terminée, merci à tous !', 'Tu n’es dans aucun salon vocal : personne n’a été ajouté.']); await click('2006', undoOf());
+DS.voix.voice_states = [vs('2006', '501'), vs('9001', '501')];
+txt9 = await voc(['2008']); assert.deepEqual(txt9.slice(1, 4), ['+120 caisses, avec **Brann**', 'Todolist terminée, merci à tous !', 'Il n’y a que toi dans ton salon vocal : personne n’a été ajouté.']); await click('2006', undoOf());
+DS.voix = null;
+txt9 = await voc([]); assert.equal(txt9[3], 'Discord ne donne pas ton salon vocal pour le moment : personne n’a été ajouté.'); assert.equal((await vals(t2)).length, 3, 'validé quand même'); await click('2006', undoOf());
+assert.deepEqual([(await gate()).n, (await gate()).ok], [4, false], 'connexions comptées, ratées comprises');
+DS.voix = { members: gens9('2006', '2004'), voice_states: [vs('2006', '501'), vs('2004', '501')] };
+const jour = Math.floor(Date.now() / 864e5), putGate = o => RAW.prepare("UPDATE meta SET v = ? WHERE k = 'med:gate'").bind(JSON.stringify(o)).run();
+await putGate({ jour, n: 400 });
+txt9 = await voc([]); assert.ok(/pour le moment/.test(txt9[3]) && !DS.calls.includes('WS'), '400 connexions dans la journée : plus aucune'); await click('2006', undoOf());
+await putGate({ jour: jour - 1, n: 400 });
+txt9 = await voc([]); assert.equal(txt9[1], '+120 caisses, avec **Lou**'); assert.deepEqual([(await gate()).jour, (await gate()).n], [jour, 1], 'nouveau jour : compteur à zéro');
+await api(ARI, 'todoDelete', { id: t2 });
+step('« Ajouter tout mon salon vocal » : ceux du salon en plus des choisis, sans les robots ; aucun salon, seul, Discord muet : validé et dit ; 400 connexions par jour au plus');
+
+/* 24. site : liste des joueurs du régiment (numéro et nom, jamais d'identifiant Discord), salon vocal, noms envoyés par numéro ; affichés avec la
+   validation et dans les statistiques */
+await schemaMed(env);
+await RAW.batch([[2004, 'Lou', 5, 1], [2007, '⚓ Mira | 米拉 🌙', 2, 1], [1001, 'Pseudo du serveur', 1, 1], [3001, 'Ari', 0, 1], [2010, 'Parti', 3, 0], [2011, 'Sans grade', 9, 1]].map(([did, name, rank, here]) =>
+  RAW.prepare('INSERT INTO med_people (did, name, rank, joined, here, seen) VALUES (?, ?, ?, 0, ?, 0) ON CONFLICT (did) DO UPDATE SET name = excluded.name, rank = excluded.rank, here = excluded.here').bind(String(did), name, rank, here)));
+const pid = Object.fromEntries((await sql('SELECT did, pid FROM med_people')).map(x => [x.did, x.pid])), propre = x => assert.ok(!/d:\d|"(1001|2004|2006|2007|2008|3001)"/.test(JSON.stringify(x)), 'pas d’identifiant Discord');
+r = await api(KAELEN, 'todoGens'); propre(r);
+assert.deepEqual(r.data.l.map(x => x[1]).sort(), ['Ari', 'Lou', '⚓ Mira | 米拉 🌙'].sort(), 'joueurs du régiment encore là, sauf soi'); assert.ok(r.data.l.every(x => x.length === 2 && Object.values(pid).includes(x[0])));
+assert.equal((await api(ARI, 'todoGens')).data.l.find(x => x[0] === pid[1001])[1], 'Kaelen', 'pseudo du site');
+for (const a of ['todoGens', 'todoVoix']) assert.equal((await api(3, a)).ok, false, 'compte pas validé : ' + a);
+t2 = await nuit();
+for (const bad2 of [['x'], [1.5], [-1], [null], Array(26).fill(pid[2004]), 'abc', {}, 7]) assert.equal((await api(KAELEN, 'todoValidate', { id: t2, all: true, avec: bad2 })).error, 'invalid_text', JSON.stringify(bad2));
+assert.equal((await vals(t2)).length, 0, 'refusé : rien noté');
+r = await api(KAELEN, 'todoValidate', { id: t2, all: true, avec: [pid[2007], pid[1001], 999999, pid[3001], pid[2007]] }); propre(r);
+assert.deepEqual(r.data.vals.map(v => [v.who, v.avec]), Array(3).fill(['Kaelen', ['⚓ Mira | 米拉 🌙', 'Ari']]), 'numéro inconnu et soi : laissés de côté');
+await salon(); assert.equal(thanks(NUIT), 'Merci à **Kaelen**, **Mira** et **Ari** (120 caisses ensemble).');
+const st = (await api(ARI, 'todoStats')).data.rows.filter(x => x[2] === 'move'); propre(st);
+assert.deepEqual(st.slice(-3).map(x => x.slice(1)), mvLines.slice(0, 3).map(l => ['Kaelen', 'move', l.key, l.n, ['⚓ Mira | 米拉 🌙', 'Ari']])); assert.ok(st.slice(0, -3).some(x => x.length === 5), 'sans aide : comme avant');
+assert.ok((await api(KAELEN, 'todoUndo', { id: lotId(r) })).ok);
+r = await api(KAELEN, 'todoValidate', { id: t2, all: true }); assert.ok(r.data.vals.every(v => !('avec' in v)), 'sans noms : réponse d’avant');
+const voixSite = async (n, o) => { DS.voix = o; await RAW.prepare("DELETE FROM meta WHERE k = 'med:voix'").run(); reset(); const x = await api(n, 'todoVoix'); LIM('todoVoix'); propre(x); return x; };
+const k9 = { nick: 'Pseudo du serveur', roles: [], user: { id: '1001', username: 'k' } };
+assert.deepEqual((await voixSite(KAELEN, { members: [k9, ...gens9('2004', '2008', '9001')], voice_states: [vs('1001', '501'), vs('2004', '501'), vs('2008', '501'), vs('9001', '501')] })).data.l.map(x => x[1]), ['Lou', 'Brann']);
+assert.deepEqual([(await voixSite(KAELEN, { members: [k9], voice_states: [vs('1001', '501')] })).data.l, (await voixSite(KAELEN, { members: [k9], voice_states: [] })).data.l], [[], null], 'seul, puis dans aucun salon');
+assert.equal((await voixSite(KAELEN, null)).error, 'discord_down');
+await api(ARI, 'todoDelete', { id: t2 });
+step('site : joueurs et salon vocal par numéro et nom seulement, noms contrôlés, affichés avec la validation, dans le salon et les statistiques');
+
+/* 25. 80 objets : un seul message, 4 menus, liste fermée d'office ; tous commencés par des noms longs : raccourci jusqu'à tenir ; sans volets (repli) */
+const P80 = pool80.map((key, j) => ({ key, n: 10 + j })), GROS = /Gros train/;
+await list('T8', 'move', 'Gros train', P80, { from: 'V:Reaching Trail|Brodytown', to: AW, note: 'n'.repeat(300) });
+const avance = async f => { await RAW.prepare("DELETE FROM vals WHERE list = 'T8'").run(); await RAW.batch(P80.flatMap((l, j) => f(j, l).map(([uid, q], m) => RAW.prepare('INSERT INTO vals (id, list, line, q, at, email, pseudo, avec) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  .bind(`G${j}-${m}-${q}`, 'T8', l.key, q, Date.now(), 'd:' + uid, 'Nom très très long numéro ' + uid, '')))); await salon(); const m = msgsOf(GROS); assert.equal(m.length, 1, 'un seul message'); checkLimits(body(m[0])); return body(m[0]); };
+let g = await avance(() => []);
+assert.deepEqual(menus(g).map(x => x.options.length), [25, 25, 25, 5]); assert.equal(new Set(menus(g).map(x => x.custom_id)).size, 4); assert.deepEqual(menus(g).flatMap(x => x.options.map(o => +o.value)), P80.map((l, j) => j), 'tous les objets dans les menus');
+assert.match(menus(g)[1].placeholder, /^Noter un objet déplacé… \(de « .+ » à « .+ »\)$/); assert.deepEqual([vols(g)[0].label, vols(g)[0].expanded], ['80 objets à déplacer', false]); assert.equal(vols(g)[0].components[0].content.split('\n').length, 80, 'un objet par ligne');
+g = await avance((j, l) => [[4001, 3], [4002, 2], [4003, 1], [4004, 1]]);
+assert.ok(vols(g)[0].components[0].content.split('\n').length >= 50, 'le plus possible'); assert.match(vols(g)[0].components[0].content, /reste \*\*3\*\* sur 10/);
+g = await avance((j, l) => j % 2 ? [[4001, l.n - 1], [4002, 1]] : j % 4 ? [[4003, 4]] : []);
+assert.deepEqual(vols(g).map(it => it.label), ['40 objets à déplacer', 'Terminé']); assert.equal(menus(g).flatMap(x => x.options).length, 40); assert.match(vols(g)[1].components[0].content, /\n-# … et \d+ autres$/);
+const vieux = listMsgs(todoOf((await sql("SELECT * FROM todos WHERE id = 'T8'"))[0]), (await vals('T8')).map(valOf), () => '?', emoKit({}), true);
+assert.equal(vieux.length, 1); assert.ok(!flat(vieux[0].body.components).some(c => c.type === 24) && /\*\*40 objets à déplacer\*\*/.test(top(vieux[0].body)) && menus(vieux[0].body).length === 2); checkLimits(vieux[0].body);
+reset(); await tout('2006', allOf(GROS), ['2004'], false, { nick: 'Nova' }); LIM('80 objets d’un coup'); assert.equal(await stateOf('T8'), 'done');
+await api(ARI, 'todoDelete', { id: 'T8' }); await salon();
+step('80 objets dans un seul message (4 menus), même tous commencés par des noms longs ; repli sans volets ; validés d’un coup');
+
+/* 26. base déjà en ligne, table des validations sans la colonne avec : ajoutée au premier appel, validations gardées ; deux instances en même temps */
+const old = d1();
+await old.prepare("CREATE TABLE vals (id TEXT PRIMARY KEY, list TEXT NOT NULL DEFAULT '', line TEXT NOT NULL DEFAULT '', q INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0, email TEXT NOT NULL DEFAULT '', pseudo TEXT NOT NULL DEFAULT '')").run();
+await old.prepare("INSERT INTO vals (id, list, line, q, at, email, pseudo) VALUES ('V1', 'L', 'Cloth:c', 5, 1, 'd:1', 'Lou')").run();
+const neufs = await Promise.all(['a', 'b', 'c'].map(k => import('../src/db.js?' + k)));
+await Promise.all(neufs.slice(0, 2).map(m => m.schema({ DB: old }))); await neufs[2].schema({ DB: old });
+assert.deepEqual({ ...(await old.prepare('SELECT * FROM vals').all()).results[0] }, { id: 'V1', list: 'L', line: 'Cloth:c', q: 5, at: 1, email: 'd:1', pseudo: 'Lou', avec: '' });
+step('base déjà en ligne : colonne ajoutée au premier appel, validations gardées, deux instances à la fois sans erreur');
 
 console.log(`\n${ok} étapes, 0 échec`);

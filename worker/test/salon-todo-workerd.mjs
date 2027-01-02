@@ -1,8 +1,8 @@
 // Salon Discord des todolists dans workerd (le moteur de Cloudflare) avec une vraie base D1 locale : données du site (stock.json,
 // couts.json) chargées par le Worker, requêtes du passage (empreinte, todolists envoyées et terminées), clic Valider signé,
 // fenêtre de saisie rendue tout de suite, saisie d'un nombre, Annuler, Cron calme, /ping, puis todolists « Déplacer » créées par un membre
-// depuis la fenêtre du train (todoTrain, 20 à la fois), farming d'urgence envoyé par un admin et « Tout valider » d'un déplacement. API Discord
-// simulée par un petit serveur local.
+// depuis la fenêtre du train (todoTrain, 20 à la fois), farming d'urgence envoyé par un admin, « Tout valider » d'un déplacement avec ceux qui ont
+// aidé (site, puis fenêtre Discord) et colonne avec ajoutée à une table des validations déjà en ligne. API Discord simulée par un petit serveur local.
 // Lancer : node worker/test/salon-todo-workerd.mjs
 import assert from 'node:assert/strict';
 import { flat } from './volets.mjs';
@@ -37,7 +37,7 @@ const srv = http.createServer((req, res) => {
 });
 await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
 const vars = { DISCORD_BOT_TOKEN: 'jeton', DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey('raw', kp.publicKey)), TODO_CHANNEL: CT,
-  DISCORD_API: `http://127.0.0.1:${srv.address().port}/api/v10` };
+  DISCORD_API: `http://127.0.0.1:${srv.address().port}/api/v10`, DISCORD_GATEWAY: `http://127.0.0.1:${srv.address().port}/gw` };
 const mf = await start({ KEY: 'cle', outbound: async () => null, vars });
 let ok = 0;
 const step = s => { ok++; console.log('OK ' + ok + ' - ' + s); };
@@ -56,10 +56,13 @@ async function post(i) {
 const member = uid => ({ user: { id: uid, username: 'u' + uid, global_name: 'Vosk' }, roles: [] });
 
 try {
-  /* 1. Cron, base vide : message d'attente */
+  /* 1. Cron : message d'attente ; table des validations d'avant « Qui a aidé ? » (7 colonnes) : colonne avec ajoutée, rien de perdu */
+  await q(`CREATE TABLE vals (id TEXT PRIMARY KEY, ${['list', 'line'].map(c => c + " TEXT NOT NULL DEFAULT ''")}, ${['q', 'at'].map(c => c + ' INTEGER NOT NULL DEFAULT 0')}, ${['email', 'pseudo'].map(c => c + " TEXT NOT NULL DEFAULT ''")})`);
+  await q("INSERT INTO vals VALUES ('V0', 'T0', 'Cloth:c', 5, 1, 'd:9', 'Ancien')");
   await cron();
+  assert.deepEqual(await q('SELECT * FROM vals'), [{ id: 'V0', list: 'T0', line: 'Cloth:c', q: 5, at: 1, email: 'd:9', pseudo: 'Ancien', avec: '' }]); await q('DELETE FROM vals');
   assert.equal(D.order.length, 1); assert.match(top(D.order[0]), /Aucune todolist en cours/);
-  step('Cron dans workerd : tables créées, message d’attente du salon des todolists');
+  step('Cron dans workerd : tables créées, colonne des noms ajoutée à une table déjà en ligne, message d’attente du salon des todolists');
 
   /* 2. une todolist craft envoyée (150 caisses de filtres en Factory) : volets, barre, « Quand valider ? » */
   const now = Date.now();
@@ -112,7 +115,7 @@ try {
   await cron();
   assert.equal(D.calls.filter(c => c.includes('/channels/')).length, 0, 'Cron calme : rien de changé');
   const ping = JSON.parse(await mf.raw('/ping', 'GET'));
-  assert.equal(ping.data.rev, 21); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
+  assert.equal(ping.data.rev, 22); assert.equal(ping.data.salon.todo.ready, true); assert.equal(ping.data.salon.todo.channel, true); assert.equal(ping.data.salon.todo.last.err, '');
   assert.ok(!JSON.stringify(ping).includes('jeton'));
   step('Annuler dans workerd ; Cron calme ensuite (aucun message touché) ; /ping : salon des todolists prêt, sans valeur secrète');
 
@@ -152,24 +155,38 @@ try {
   assert.equal(vols(farm())[1].description, '0 / 20 caisses déposées · 400 rmat · urgent'); assert.equal(vols(farm())[1].expanded, true);
   step('farming d’urgence dans workerd : gardé dans la vraie D1, volet du matériau urgent ouvert et « 1 urgent » en haut du message');
 
-  /* 8. « Tout valider » : depuis le site (restes calculés par la vraie D1), annulé d'un coup, puis depuis Discord avec la question */
-  const rows = async () => (await q(`SELECT line, q, typeof(q) AS t, pseudo FROM vals WHERE list = '${made[0]}' ORDER BY rowid`)).map(x => [x.line, x.q, x.t, x.pseudo]);
+  /* 8. « Tout valider » : depuis le site (restes calculés par la vraie D1) avec deux personnes choisies, annulé d'un coup, puis depuis la fenêtre
+     Discord, avec une personne choisie (et un robot, oublié) et le salon vocal, que Discord ne donne pas ici : validé quand même, et dit */
+  const rows = async () => (await q(`SELECT line, q, typeof(q) AS t, pseudo, avec FROM vals WHERE list = '${made[0]}' ORDER BY rowid`)).map(x => [x.line, x.q, x.t, x.pseudo, x.avec]);
   const tap = async cid => { D.eph = []; await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', data: { custom_id: cid, component_type: 2 }, member: member('2001') }); return D.eph[0].body.components[0].components; };
   a = await api('todoValidate', { id: made[0], line: 'RifleAmmo:c', q: 10 });
-  a = await api('todoValidate', { id: made[0], all: true });
-  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.data.state, 'done');
-  assert.deepEqual(await rows(), [['RifleAmmo:c', 10, 'integer', 'Kaelen'], ['RifleAmmo:c', 20, 'integer', 'Kaelen'], ['GasMaskFilter:c', 10, 'integer', 'Kaelen']]);
+  assert.deepEqual((await api('todoGens')).data, { l: [] });                                          // tables du régiment créées par la demande
+  await q("INSERT INTO med_people (did, name, rank, here) VALUES ('1001', '❖ Kaelen', 4, 1), ('2002', '❖ Lou | EU', 5, 1), ('2003', 'Mira', 6, 1), ('2004', 'Parti', 6, 0), ('2005', 'Visiteur', 9, 1)");
+  a = await api('todoGens'); assert.deepEqual(a.data, { l: [[2, '❖ Lou | EU'], [3, 'Mira']] }, 'ni soi, ni parti, ni sans grade');
+  assert.equal((await api('todoVoix')).error, 'discord_down');
+  assert.equal((await api('todoValidate', { id: made[0], all: true, avec: ['2'] })).error, 'invalid_text'); assert.equal((await rows()).length, 1);
+  a = await api('todoValidate', { id: made[0], all: true, avec: [3, 2, 1, 99] });                     // 1 : soi-même ; 99 : inconnu
+  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.data.state, 'done'); assert.deepEqual(a.data.vals.map(x => x.avec), [undefined, ['Mira', '❖ Lou | EU'], ['Mira', '❖ Lou | EU']]);
+  const MiLo = '[["d:2003","Mira"],["d:2002","❖ Lou | EU"]]'; assert.ok(!/200[1-5]/.test(JSON.stringify(a.data.vals)), 'aucun identifiant Discord vers le site');
+  assert.deepEqual(await rows(), [['RifleAmmo:c', 10, 'integer', 'Kaelen', ''], ['RifleAmmo:c', 20, 'integer', 'Kaelen', MiLo], ['GasMaskFilter:c', 10, 'integer', 'Kaelen', MiLo]]);
+  assert.deepEqual((await api('todoStats')).data.rows.filter(x => x[2] === 'move').map(x => x.slice(1)), [['Kaelen', 'move', 'RifleAmmo:c', 10], ['Kaelen', 'move', 'RifleAmmo:c', 20, ['Mira', '❖ Lou | EU']], ['Kaelen', 'move', 'GasMaskFilter:c', 10, ['Mira', '❖ Lou | EU']]]);
   a = await api('todoUndo', { id: a.data.vals[1].id.replace(/\.\d+$/, '') });
   assert.ok(a.ok, JSON.stringify(a)); assert.deepEqual([a.data.state, (await rows()).length], ['open', 1]);
-  const ver = (await q(`SELECT ver FROM todos WHERE id = '${made[0]}'`))[0].ver;
-  let k8 = await tap(`skr:td:a:${made[0]}:${ver}`);
-  assert.match(k8[0].content, /^### Valider tout le déplacement \?\nTrain → Abandoned Ward\nReste \*\*30 caisses\*\* à déplacer\./); assert.equal((await rows()).length, 1);
-  k8 = await tap(k8[1].components[0].custom_id);
-  assert.match(k8[0].content, /Tout est validé · Train → Abandoned Ward\n\+30 caisses\nTodolist terminée/);
-  assert.deepEqual((await rows()).slice(1), [['RifleAmmo:c', 20, 'integer', 'Vosk'], ['GasMaskFilter:c', 10, 'integer', 'Vosk']]);
+  const ouvre = async () => JSON.parse((await post({ type: 3, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', member: member('2001'),
+    data: { custom_id: `skm:td:a:${made[0]}:${(await q(`SELECT ver FROM todos WHERE id = '${made[0]}'`))[0].ver}`, component_type: 2 } })).text);
+  let f8 = await ouvre();
+  assert.equal(f8.type, 9); assert.equal(f8.data.title, 'Valider tout le déplacement ?'); assert.equal(f8.data.components[1].component.default_values, undefined);
+  assert.match(f8.data.components[0].content, /^\*\*Train → Abandoned Ward\*\*\nReste \*\*30 caisses\*\* à déplacer\./); assert.equal((await rows()).length, 1);
+  D.eph = []; const U8 = { 2002: { id: '2002', username: 'lou' }, 77: { id: '77', username: 'robot', bot: true } };
+  await post({ type: 5, id: 'i', application_id: APP, guild_id: GUILD, token: 'tok', locale: 'fr', member: member('2001'), data: { custom_id: f8.data.custom_id, resolved: { users: U8, members: { 2002: { nick: '❖ Lou | EU', roles: [] }, 77: { roles: [] } } },
+    components: [{ type: 10 }, { type: 18, component: { type: 5, custom_id: 'p', values: ['2002', '77'] } }, { type: 18, component: { type: 23, custom_id: 'o', value: true } }] } });
+  let k8 = D.eph[0].body.components[0].components;
+  assert.match(k8[0].content, /Tout est validé · Train → Abandoned Ward\n\+30 caisses, avec \*\*Lou\*\*\nTodolist terminée[^\n]*\nDiscord /);
+  const Lou = '[["d:2002","❖ Lou | EU"]]'; assert.deepEqual((await rows()).slice(1), [['RifleAmmo:c', 20, 'integer', 'Vosk', Lou], ['GasMaskFilter:c', 10, 'integer', 'Vosk', Lou]]);
   k8 = await tap(k8[1].components[0].custom_id);
   assert.match(k8[0].content, /Validation annulée · Train → Abandoned Ward\n−30 caisses$/); assert.equal((await rows()).length, 1);
-  step('« Tout valider » dans workerd : restes calculés par la vraie D1, depuis le site et depuis Discord, annulé d’un coup');
+  f8 = await ouvre(); assert.deepEqual(f8.data.components[1].component.default_values, [{ id: '2002', type: 'user' }], 'choix proposé de nouveau');
+  step('« Tout valider » dans workerd : restes calculés par la vraie D1, avec ceux qui ont aidé, depuis le site et depuis la fenêtre Discord, annulé d’un coup');
 } finally {
   await mf.stop();
   srv.close();

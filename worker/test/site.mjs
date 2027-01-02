@@ -4,7 +4,7 @@
 // Stockpile all, Liste, Statistiques, Todolist, Commandes et Accueil doit être le même ; aucune erreur dans la console ;
 // les actions stock*, todo* et order* partent bien vers le Worker en (2). Puis quelques clics réels en (2), dont la mise à jour du
 // salon Discord demandée juste après une saisie (stockSalon), la todolist créée par un membre depuis la fenêtre du train (todoTrain), validée en
-// entier puis annulée d'un coup (« Tout valider »), et un
+// entier avec deux personnes qui ont aidé, puis annulée d'un coup (« Tout valider »), et un
 // farming d'urgence créé par un admin sur la page Todolist (todoSave). Plans de bunker : Maj + clic, niveau de la sélection, Ctrl + A, Suppr, Ctrl + Z. Barre violette des évènements
 // Discord en haut du site (onglet Evenements de Code.gs), et sa fiche au clic. Enfin la liste des membres de la page Admin, étiquettes Propriétaire et GAME MASTER (/comptes : Code.gs actuel, avec un 2e propriétaire et des rôles Discord de test),
 // sur PC et téléphone, dans les 3 langues.
@@ -196,18 +196,22 @@ await visit(p2, 'vosk', 'fr', { width: 1440, height: 900 }, 'worker-clics', asyn
   const open = page.url().endsWith('#/todo?l=' + (tr && tr.id));
   console.log((open ? '✓' : '✗') + ' Train : « Ouvrir la todolist » ouvre la page Todolist sur elle');
   if (!open) BAD++;
-  // « Tout valider » : question, puis ce qui reste de chaque objet en un seul appel ; refusé par le Worker : l'affichage revient en arrière ;
-  // « Annuler la validation » retire tout d'un coup
+  // « Tout valider » : fenêtre « Qui a aidé ? » (joueurs du régiment lus dans la base), puis ce qui reste de chaque objet en un seul appel ;
+  // refusé par le Worker : l'affichage revient en arrière, les noms choisis sont proposés de nouveau ; « Annuler la validation » retire tout d'un coup
+  await mf.call({ action: 'todoGens', session: USERS.vosk[0] }, 901, '/', Date.now());   // tables du régiment créées par la demande
+  await mf.query(`INSERT OR REPLACE INTO med_people (did, name, rank, here) VALUES ${[['1002', '❖ Vosk', 5], ['1003', '❖ Mira', 5], ['2002', '✪ Lou | EU', 6]].map(([a, b, c]) => `('${a}', '${b}', ${c}, 1)`)}`);
   const check = (good, what) => { console.log((good ? '✓' : '✗') + ' Tout valider : ' + what); if (!good) BAD++; };
-  const base = async () => ({ state: (await mf.query(`SELECT state FROM todos WHERE id = '${tr.id}'`))[0].state, vals: (await mf.query(`SELECT line, q, email FROM vals WHERE list = '${tr.id}' ORDER BY rowid`)).map(v => `${v.line} ${v.q} ${v.email}`).join() });
-  const want = JSON.parse(tr.lines).map(l => `${l.key} ${l.n} ${USERS.vosk[1]}`).join(), press = async () => { await page.click('.td-full [data-va]'); await page.click('.modal [data-a="1"]'); };
+  const base = async () => ({ state: (await mf.query(`SELECT state FROM todos WHERE id = '${tr.id}'`))[0].state, vals: (await mf.query(`SELECT line, q, email, avec FROM vals WHERE list = '${tr.id}' ORDER BY rowid`)).map(v => `${v.line} ${v.q} ${v.email} ${v.avec}`).join() });
+  const want = JSON.parse(tr.lines).map(l => `${l.key} ${l.n} ${USERS.vosk[1]} [["d:1003","Mira"],["d:2002","✪ Lou | EU"]]`).join();
+  const press = async nom => { await page.click('.td-full [data-va]'); await page.fill('#tahq', nom); await page.click('#tahl .sk-so'); const l = (await page.locator('#tahs .md-tag').allInnerTexts()).join(); await page.click('#tahok'); return l; };
   let refus = 1;
   await page.route(u => u.href.startsWith(mf.url), r => (refus && /"todoValidate"/.test(r.request().postData() || '') ? (refus--, r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"ok":false,"error":"busy"}' })) : r.continue()));
-  await press(); await page.waitForSelector('.toast.err, #toasts .err'); await page.waitForTimeout(300);
+  const noms1 = await press('mir'); await page.waitForSelector('.toast.err, #toasts .err'); await page.waitForTimeout(300);
   check((await base()).vals === '' && await page.locator('.td-full [data-va]').count() === 1 && await page.locator('.td-full .td-fin').count() === 0, 'refusé par le Worker : erreur affichée, todolist comme avant');
   const n2 = calls.worker.length;
-  await press(); await page.waitForSelector('.td-full .td-va.un'); await page.waitForTimeout(2000);
+  const noms2 = await press('LOU'); await page.waitForSelector('.td-full .td-va.un'); await page.waitForTimeout(2000);
   let now1 = await base();
+  const fait = await page.locator('.td-full .td-crew').innerText(); check(noms1 === 'Mira' && noms2 === 'Mira,Lou' && /^Déplacé par Vosk, Mira et Lou$/.test(fait), `« ${fait} », choix gardé après le refus`);
   check(now1.state === 'done' && now1.vals === want && calls.worker.slice(n2).filter(a => a === 'todoValidate').length === 1 && calls.worker.slice(n2).includes('todoSalon'), `tout noté au nom du membre en un appel, salon Discord demandé (${now1.vals})`);
   await page.screenshot({ path: path.join(OUT, 'worker-clic-tout-valider.png') });
   await page.click('.td-full .td-va.un'); await page.waitForSelector('.td-full [data-va]');

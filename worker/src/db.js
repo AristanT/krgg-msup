@@ -9,7 +9,7 @@ export const COLS = {
   goals: ['ikey', 'scope', 'n', 'at', 'upd_by'],
   hexes: ['norm', 'hex', 'role', 'at', 'upd_by'],
   todos: ['id', 'ttype', 'title', 'note', 'state', 'src', 'dst', 'place', 'lines', 'created_at', 'created_by', 'updated_at', 'updated_by', 'sent_at', 'done_at', 'war', 'ver'],
-  vals: ['id', 'list', 'line', 'q', 'at', 'email', 'pseudo'],
+  vals: ['id', 'list', 'line', 'q', 'at', 'email', 'pseudo', 'avec'],
   orders: ['id', 'state', 'lines', 'due', 'place', 'place_id', 'note', 'created_at', 'created_by', 'pseudo', 'updated_at', 'updated_by', 'acc_at', 'acc_by',
     'prod_at', 'prod_by', 'del_at', 'del_by', 'can_at', 'can_by', 'reason', 'war', 'ver'],
   // carte Engine Room (engine.js) : Engine Rooms, journal des saisies, dépôts de carburant
@@ -33,7 +33,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS hexes (norm TEXT PRIMARY KEY, hex ${T}, role ${T}, at ${I}, upd_by ${T})`,
   `CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, ttype ${T}, title ${T}, note ${T}, state ${T}, src ${T}, dst ${T}, place ${T}, lines TEXT NOT NULL DEFAULT '[]',
     created_at ${I}, created_by ${T}, updated_at ${I}, updated_by ${T}, sent_at ${I}, done_at ${I}, war ${I}, ver ${I})`,
-  `CREATE TABLE IF NOT EXISTS vals (id TEXT PRIMARY KEY, list ${T}, line ${T}, q ${I}, at ${I}, email ${T}, pseudo ${T})`,
+  // avec : ceux qui ont aidé, [[clé du compte, nom], …] en JSON (« Tout valider » d'un déplacement, aides.js), vide sinon
+  `CREATE TABLE IF NOT EXISTS vals (id TEXT PRIMARY KEY, list ${T}, line ${T}, q ${I}, at ${I}, email ${T}, pseudo ${T}, avec ${T})`,
   'CREATE INDEX IF NOT EXISTS vals_list ON vals (list)',
   `CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, state ${T}, lines TEXT NOT NULL DEFAULT '[]', due ${I}, place ${T}, place_id ${T}, note ${T},
     created_at ${I}, created_by ${T}, pseudo ${T}, updated_at ${I}, updated_by ${T}, acc_at ${I}, acc_by ${T}, prod_at ${I}, prod_by ${T},
@@ -56,10 +57,22 @@ export function db(env) {
   if (!env.DB) throw new Error('db_setup');
   return env.DB;
 }
-// tables créées une fois par instance du Worker (CREATE IF NOT EXISTS : rien n'est lu ni écrit si elles existent)
+// colonnes ajoutées après coup à une table déjà en ligne : [table, colonne, définition]
+const PLUS = [['vals', 'avec', T]];
+async function colonnes(d) {
+  for (const [t, c, def] of PLUS) {
+    try { await d.prepare(`SELECT ${c} FROM ${t} LIMIT 1`).first(); }
+    catch (e) {
+      if (!/no such column/i.test(String(e && e.message))) throw e;
+      // une autre instance du Worker a pu l'ajouter au même moment
+      await d.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`).run().catch(x => { if (!/duplicate column/i.test(String(x && x.message))) throw x; });
+    }
+  }
+}
+// tables créées une fois par instance du Worker (CREATE IF NOT EXISTS : rien n'est lu ni écrit si elles existent, sauf une ligne par colonne de PLUS)
 export async function schema(env) {
   const d = db(env);
-  if (!READY) READY = d.batch(SCHEMA.map(s => d.prepare(s))).catch(e => { READY = null; throw e; });
+  if (!READY) READY = d.batch(SCHEMA.map(s => d.prepare(s))).then(() => colonnes(d)).catch(e => { READY = null; throw e; });
   return READY;
 }
 

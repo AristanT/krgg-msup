@@ -2456,6 +2456,24 @@ body.ndrag,body.ndrag *{cursor:grabbing!important}
 .td-tp .td-va{flex:none;min-height:38px;font-size:14px}
 .td-tp .td-va:not(.un){background:var(--paper);color:var(--ink);box-shadow:none}
 .td-tp .td-va:not(.un):hover{background:#fff}
+/* sa fenêtre : qui a aidé (étiquettes, champ avec suggestions, salon vocal) ; todolist terminée : ceux qui l'ont faite */
+.mbox.td-h{width:min(540px,100%)}
+.td-hb{margin-top:20px}
+.td-hb h4{margin:0 0 10px;font:600 15px/1.3 var(--f-body);letter-spacing:0}
+.td-hb h4 small{margin-left:8px;font-size:13px;font-weight:400;color:var(--text3)}
+.td-hb .md-tags{max-height:176px;margin-bottom:10px;overflow:auto}
+.td-hb .md-tags[hidden]{display:none}
+.td-hf{position:relative;display:flex;flex-wrap:wrap;gap:8px}
+.td-hf .sk-find{flex:1 1 190px;max-width:none;height:44px}
+.td-hf .btn{min-height:44px}
+.td-hf .sk-sug{top:50px;max-height:none}
+.td-hf .sk-so{grid-template-columns:1fr;padding:10px 12px}
+.td-hf .sk-sug .note{margin:0;padding:10px 12px}
+.td-hb>.note:empty{display:none}
+.td-crew{display:flex;align-items:flex-start;gap:7px;margin:8px 0 0;font-size:14px;font-weight:600;line-height:1.4}
+.td-crew svg{width:18px;height:18px;flex:none;margin-top:1px}
+@media (min-height:600px){.td-h .in{max-height:none;overflow:visible}}
+@media (max-width:640px){.modal:has(>.td-h){place-items:start center}}
 .td-grid .td-full{grid-column:1/-1}
 .td-full{margin-top:2px}
 .td-back{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;height:32px;padding:0 14px 0 10px;border:0;border-radius:999px;background:rgba(0,0,0,.3);color:#fff;font:600 13px var(--f-body);cursor:pointer}
